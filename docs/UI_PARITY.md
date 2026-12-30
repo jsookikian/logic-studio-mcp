@@ -109,11 +109,13 @@ Implementation routes:
 
 | Capability | Status | MCP tool(s) | Likely zero-keystroke route |
 | --- | --- | --- | --- |
-| Read tempo | Partial | `track_mapping` reads BPM from project metadata | LCD |
-| Set tempo | Missing | | LCD tempo field AXValue, or tempo list editor |
-| Time signature read/set | Missing | | LCD signature field; Signature List editor |
-| Key signature | Missing | | Signature List / LCD |
-| Tempo changes / tempo track | Missing | | Global Tracks tempo track |
+| Read tempo | Covered (not yet live-verified) | `get_tempo` | Tempo List AX |
+| Set tempo | Covered (not yet live-verified) | `set_tempo` | Tempo List initial event AXValue |
+| Time signature read/set | Covered (not yet live-verified) | `get_time_signature`, `set_time_signature` | Signature List; Add Signature; Time Signature dialog |
+| Key signature | Covered (not yet live-verified) | `get_key_signature`, `set_key_signature` | Signature List; Key Signature dialog |
+| Tempo changes / tempo track | Covered (not yet live-verified) | `get_tempo`, `add_tempo_change`, `delete_global_event` | Tempo List: move playhead, Add Tempo, edit value; Edit > Delete |
+| Smart Tempo settings | Covered (not yet live-verified) | `get_smart_tempo`, `set_smart_tempo` | File > Project Settings > Smart Tempo |
+| Show / hide global tracks | Covered (not yet live-verified) | `get_global_tracks`, `set_global_tracks` | Track > Global Tracks |
 
 ## Transport, cycle, navigation, zoom
 
@@ -131,11 +133,11 @@ Implementation routes:
 
 | Capability | Status | MCP tool(s) | Likely zero-keystroke route |
 | --- | --- | --- | --- |
-| Automation mode read/set (read/touch/latch/write) | Covered | `get_automation_mode`, `set_automation_mode` | Inspector/Mixer automation popup; MCU |
+| Automation mode read/set (read/touch/latch/write) | Covered | `get_automation_mode`, `set_automation_mode`, `get_track_automation_mode`, `set_track_automation_mode` | Channel strip automation popup, including Off, Write and Trim (popup tools not yet live-verified); MCU |
 | Fader / send / plugin parameter rides | Covered | `write_fader_ride`, `write_send_ride`, `write_plugin_param_ride` | MCU while playing |
-| Show automation lanes / choose parameter | Missing | | Mix > Show Automation; automation parameter popup on track header |
-| Create / edit / delete automation points offline | Missing | | Quartz clicks on the automation lane; region-based automation menu commands |
-| Delete track automation | Missing | | Mix > Delete Automation submenu |
+| Show automation lanes / choose parameter | Covered (not yet live-verified) | `show_automation_lane` | Mix > Show Automation; track header Automation Parameter popup |
+| Create / edit / delete automation points offline | Partial | `read_automation_points`, `add_automation_points`, `delete_automation_points` | Automation Event List or exposed lane points; Availability depends on Logic accessibility; otherwise use real-time rides |
+| Delete track automation | Covered (not yet live-verified) | `delete_all_track_automation` | Mix > Delete Automation > Delete All Automation on Selected Track |
 
 ## Mixer views
 
@@ -152,6 +154,12 @@ Implementation routes:
 | Audio settings (buffer, device) | Missing | | Logic Pro > Settings > Audio, dialog AX |
 | Bounce settings (format, bit depth, sample rate, normalize) | Partial | `bounce_section` sets these in the Bounce dialog | Bounce dialog popups |
 | Recording settings (file type, bit depth) | Missing | | Project Settings > Recording |
+| Count-in | Covered (not yet live-verified) | `get_recording_settings`, `set_count_in` | Control bar Count-in; Record > Count-in |
+| Metronome and metronome settings | Covered (not yet live-verified) | `get_metronome_settings`, `set_metronome` | Control bar Metronome; File > Project Settings > Metronome |
+| Cycle recording | Covered (not yet live-verified) | `get_cycle_recording`, `set_cycle_recording` | Control bar Cycle; Logic Pro > Settings > Recording overlapping recording popups |
+| Autopunch locators | Covered (not yet live-verified) | `set_autopunch` | Control bar Autopunch and punch locator fields; Record > Allow Quick Punch-In |
+| Low Latency Monitoring mode | Covered (not yet live-verified) | `set_low_latency_mode`, `set_monitoring_settings` | Control bar; Logic Pro > Settings > Audio > General |
+| Input monitoring defaults | Covered (not yet live-verified) | `get_monitoring_settings`, `set_monitoring_settings` | Record > Auto Input Monitoring; Logic Pro > Settings > Audio > General |
 
 ## File operations
 
@@ -181,15 +189,26 @@ Implementation routes:
 | Undo History list | New | `list_undo_history` | Edit > Undo History window, read rows, close |
 | Undo History jump to step | Missing | | Select a row in the Undo History window |
 
+## Mastering and separation
+
+| Capability | Status | MCP tool(s) | Likely zero-keystroke route |
+| --- | --- | --- | --- |
+| Stem Splitter | Covered (not yet live-verified) | `split_stems` | Region shortcut menu Processing > Stem Splitter; checkboxes; Apply |
+| Mastering Assistant | Covered (not yet live-verified) | `get_mastering_assistant`, `set_mastering_assistant_enabled`, `set_mastering_assistant`, `analyze_mastering_assistant` | Stereo Out Mastering slot; Mix > Mastering Assistant; plugin window AX |
+| Loudness meter | Partial | `read_loudness_meter` | Read accessible values from an open Loudness Meter or Mastering Assistant window |
+| ChromaGlow insert | Covered (not yet live-verified) | `insert_chromaglow` | Existing `insert_plugin`, Distortion > ChromaGlow |
+
 ## Counts
 
-97 capabilities are listed.
+114 capabilities are listed.
 
 | Status | Before this change | Now |
 | --- | --- | --- |
-| Covered | 43 | 51 (43 existing + 5 new + 3 upgraded from partial) |
-| Partial | 13 | 10 |
-| Missing | 41 | 41 |
+| Covered | 51 | 69 |
+| Partial | 10 | 11 |
+| Missing | 41 | 34 |
+
+The previous inventory listed 97 capabilities. This change adds Stem Splitter, Mastering Assistant, loudness meter, ChromaGlow, Smart Tempo, global tracks and recording-setting capabilities.
 
 "Covered" includes tools that are implemented but not yet live-verified (template creation, marker editing, and all tools marked New).
 
@@ -210,7 +229,6 @@ Implementation routes:
 2. Region editing: select (expose as a tool), move, trim, copy/paste/delete, join, loop, bounce in place.
 3. Track management: duplicate track, reorder tracks, record enable, input monitoring, hide tracks, other track types.
 4. Save As / Save a Copy As, New project, New from Template.
-5. Tempo, time signature and key signature.
 6. Automation lanes and offline automation point editing.
 7. Plugin presets, VCA, group settings, send pan.
 8. Mixer views, zoom, navigation commands, Smart Controls, Track and Project Alternatives, project sample rate and audio settings.

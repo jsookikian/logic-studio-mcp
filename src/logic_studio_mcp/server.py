@@ -1070,6 +1070,298 @@ def create_markers_from_map(items: list[dict[str, Any]], confirm: bool = True) -
     return _f(items=items, confirm=confirm)
 
 
+# --- global/automation/mastering/recording tools ---
+
+@mcp.tool()
+def get_tempo() -> dict[str, Any]:
+    """Read the live tempo at the playhead and every tempo event from the Tempo List. Not yet live-verified."""
+    from .global_tracks import get_tempo as _f
+
+    return _f()
+
+
+@mcp.tool()
+def get_time_signature() -> dict[str, Any]:
+    """Read the time signature at the playhead and all time signature events from the Signature List. Not yet live-verified."""
+    from .global_tracks import get_time_signature as _f
+
+    return _f()
+
+
+@mcp.tool()
+def get_key_signature() -> dict[str, Any]:
+    """Read the key signature at the playhead and all key signature events from the Signature List. Not yet live-verified."""
+    from .global_tracks import get_key_signature as _f
+
+    return _f()
+
+
+@mcp.tool()
+def set_tempo(bpm: float, confirm: bool=False) -> dict[str, Any]:
+    """Set the project's initial tempo (the first Tempo List event). Later tempo changes are preserved. Dry run unless confirm=True. Not yet live-verified."""
+    from .global_tracks import set_tempo as _f
+
+    return _f(bpm=bpm, confirm=confirm)
+
+
+@mcp.tool()
+def add_tempo_change(bar: int, bpm: float, beat: int=1, replace: bool=False, confirm: bool=False) -> dict[str, Any]:
+    """Add a tempo change at a bar and beat in the Tempo List. replace=True edits an existing tempo event there. Dry run unless confirm=True. Not yet live-verified."""
+    from .global_tracks import add_tempo_change as _f
+
+    return _f(bar=bar, bpm=bpm, beat=beat, replace=replace, confirm=confirm)
+
+
+@mcp.tool()
+def set_time_signature(time_signature: str, bar: int=1, confirm: bool=False) -> dict[str, Any]:
+    """Set the time signature (for example '3/4') at a bar, creating or editing that bar's event. Dry run unless confirm=True. Not yet live-verified."""
+    from .global_tracks import set_time_signature as _f
+
+    return _f(time_signature=time_signature, bar=bar, confirm=confirm)
+
+
+@mcp.tool()
+def set_key_signature(key: str, bar: int=1, beat: int=1, confirm: bool=False) -> dict[str, Any]:
+    """Set the key signature (for example 'F minor') at a bar and beat, creating or editing that position's event. Dry run unless confirm=True. Not yet live-verified."""
+    from .global_tracks import set_key_signature as _f
+
+    return _f(key=key, bar=bar, beat=beat, confirm=confirm)
+
+
+@mcp.tool()
+def delete_global_event(kind: str, bar: int, beat: int=1, confirm: bool=False) -> dict[str, Any]:
+    """Delete one tempo, time_signature or key_signature change. The initial event is protected. Dry run unless confirm=True. Not yet live-verified."""
+    from .global_tracks import delete_global_event as _f
+
+    return _f(kind=kind, bar=bar, beat=beat, confirm=confirm)
+
+
+@mcp.tool()
+def get_smart_tempo() -> dict[str, Any]:
+    """Read File > Project Settings > Smart Tempo: project tempo mode and defaults for new recordings and imports. Not yet live-verified."""
+    from .global_tracks import get_smart_tempo as _f
+
+    return _f()
+
+
+@mcp.tool()
+def set_smart_tempo(mode: str | None=None, new_recordings: str | None=None, imported_files: str | None=None, trim_new_regions: bool | None=None, confirm: bool=False) -> dict[str, Any]:
+    """Set Smart Tempo. mode: Keep, Adapt or Automatic. new_recordings/imported_files: off, flex_only, on, align_bars or align_bars_and_beats. Adapt mode can turn Cycle off and changes project tempo. Dry run unless confirm=True. Not yet live-verified."""
+    from .global_tracks import set_smart_tempo as _f
+
+    return _f(mode=mode, new_recordings=new_recordings, imported_files=imported_files, trim_new_regions=trim_new_regions, confirm=confirm)
+
+
+@mcp.tool()
+def get_global_tracks() -> dict[str, Any]:
+    """Read whether global tracks are shown and which individual global tracks are enabled. Not yet live-verified."""
+    from .global_tracks import get_global_tracks as _f
+
+    return _f()
+
+
+@mcp.tool()
+def set_global_tracks(visible: bool | None=None, tracks: dict[str, bool] | None=None, confirm: bool=False) -> dict[str, Any]:
+    """Show or hide global tracks and/or individual ones such as {'Tempo': True, 'Marker': False}. Dry run unless confirm=True. Not yet live-verified."""
+    from .global_tracks import set_global_tracks as _f
+
+    return _f(visible=visible, tracks=tracks, confirm=confirm)
+
+
+@mcp.tool()
+def get_track_automation_mode(track_name: str) -> dict[str, Any]:
+    """Read a track's automation mode from its channel strip automation popup. Not yet live-verified."""
+    from .automation_ext import get_track_automation_mode as _f
+
+    return _f(track_name=track_name)
+
+
+@mcp.tool()
+def set_track_automation_mode(track_name: str, mode: str, confirm: bool=False) -> dict[str, Any]:
+    """Set Off, Read, Touch, Latch, Write or Trim through the channel strip's automation popup. Trim uses Touch when the track is not already in Touch or Latch. Write erases existing automation during playback. Master is blocked. Dry run unless confirm=True. Not yet live-verified."""
+    from .automation_ext import set_track_automation_mode as _f
+
+    return _f(track_name=track_name, mode=mode, confirm=confirm)
+
+
+@mcp.tool()
+def show_automation_lane(track_name: str, parameter: str='volume', plugin: str | None=None, visible: bool=True, confirm: bool=False) -> dict[str, Any]:
+    """Show a track's automation for volume, pan, or a plugin parameter (parameter + plugin), via Mix > Show Automation. visible=False hides automation on all tracks. Dry run unless confirm=True. Not yet live-verified."""
+    from .automation_ext import show_automation_lane as _f
+
+    return _f(track_name=track_name, parameter=parameter, plugin=plugin, visible=visible, confirm=confirm)
+
+
+@mcp.tool()
+def read_automation_points(track_name: str, parameter: str='volume', plugin: str | None=None, start_bar: int | None=None, end_bar: int | None=None) -> dict[str, Any]:
+    """Read automation points for volume, pan or a plugin parameter. Selects the track and shows that automation lane. If Logic exposes no points, reports that and does not claim the lane is empty. Not yet live-verified."""
+    from .automation_ext import read_automation_points as _f
+
+    return _f(track_name=track_name, parameter=parameter, plugin=plugin, start_bar=start_bar, end_bar=end_bar)
+
+
+@mcp.tool()
+def add_automation_points(track_name: str, points: list[dict[str, Any]], parameter: str='volume', plugin: str | None=None, replace: bool=False, confirm: bool=False) -> dict[str, Any]:
+    """Add automation points [{'bar': 5, 'beat': 1, 'value': -6}] for volume (dB), pan (-64 to 63) or a plugin parameter. replace=True edits existing points at the same positions. Dry run unless confirm=True; reads select the track and show its automation. Not yet live-verified."""
+    from .automation_ext import add_automation_points as _f
+
+    return _f(track_name=track_name, points=points, parameter=parameter, plugin=plugin, replace=replace, confirm=confirm)
+
+
+@mcp.tool()
+def delete_automation_points(track_name: str, parameter: str='volume', plugin: str | None=None, bar: int | None=None, beat: int=1, start_bar: int | None=None, end_bar: int | None=None, confirm: bool=False) -> dict[str, Any]:
+    """Delete automation points of one parameter at a bar/beat or within an inclusive bar range. Dry run unless confirm=True. Not yet live-verified."""
+    from .automation_ext import delete_automation_points as _f
+
+    return _f(track_name=track_name, parameter=parameter, plugin=plugin, bar=bar, beat=beat, start_bar=start_bar, end_bar=end_bar, confirm=confirm)
+
+
+@mcp.tool()
+def delete_all_track_automation(track_name: str, confirm: bool=False) -> dict[str, Any]:
+    """Delete all automation on exactly one track with Mix > Delete Automation > Delete All Automation on Selected Track. Never uses the all-tracks command. Master is blocked. Dry run unless confirm=True. Not yet live-verified."""
+    from .automation_ext import delete_all_track_automation as _f
+
+    return _f(track_name=track_name, confirm=confirm)
+
+
+@mcp.tool()
+def get_mastering_assistant() -> dict[str, Any]:
+    """Read Mastering Assistant state and settings on Stereo Out. Does not create it if absent. Not yet live-verified."""
+    from .mastering import get_mastering_assistant as _f
+
+    return _f()
+
+
+@mcp.tool()
+def set_mastering_assistant_enabled(enabled: bool, confirm: bool=False) -> dict[str, Any]:
+    """Enable or bypass Mastering Assistant on Stereo Out. Enabling adds it through Mix > Mastering Assistant if absent, which starts analysis. Disabling bypasses it without removing it. Dry run unless confirm=True. Not yet live-verified."""
+    from .mastering import set_mastering_assistant_enabled as _f
+
+    return _f(enabled=enabled, confirm=confirm)
+
+
+@mcp.tool()
+def set_mastering_assistant(character: str | None=None, loudness: float | None=None, eq: bool | None=None, excite: bool | float | None=None, width: float | None=None, auto_eq: float | None=None, loudness_compensation: bool | None=None, low_freq: float | None=None, low_gain: float | None=None, mid_freq: float | None=None, mid_gain: float | None=None, high_freq: float | None=None, high_gain: float | None=None, confirm: bool=False) -> dict[str, Any]:
+    """Change Mastering Assistant on Stereo Out. character: Clean, Valve, Punch or Transparent. loudness and width use the values Logic displays. eq toggles Custom EQ; auto_eq is a percentage. Dry run unless confirm=True. Not yet live-verified."""
+    from .mastering import set_mastering_assistant as _f
+
+    return _f(character=character, loudness=loudness, eq=eq, excite=excite, width=width, auto_eq=auto_eq, loudness_compensation=loudness_compensation, low_freq=low_freq, low_gain=low_gain, mid_freq=mid_freq, mid_gain=mid_gain, high_freq=high_freq, high_gain=high_gain, confirm=confirm)
+
+
+@mcp.tool()
+def analyze_mastering_assistant(timeout_seconds: float=120, confirm: bool=False) -> dict[str, Any]:
+    """Analyze or reanalyze the project with Mastering Assistant on Stereo Out. Uses the cycle range if Logic has one set. This recalculates mastering settings. Dry run unless confirm=True. Not yet live-verified."""
+    from .mastering import analyze_mastering_assistant as _f
+
+    return _f(timeout_seconds=timeout_seconds, confirm=confirm)
+
+
+@mcp.tool()
+def read_loudness_meter(open_mastering_assistant: bool=False) -> dict[str, Any]:
+    """Read loudness values exposed by an open Loudness Meter or Mastering Assistant window. Set open_mastering_assistant=True to open the existing Mastering Assistant. Does not start playback or create plugins. Not yet live-verified."""
+    from .mastering import read_loudness_meter as _f
+
+    return _f(open_mastering_assistant=open_mastering_assistant)
+
+
+@mcp.tool()
+def insert_chromaglow(track_name: str, parameters: dict[str, str | float | bool] | None=None, allow_duplicate: bool=False, confirm: bool=False) -> dict[str, Any]:
+    """Insert the stock ChromaGlow saturation plugin into an empty Audio FX slot on any track, reusing an existing instance unless allow_duplicate=True, and optionally set its parameters. Master is blocked. Dry run unless confirm=True. Not yet live-verified."""
+    from .mastering import insert_chromaglow as _f
+
+    return _f(track_name=track_name, parameters=parameters, allow_duplicate=allow_duplicate, confirm=confirm)
+
+
+@mcp.tool()
+def split_stems(stems: list[str], track_name: str | None=None, region_index: int | None=None, submix: bool | None=None, timeout_seconds: float=300, confirm: bool=False) -> dict[str, Any]:
+    """Run Stem Splitter on one audio region. stems: Vocals, Drums, Bass, Other, and Guitar/Piano in Logic 11.2. Uses the single selected region unless track_name and zero-based region_index are given. Creates a summing stack and mutes the original region. Dry run unless confirm=True. Not yet live-verified."""
+    from .stem_splitter import split_stems as _f
+
+    return _f(stems=stems, track_name=track_name, region_index=region_index, submix=submix, timeout_seconds=timeout_seconds, confirm=confirm)
+
+
+@mcp.tool()
+def get_recording_settings() -> dict[str, Any]:
+    """Read control-bar and Record menu states: count-in, metronome, cycle, replace, autopunch, quick punch, low latency and monitoring, plus autopunch locators. None means the control is hidden or unreadable. Not yet live-verified."""
+    from .recording import get_recording_settings as _f
+
+    return _f()
+
+
+@mcp.tool()
+def set_count_in(enabled: bool | None=None, duration: str | None=None, confirm: bool=False) -> dict[str, Any]:
+    """Turn count-in on/off and/or set its duration ('1 Bar' to '6 Bars', or beats like '2/4', or 'None') via Record > Count-in. Dry run unless confirm=True. Not yet live-verified."""
+    from .recording import set_count_in as _f
+
+    return _f(enabled=enabled, duration=duration, confirm=confirm)
+
+
+@mcp.tool()
+def get_metronome_settings() -> dict[str, Any]:
+    """Read the metronome button and File > Project Settings > Metronome. Not yet live-verified."""
+    from .recording import get_metronome_settings as _f
+
+    return _f()
+
+
+@mcp.tool()
+def set_metronome(enabled: bool | None=None, settings: dict[str, bool | float] | None=None, confirm: bool=False) -> dict[str, Any]:
+    """Turn the metronome on/off and/or change metronome settings: simple_mode, click_while_recording, only_during_count_in, click_while_playing, polyphonic, audio_click, bar, group, beat, division, tone, volume. Dry run unless confirm=True. Not yet live-verified."""
+    from .recording import set_metronome as _f
+
+    return _f(enabled=enabled, settings=settings, confirm=confirm)
+
+
+@mcp.tool()
+def get_cycle_recording() -> dict[str, Any]:
+    """Read Cycle and Replace states and the overlapping-recording modes in Logic Pro > Settings > Recording. Not yet live-verified."""
+    from .recording import get_cycle_recording as _f
+
+    return _f()
+
+
+@mcp.tool()
+def set_cycle_recording(enabled: bool | None=None, start_bar: int | None=None, end_bar: int | None=None, audio_mode: str | None=None, midi_mode: str | None=None, replace: bool | None=None, confirm: bool=False) -> dict[str, Any]:
+    """Set Cycle, its bar range, audio and MIDI behavior for overlapping cycle recordings, and Replace mode. Does not start recording. Dry run unless confirm=True. Not yet live-verified."""
+    from .recording import set_cycle_recording as _f
+
+    return _f(enabled=enabled, start_bar=start_bar, end_bar=end_bar, audio_mode=audio_mode, midi_mode=midi_mode, replace=replace, confirm=confirm)
+
+
+@mcp.tool()
+def set_autopunch(enabled: bool | None=None, start_bar: int | None=None, end_bar: int | None=None, start_beat: int=1, end_beat: int=1, quick_punch: bool | None=None, confirm: bool=False) -> dict[str, Any]:
+    """Set Autopunch mode and its punch-in/punch-out locators, and optionally Allow Quick Punch-In. Does not start recording. Dry run unless confirm=True. Not yet live-verified."""
+    from .recording import set_autopunch as _f
+
+    return _f(enabled=enabled, start_bar=start_bar, end_bar=end_bar, start_beat=start_beat, end_beat=end_beat, quick_punch=quick_punch, confirm=confirm)
+
+
+@mcp.tool()
+def get_monitoring_settings() -> dict[str, Any]:
+    """Read low-latency and input-monitoring defaults from Logic Pro > Settings > Audio > General and Record > Auto Input Monitoring. Not yet live-verified."""
+    from .recording import get_monitoring_settings as _f
+
+    return _f()
+
+
+@mcp.tool()
+def set_monitoring_settings(software_monitoring: bool | None=None, auto_input_monitoring: bool | None=None, input_monitoring_focused_track_only: bool | None=None, independent_monitoring_level: bool | None=None, low_latency: bool | None=None, low_latency_limit_ms: float | None=None, confirm: bool=False) -> dict[str, Any]:
+    """Set default input monitoring and Low Latency Monitoring mode (Logic Pro > Settings > Audio > General). These software preferences apply beyond the current project. Dry run unless confirm=True. Not yet live-verified."""
+    from .recording import set_monitoring_settings as _f
+
+    return _f(software_monitoring=software_monitoring, auto_input_monitoring=auto_input_monitoring, input_monitoring_focused_track_only=input_monitoring_focused_track_only, independent_monitoring_level=independent_monitoring_level, low_latency=low_latency, low_latency_limit_ms=low_latency_limit_ms, confirm=confirm)
+
+
+@mcp.tool()
+def set_low_latency_mode(enabled: bool, confirm: bool=False) -> dict[str, Any]:
+    """Turn Low Latency Monitoring mode on or off. Dry run unless confirm=True. Not yet live-verified."""
+    from .recording import set_low_latency_mode as _f
+
+    return _f(enabled=enabled, confirm=confirm)
+
+# --- end global/automation/mastering/recording tools ---
+
+
 @mcp.tool()
 async def reload_server(ctx: Context = None) -> dict[str, Any]:
     """Reload the server's Python code without restarting the server or reconnecting MIDI. Call after editing code. If an edit is broken, the previous tools remain active and the errors are returned."""
