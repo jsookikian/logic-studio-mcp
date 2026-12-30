@@ -160,3 +160,94 @@ class ScratchGuard:
         res = self._close_project()
         after = self.state()
         return {"closed": bool(res.get("ok")) and not after.get("open"), "result_ok": res.get("ok")}
+
+
+def _window_texts(win: Any) -> list[str]:
+    import ApplicationServices as AS
+    out: list[str] = []
+    stack = [win]
+    seen = 0
+    while stack and seen < 200:
+        el = stack.pop()
+        seen += 1
+        _, r = AS.AXUIElementCopyAttributeValue(el, "AXRole", None)
+        if r == "AXStaticText":
+            _, v = AS.AXUIElementCopyAttributeValue(el, "AXValue", None)
+            if v:
+                out.append(str(v))
+        _, ch = AS.AXUIElementCopyAttributeValue(el, "AXChildren", None)
+        if ch:
+            stack.extend(ch)
+    return out
+
+
+def only_scratch_open(app: Any) -> bool:
+    """True iff every open .logicx project window in Logic Pro belongs to _lsm_verify_scratch."""
+    import ApplicationServices as AS
+    _, wins = AS.AXUIElementCopyAttributeValue(app, "AXWindows", None)
+    found_scratch = False
+    for w in (wins or []):
+        _, t = AS.AXUIElementCopyAttributeValue(w, "AXTitle", None)
+        ts = str(t or "")
+        if ".logicx" in ts:
+            if SCRATCH_STEM not in ts:
+                return False
+            found_scratch = True
+    return found_scratch
+
+
+def handle_scratch_dialogs(app: Any, *, allow_dont_save: bool = False) -> list[dict[str, Any]]:
+    """Detect top-level AXDialog / untitled AXWindow alerts & child sheets (incl. Standby Recording).
+
+    Logs dialog text and ONLY dismisses dialogs when _lsm_verify_scratch is confirmed to be the only
+    open project. Raises SafetyError if a user project is open.
+    """
+    import ApplicationServices as AS
+    from .. import log as _log
+    _, wins = AS.AXUIElementCopyAttributeValue(app, "AXWindows", None)
+    wins = list(wins or [])
+    # Abort immediately if any non-scratch project window exists
+    for w in wins:
+        _, t = AS.AXUIElementCopyAttributeValue(w, "AXTitle", None)
+        ts = str(t or "")
+        if ".logicx" in ts and SCRATCH_STEM not in ts:
+            raise SafetyError(f"Non-scratch project open ({ts!r}); refusing to handle dialogs")
+    handled: list[dict[str, Any]] = []
+    dismiss_titles = ("OK", "Continue", "Cancel", "Close", "Saved")
+    if allow_dont_save:
+        dismiss_titles = ("Don’t Save", "Don't Save", "Close Without Saving", "OK", "Continue", "Cancel", "Close")
+
+    def _try_dismiss(container: Any, kind: str) -> None:
+        texts = _window_texts(container)
+        joined = " | ".join(texts)[:300]
+        is_standby = "standby recording" in joined.lower()
+        stack = [container]
+        seen = 0
+        while stack and seen < 200:
+            el = stack.pop()
+            seen += 1
+            _, r = AS.AXUIElementCopyAttributeValue(el, "AXRole", None)
+            _, bt = AS.AXUIElementCopyAttributeValue(el, "AXTitle", None)
+            if r == "AXButton" and bt in dismiss_titles:
+                AS.AXUIElementPerformAction(el, "AXPress")
+                _log.decision("verify.dialog_dismissed", f"Dismissed {kind} ({bt!r}): {joined}", route="ax", observed=joined)
+                handled.append({"kind": kind, "button": str(bt), "standby_warning": is_standby, "text": joined})
+                return
+            _, ch = AS.AXUIElementCopyAttributeValue(el, "AXChildren", None)
+            if ch:
+                stack.extend(ch)
+
+    for w in wins:
+        _, sub = AS.AXUIElementCopyAttributeValue(w, "AXSubrole", None)
+        _, wt = AS.AXUIElementCopyAttributeValue(w, "AXTitle", None)
+        if sub == "AXDialog" or (not wt and str(sub or "") in ("AXDialog", "AXSystemDialog", "")):
+            texts = _window_texts(w)
+            if any(k in " ".join(texts).lower() for k in ("standby recording", "auto-saved", "do you want to save", "save changes")):
+                _try_dismiss(w, "top_level_dialog")
+                continue
+        _, kids = AS.AXUIElementCopyAttributeValue(w, "AXChildren", None)
+        for c in (kids or []):
+            _, cr = AS.AXUIElementCopyAttributeValue(c, "AXRole", None)
+            if cr in ("AXSheet", "AXDialog"):
+                _try_dismiss(c, str(cr))
+    return handled

@@ -688,43 +688,40 @@ def _run_resources(run_dir: Path, scratch: Path, fixtures: dict, fixture_status:
 
 
 def _per_case_hygiene() -> None:
-    """Per-case fresh-state hygiene: clear unknown-state write latch, dismiss stray dialogs/plugin windows, keep Logic frontmost."""
-    try:
-        from .. import outcome as _out
-        if hasattr(_out, "clear_unknown_state"):
-            _out.clear_unknown_state()
-        elif hasattr(_out, "_UNKNOWN_STATE"):
-            _out._UNKNOWN_STATE.clear()
-    except Exception:
-        pass
+    """Scratch-only per-case hygiene: fresh state read (never silent latch clear) + dismiss scratch-only dialogs."""
     try:
         import AppKit, ApplicationServices as AS
+        from .safety import only_scratch_open, handle_scratch_dialogs
         ws = AppKit.NSWorkspace.sharedWorkspace()
         ls = [a for a in ws.runningApplications() if a.localizedName() == "Logic Pro"]
         if not ls:
             return
         logic = ls[0]
+        app = AS.AXUIElementCreateApplication(logic.processIdentifier())
+        # Hard safety gate: NEVER touch windows or dialogs unless ONLY _lsm_verify_scratch is open
+        if not only_scratch_open(app):
+            return
         if ws.frontmostApplication() is None or ws.frontmostApplication().localizedName() != "Logic Pro":
             logic.activateWithOptions_(AppKit.NSApplicationActivateIgnoringOtherApps)
-        app = AS.AXUIElementCreateApplication(logic.processIdentifier())
+        # Dismiss scratch-only dialogs/sheets (never Don't Save during a case)
+        handle_scratch_dialogs(app, allow_dont_save=False)
+        # Close leftover non-Tracks floating/plugin windows belonging to scratch
         _, wins = AS.AXUIElementCopyAttributeValue(app, "AXWindows", None)
         for w in (wins or []):
             _, wt = AS.AXUIElementCopyAttributeValue(w, "AXTitle", None)
-            _, kids = AS.AXUIElementCopyAttributeValue(w, "AXChildren", None)
-            for c in (kids or []):
-                _, cr = AS.AXUIElementCopyAttributeValue(c, "AXRole", None)
-                if cr in ("AXSheet", "AXDialog"):
-                    _, sk = AS.AXUIElementCopyAttributeValue(c, "AXChildren", None)
-                    for b in (sk or []):
-                        _, br = AS.AXUIElementCopyAttributeValue(b, "AXRole", None)
-                        _, bt = AS.AXUIElementCopyAttributeValue(b, "AXTitle", None)
-                        if br == "AXButton" and bt in ("Cancel", "Close", "Don’t Save", "Don't Save"):
-                            AS.AXUIElementPerformAction(b, "AXPress")
-                            break
-            if wt and "Tracks" not in str(wt) and "Control Surface" not in str(wt):
+            ts = str(wt or "")
+            if ts and "Tracks" not in ts and "Control Surface" not in ts and ".logicx" not in ts:
                 _, cb = AS.AXUIElementCopyAttributeValue(w, "AXCloseButton", None)
                 if cb:
                     AS.AXUIElementPerformAction(cb, "AXPress")
+    except Exception:
+        pass
+    # Legitimately clear any unknown-state write latch via a REAL read-only state read
+    try:
+        from .. import outcome as _out
+        if _out.guard_status().get("unknown"):
+            from .. import server as _srv
+            _srv.get_mixer_state()
     except Exception:
         pass
 
@@ -925,12 +922,14 @@ def run(options: Any) -> tuple[int, dict[str, Any]]:
             if pool is not None:
                 pool.shutdown(wait=False, cancel_futures=True)
             report["aborted"] = ui_pre.get("error")
+            live_log.phase(f"ABORTED (ui_preflight): {ui_pre.get('error')}")
             print(f"UI PREFLIGHT STOP: {ui_pre.get('error')}")
             return finish(3)
     except SafetyError as exc:
         if pool is not None:
             pool.shutdown(wait=False, cancel_futures=True)
         report["aborted"] = str(exc)
+        live_log.phase(f"ABORTED (safety): {exc}")
         print(f"SAFETY STOP: {exc}")
         return finish(3)
 

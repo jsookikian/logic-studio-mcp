@@ -456,80 +456,25 @@ def toggle_region_mute(muted: bool | None = None) -> dict[str, Any]:
 
 
 def _select_track_header_ax(track_name: str) -> dict[str, Any]:
-    """Select a track in the Tracks area header via AX (zero keystrokes)."""
-    _, app_el = _get_logic_app(activate=True)
-    win = _get_main_window(app_el)
-    q = track_name.strip().lower()
-    headers_el = None
-    stack = [(win, 0)]
-    visited = 0
-    while stack and visited < 3000:
-        el, depth = stack.pop()
-        visited += 1
-        desc = str(_attr(el, "AXDescription") or "")
-        role = str(_attr(el, "AXRole") or "")
-        if role == "AXLayoutArea" and "track" in desc.lower() and "header" in desc.lower():
-            headers_el = el
-            break
-        if depth < 8:
-            stack.extend((c, depth + 1) for c in _children(el))
-    header_items = list(_children(headers_el)) if headers_el is not None else []
-    if not header_items:
-        from .appearance import _track_headers
-        header_items = list(_track_headers(app_el))
-    if not header_items:
-        raise RuntimeError("Tracks header area not found via AX")
-
-    target_item = None
-    matched_name = None
-    for item in header_items:
-        if str(_attr(item, "AXRole") or "") != "AXLayoutItem":
-            continue
-        nm = str(_attr(item, "AXDescription") or _attr(item, "AXTitle") or "").strip()
-        if not nm:
-            for sub in _children(item):
-                sv = str(_attr(sub, "AXValue") or _attr(sub, "AXTitle") or "").strip()
-                if sv:
-                    nm = sv
-                    break
-        if nm.lower() == q:
-            target_item, matched_name = item, nm
-            break
-        if target_item is None and q and q in nm.lower():
-            target_item, matched_name = item, nm
-
-    if target_item is None:
-        raise ValueError(f"Track header {track_name!r} not found in Tracks area")
-
-    AS.AXUIElementSetAttributeValue(target_item, "AXSelected", True)
-    time.sleep(0.1)
-    selected = bool(_attr(target_item, "AXSelected"))
-    if not selected:
-        try:
-            AS.AXUIElementPerformAction(target_item, "AXScrollToVisible")
-            time.sleep(0.08)
-        except Exception:
-            pass
-        from .plugins import _quartz_click, _rect
-        r = _rect(target_item)
-        if r is not None and r[2] > 20 and r[3] > 10:
-            try:
-                AS.AXUIElementPerformAction(win, "AXRaise")
-                AS.AXUIElementSetAttributeValue(win, "AXMain", True)
-                time.sleep(0.06)
-            except Exception:
-                pass
-            # Click the track-name/icon area (upper-left interior, avoiding M/S/R/I buttons)
-            _quartz_click(r[0] + min(80.0, r[2] * 0.28), r[1] + min(16.0, r[3] * 0.28))
-            time.sleep(0.2)
-            selected = bool(_attr(target_item, "AXSelected"))
-        if not selected:
-            _press(target_item)
-            time.sleep(0.12)
-            selected = bool(_attr(target_item, "AXSelected"))
+    """Select a track in the Tracks area header via proven architecture._select_headers (zero keystrokes)."""
+    from .appearance import selected_tracks
+    from .architecture import _select_headers
     from . import log as _log_d
-    _log_d.decision("track.select_header", f"select header {matched_name!r} -> {selected}", route="ax", chosen="quartz_click" if selected else "failed", expected=True, observed=selected)
-    return {"track": matched_name, "verified": selected}
+    _, app_el = _get_logic_app(activate=True)
+    matched = _select_headers(app_el, [track_name])
+    sel = selected_tracks()
+    q = track_name.strip().lower()
+    verified = any(s.strip().lower() == q or q in s.strip().lower() for s in sel)
+    resolved = matched[0] if matched else track_name
+    _log_d.decision(
+        "track.select_header",
+        f"select header {resolved!r} -> verified={verified} sel={sel}",
+        route="ax",
+        chosen="architecture._select_headers",
+        expected=track_name,
+        observed=sel,
+    )
+    return {"track": resolved, "selected": sel, "verified": verified}
 
 
 def select_track(track_name: str) -> dict[str, Any]:
