@@ -517,8 +517,17 @@ def _navigate_column_view(b: pm.AXBackend, dlg: Any, path: Path) -> bool:
             err = b.set_attr(chosen, "AXSelected", True)
         _log_d.decision("open_panel.column_select", f"select {part!r} err={err}", route="ax", action="AXSelectedChildren", ax_error=err, expected=part)
         if err != 0:
-            # Final file item in NSBrowser ColumnView can return -25205 on AXSelectedChildren;
-            # scroll into view, raise the panel, and Quartz-click the visible item so Open imports the file.
+            # NSBrowser ColumnView returns -25205 on AXSelectedChildren for file items EVEN WHEN
+            # selection succeeded and enabled the Open button! Only fall back to clicking if no accept button is enabled.
+            b.sleep(0.1)
+            accept_enabled = any(
+                pm.norm(_locale.canonical(t)) in ("open", "import", "add", "choose")
+                and b.attr(btn, "AXEnabled") is True
+                for t, btn in _buttons(b, dlg)
+            )
+            if accept_enabled:
+                b.sleep(0.15)
+                continue
             try:
                 b.perform(dlg, "AXRaise")
                 b.perform(chosen, "AXScrollToVisible")
@@ -668,6 +677,14 @@ def import_audio_file(path: str, track_name: str | None = None, bar: int | None 
             b.sleep(0.25)
     except Exception:
         pass
+    # Ensure main Tracks window is raised so File > Import > Audio File... is enabled
+    for _w in (b.attr(b.app, "AXWindows") or []):
+        if " - tracks" in str(b.title(_w) or "").lower():
+            try:
+                b.perform(_w, "AXRaise")
+            except Exception:
+                pass
+            break
     menu = find_menu_bar_path(b, [[_L("File"), _L("Import"), _L("Audio File")], [_L("File"), _L("Import"), _L("Audio File...")]])
     if menu is None:
         raise RuntimeError("File > Import > Audio File... not found")

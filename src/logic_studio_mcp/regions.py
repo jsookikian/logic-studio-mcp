@@ -261,7 +261,14 @@ def set_cycle_range(start_bar: int, end_bar: int, enabled: bool = True, mcu: Any
     try:
         if orig_dm != _L("Custom"):
             _set_display_mode(lcd, _L("Custom"))
-            time.sleep(0.2)
+            for _ in range(15):
+                time.sleep(0.1)
+                ctrl_bar, lcd = _get_control_bar_and_lcd(app_el)
+                try:
+                    _find_cycle_locators(lcd)
+                    break
+                except RuntimeError:
+                    pass
 
         left_grp, right_grp = _find_cycle_locators(lcd)
         before_left = str(_attr(left_grp, "AXDescription") or "").strip()
