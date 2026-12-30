@@ -879,8 +879,12 @@ def join_regions(
     if source == "criteria":
         _apply_selection(app, targets)
     before = len(snap)
-    path = ["Edit", "Bounce or Join", "Join per Tracks" if per_track else "Join"]
-    menu = press_menu(app, [path, ["Edit", "Join", "Regions"]])
+    leaf = "Join per Tracks" if per_track else "Join"
+    menu = press_menu(app, [
+        ["Edit", "Bounce and Join", leaf],
+        ["Edit", "Bounce or Join", leaf],
+        ["Edit", "Join", "Regions"],
+    ])
     time.sleep(0.5)
     after = _snapshot_regions(app)
     return {"dry_run": False, "plan": plan, "menu": menu, "regions_before": before, "regions_after": len(after),

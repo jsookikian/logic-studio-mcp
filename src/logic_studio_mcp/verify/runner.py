@@ -129,7 +129,7 @@ _DIALOG_PREFIXES = (
     "bind_", "setup_osc", "teardown_osc", "organize_session",
     "set_track_color", "set_track_icon", "list_track_icons", "set_channel_format",
     "assign_tracks_to_group", "set_track_group", "create_stack", "create_track_stack",
-    "create_session_player", "strip_silence", "normalize_region_gain",
+    "create_session_player", "create_midi_region", "strip_silence", "normalize_region_gain",
     "list_track_io_options", "set_track_input", "set_track_output",
     "create_marker", "rename_marker", "edit_marker", "delete_marker",
 )
@@ -1160,7 +1160,7 @@ def run(options: Any) -> tuple[int, dict[str, Any]]:
                 for _c in _ax.children(_w):
                     if _ax.role(_c) in ("AXSheet", "AXDialog"):
                         for _b in _ax.walk(_c, max_depth=4):
-                            if _ax.role(_b) == "AXButton" and (_ax.title(_b) or "").strip() in ("Cancel", "Close", "Don't Save"):
+                            if _ax.role(_b) == "AXButton" and (_ax.title(_b) or "").strip() in ("Don’t Save", "Don't Save", "Cancel", "No", "Close"):
                                 _ax.press(_b)
                                 break
         except Exception:

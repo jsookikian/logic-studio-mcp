@@ -288,7 +288,7 @@ def _navigate_column_view(b: pm.AXBackend, dlg: Any, path: Path) -> bool:
         if sidebar is not None and _select_row_by_name(b, sidebar, sb_label) is not None:
             rel_parts = rel.parts
             anchored = True
-            b.sleep(0.35)
+            b.sleep(0.18)
             break
 
     if not anchored:
@@ -380,7 +380,7 @@ def _navigate_column_view(b: pm.AXBackend, dlg: Any, path: Path) -> bool:
             r = _rect(chosen)
             if r is not None and r[2] > 4 and r[3] > 4:
                 _quartz_click(r[0] + min(30.0, r[2] * 0.4), r[1] + r[3] * 0.5)
-        b.sleep(0.4 if idx < len(rel_parts) - 1 else 0.3)
+        b.sleep(0.22 if idx < len(rel_parts) - 1 else 0.15)
     return True
 
 def choose_file_in_panel(b: pm.AXBackend, dlg: Any, path: Path, accept: Sequence[str]) -> dict[str, Any]:

@@ -213,14 +213,15 @@ def handle_scratch_dialogs(app: Any, *, allow_dont_save: bool = False) -> list[d
         if ".logicx" in ts and SCRATCH_STEM not in ts:
             raise SafetyError(f"Non-scratch project open ({ts!r}); refusing to handle dialogs")
     handled: list[dict[str, Any]] = []
-    dismiss_titles = ("OK", "Continue", "Cancel", "Close", "Saved")
+    dismiss_titles = ("Cancel", "No", "Close", "OK", "Continue", "Saved")
     if allow_dont_save:
-        dismiss_titles = ("Don’t Save", "Don't Save", "Close Without Saving", "OK", "Continue", "Cancel", "Close")
+        dismiss_titles = ("Don’t Save", "Don't Save", "Close Without Saving", "Cancel", "No", "Close", "OK", "Continue")
 
     def _try_dismiss(container: Any, kind: str) -> None:
         texts = _window_texts(container)
         joined = " | ".join(texts)[:300]
         is_standby = "standby recording" in joined.lower()
+        buttons: list[tuple[str, Any]] = []
         stack = [container]
         seen = 0
         while stack and seen < 200:
@@ -229,22 +230,24 @@ def handle_scratch_dialogs(app: Any, *, allow_dont_save: bool = False) -> list[d
             _, r = AS.AXUIElementCopyAttributeValue(el, "AXRole", None)
             _, bt = AS.AXUIElementCopyAttributeValue(el, "AXTitle", None)
             if r == "AXButton" and bt in dismiss_titles:
-                AS.AXUIElementPerformAction(el, "AXPress")
-                _log.decision("verify.dialog_dismissed", f"Dismissed {kind} ({bt!r}): {joined}", route="ax", observed=joined)
-                handled.append({"kind": kind, "button": str(bt), "standby_warning": is_standby, "text": joined})
-                return
+                buttons.append((str(bt), el))
             _, ch = AS.AXUIElementCopyAttributeValue(el, "AXChildren", None)
             if ch:
                 stack.extend(ch)
+        for want in dismiss_titles:
+            for bt, el in buttons:
+                if bt == want:
+                    AS.AXUIElementPerformAction(el, "AXPress")
+                    _log.decision("verify.dialog_dismissed", f"Dismissed {kind} ({bt!r}): {joined}", route="ax", observed=joined)
+                    handled.append({"kind": kind, "button": bt, "standby_warning": is_standby, "text": joined})
+                    return
 
     for w in wins:
         _, sub = AS.AXUIElementCopyAttributeValue(w, "AXSubrole", None)
         _, wt = AS.AXUIElementCopyAttributeValue(w, "AXTitle", None)
-        if sub == "AXDialog" or (not wt and str(sub or "") in ("AXDialog", "AXSystemDialog", "")):
-            texts = _window_texts(w)
-            if any(k in " ".join(texts).lower() for k in ("standby recording", "auto-saved", "do you want to save", "save changes")):
-                _try_dismiss(w, "top_level_dialog")
-                continue
+        if sub in ("AXDialog", "AXSystemDialog") or (not wt and str(sub or "") == ""):
+            _try_dismiss(w, "top_level_dialog")
+            continue
         _, kids = AS.AXUIElementCopyAttributeValue(w, "AXChildren", None)
         for c in (kids or []):
             _, cr = AS.AXUIElementCopyAttributeValue(c, "AXRole", None)

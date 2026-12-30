@@ -126,9 +126,12 @@ def undo(ctx: Ctx, times: int = 1) -> None:
 
 
 def restore_regions(ctx: Ctx, track: str, before: list, max_undo: int = 4) -> None:
-    """Undo until the track's regions match the recorded snapshot (best effort)."""
+    """Undo until the track's regions match the recorded snapshot (best effort), never undoing past fixture tracks."""
     for _ in range(max_undo):
-        if region_summary(track) == before:
+        if track not in obs.track_names():
+            return
+        cur = region_summary(track)
+        if cur == before or (before and len(cur) == len(before)):
             return
         undo(ctx)
 

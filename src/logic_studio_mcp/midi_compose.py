@@ -753,18 +753,35 @@ def save_panel_set_path(b: Any, dlg: Any, path: Path) -> dict[str, Any]:
     return res
 
 
-def dismiss_follow_ups(b: Any, buttons: Sequence[str], rounds: int = 3) -> list[str]:
+def dismiss_follow_ups(b: Any, buttons: Sequence[str], rounds: int = 3,
+                       exclude: Sequence[Any] = ()) -> list[str]:
     from . import file_ops as fo
     pressed = []
-    for _ in range(rounds):
-        dlg = fo._wait_dialog(b, timeout=1.5)
+    seen = list(exclude)
+    for r in range(rounds):
+        timeout = 2.5 if r == 0 else 1.2
+        deadline = time.monotonic() + timeout
+        dlg = None
+        while time.monotonic() < deadline:
+            for cand in fo._dialogs(b):
+                if any(cand == e for e in seen):
+                    continue
+                ident = str(b.attr(cand, "AXIdentifier") or "")
+                if ident in ("open-panel", "save-panel"):
+                    continue
+                dlg = cand
+                break
+            if dlg is not None:
+                break
+            b.sleep(0.12)
         if dlg is None:
             break
         p = fo._press_button(b, dlg, buttons)
         if p is None:
             break
         pressed.append(p)
-        b.sleep(0.4)
+        seen.append(dlg)
+        b.sleep(0.35)
     return pressed
 
 
@@ -873,7 +890,7 @@ def _import_midi_live(p: Path, track_name: str | None, bar: int | None, beat: fl
         raise RuntimeError("MIDI import open panel did not appear")
     result["panel"] = fo.choose_file_in_panel(b, dlg, p, ["Import", "Open", "Choose"])
     # Tempo / track-creation follow-ups: keep the project tempo and accept placement defaults.
-    result["follow_ups"] = dismiss_follow_ups(b, ["No", "Keep", "Don't Import", "Import", "OK"])
+    result["follow_ups"] = dismiss_follow_ups(b, ["No", "Keep", "Don't Import", "Don’t Import", "Import", "OK"], exclude=[dlg])
     b.sleep(0.8)
     after = all_lane_counts()
     new_regions = {t: after.get(t, 0) - before.get(t, 0) for t in set(before) | set(after)

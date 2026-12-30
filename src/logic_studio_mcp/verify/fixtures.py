@@ -90,10 +90,26 @@ FIXTURES: dict[str, tuple[tuple[str, ...], Callable[[Ctx], dict[str, Any]]]] = {
 }
 
 
+def _fixture_still_valid(ctx: Ctx, name: str) -> bool:
+    if name == "tracks":
+        names = obs.track_names()
+        return bool(_names_contain(names, TRACK_A) and _names_contain(names, TRACK_B))
+    if name == "region":
+        a = ctx.fixtures.get("track_a") or TRACK_A
+        names = obs.track_names()
+        return bool(_names_contain(names, a) and obs.region_count(a) > 0)
+    return True
+
+
 def ensure_fixture(ctx: Ctx, name: str, status: dict[str, Any]) -> tuple[bool, str]:
     if name in status:
         s = status[name]
-        return s["ok"], s.get("reason", "")
+        if not s["ok"]:
+            return False, s.get("reason", "")
+        if _fixture_still_valid(ctx, name):
+            return True, ""
+        # Cached fixture was removed by an earlier case (e.g. undo/delete); rebuild it.
+        status.pop(name, None)
     deps, fn = FIXTURES[name]
     for d in deps:
         ok, why = ensure_fixture(ctx, d, status)
