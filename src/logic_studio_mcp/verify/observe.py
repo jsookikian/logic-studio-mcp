@@ -90,7 +90,11 @@ def lane_regions() -> dict[str, list[str]]:
     r = _regions_mod()
     out: dict[str, list[str]] = {}
     for name, la in r._track_lanes(logic_app()):
-        out[name] = [str(r._attr(it, "AXDescription") or "") for it in r._lane_regions(la)]
+        regs = [str(r._attr(it, "AXDescription") or "") for it in r._lane_regions(la)]
+        if name not in out:
+            out[name] = regs
+        elif regs:
+            out[name].extend(regs)
     return out
 
 
