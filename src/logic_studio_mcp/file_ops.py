@@ -497,21 +497,25 @@ def _navigate_column_view(b: pm.AXBackend, dlg: Any, path: Path) -> bool:
         err = -1
         if list_parent is not None:
             err = b.set_attr(list_parent, "AXSelectedChildren", [chosen])
+            if err != 0:
+                err = b.set_attr(chosen, "AXSelected", True)
         else:
             err = b.set_attr(chosen, "AXSelected", True)
         _log_d.decision("open_panel.column_select", f"select {part!r} err={err}", route="ax", action="AXSelectedChildren", ax_error=err, expected=part)
         if err != 0:
             # Final file item in NSBrowser ColumnView can return -25205 on AXSelectedChildren;
-            # scroll into view and Quartz-click the visible item so Open imports the file.
+            # scroll into view, raise the panel, and Quartz-click the visible item so Open imports the file.
             try:
+                b.perform(dlg, "AXRaise")
                 b.perform(chosen, "AXScrollToVisible")
-                b.sleep(0.06)
+                b.sleep(0.12)
             except Exception:
                 pass
             from .plugins import _quartz_click, _rect
             r = _rect(chosen)
             if r is not None and r[2] > 4 and r[3] > 4:
                 _quartz_click(r[0] + min(30.0, r[2] * 0.4), r[1] + r[3] * 0.5)
+                b.sleep(0.15)
         b.sleep(0.22 if idx < len(rel_parts) - 1 else 0.15)
     return True
 
@@ -648,25 +652,13 @@ def import_audio_file(path: str, track_name: str | None = None, bar: int | None 
             b.sleep(0.25)
     except Exception:
         pass
-    from .regions import _focus_tracks_area
-    _focus_tracks_area(b.app)
-    menu_cands = [[_L("File"), _L("Import"), _L("Audio File")], [_L("File"), _L("Import"), _L("Audio File...")]]
-    dlg = None
-    last_menu = None
-    for attempt in range(2):
-        menu = find_menu_bar_path(b, menu_cands)
-        if menu is None:
-            raise RuntimeError("File > Import > Audio File... not found")
-        last_menu = press_menu_bar_path(b, menu)
-        if last_menu.get("pressed"):
-            dlg = _wait_dialog(b, timeout=4.0 if attempt == 0 else 6.0)
-            if dlg is not None:
-                break
-        _focus_tracks_area(b.app)
-        b.sleep(0.25)
-    result["menu"] = last_menu
+    menu = find_menu_bar_path(b, [[_L("File"), _L("Import"), _L("Audio File")], [_L("File"), _L("Import"), _L("Audio File...")]])
+    if menu is None:
+        raise RuntimeError("File > Import > Audio File... not found")
+    result["menu"] = press_menu_bar_path(b, menu)
+    dlg = _wait_dialog(b)
     if dlg is None:
-        raise RuntimeError(f"Import open panel did not appear (menu={last_menu})")
+        raise RuntimeError("Import open panel did not appear")
     result["panel"] = choose_file_in_panel(b, dlg, Path(plan["file"]), [_L("Open"), _L("Import"), _L("Add"), _L("Choose")])
     # Handle follow-up dialogs (e.g. "Change Project Sample Rate?" -> "Convert File", tempo import -> "Don't Import")
     b.sleep(0.5)
