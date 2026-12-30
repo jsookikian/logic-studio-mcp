@@ -316,26 +316,31 @@ def _navigate_column_view(b: pm.AXBackend, dlg: Any, path: Path) -> bool:
 
     for idx, part in enumerate(rel_parts):
         want = part.strip().lower()
-        candidates: list[tuple[float, Any]] = []
+        candidates: list[tuple[float, Any, Any | None]] = []
         for n in _walk(b, browser, 8):
             if b.role(n) not in ("AXTextField", "AXStaticText"):
                 continue
             val = str(b.attr(n, "AXValue") or b.title(n) or "").strip().lower()
             if val != want:
                 continue
-            # Walk up to AXRow
-            cur = n
-            row = None
-            for _ in range(5):
-                cur = b.attr(cur, "AXParent")
-                if cur is None:
-                    break
-                if b.role(cur) == "AXRow":
-                    row = cur
-                    break
-            target = row if row is not None else n
-            # Prefer rightmost column (largest x position)
-            pos = b.attr(target, "AXPosition")
+            # NSBrowser ColumnView structure: AXList -> AXGroup (item) -> AXTextField
+            # Fallback structure: AXOutline/AXTable -> AXRow -> AXCell -> AXTextField
+            p1 = b.attr(n, "AXParent")
+            p2 = b.attr(p1, "AXParent") if p1 is not None else None
+            list_parent = None
+            item = n
+            if p1 is not None and p2 is not None and b.role(p2) == "AXList":
+                item, list_parent = p1, p2
+            else:
+                cur = n
+                for _ in range(5):
+                    cur = b.attr(cur, "AXParent")
+                    if cur is None:
+                        break
+                    if b.role(cur) == "AXRow":
+                        item = cur
+                        break
+            pos = b.attr(item, "AXPosition")
             x = 0.0
             if pos is not None:
                 try:
@@ -345,25 +350,16 @@ def _navigate_column_view(b: pm.AXBackend, dlg: Any, path: Path) -> bool:
                         x = float(m.group(1))
                 except Exception:
                     pass
-            candidates.append((x, target))
+            candidates.append((x, item, list_parent))
         if not candidates:
             return False
         candidates.sort(key=lambda t: t[0], reverse=True)
-        chosen = candidates[0][1]
-        try:
-            b.perform(chosen, "AXScrollToVisible")
-            b.sleep(0.08)
-        except Exception:
-            pass
-        b.set_attr(chosen, "AXSelected", True)
-        # NSBrowser ColumnView items are often AXTextField inside AXCell (not AXRow),
-        # where AXSelected=True is ignored; Quartz-clicking the item selects it and opens the next column.
-        if not bool(b.attr(chosen, "AXSelected")):
-            from .plugins import _quartz_click, _rect
-            r = _rect(chosen)
-            if r is not None and r[2] > 4 and r[3] > 4:
-                _quartz_click(r[0] + min(30.0, r[2] * 0.4), r[1] + r[3] * 0.5)
-        b.sleep(0.4 if idx < len(rel_parts) - 1 else 0.3)
+        _, chosen, list_parent = candidates[0]
+        if list_parent is not None:
+            b.set_attr(list_parent, "AXSelectedChildren", [chosen])
+        else:
+            b.set_attr(chosen, "AXSelected", True)
+        b.sleep(0.35 if idx < len(rel_parts) - 1 else 0.25)
     return True
 
 
