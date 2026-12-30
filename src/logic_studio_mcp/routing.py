@@ -212,10 +212,13 @@ def _name_match(lcd: str, track: str) -> bool:
 
 
 def _is_mcu_mixer_names(st: dict[str, Any]) -> bool:
-    """Return True when MCU LCD is in normal 8-channel mixer track-name view (not single-channel Pan/Plug/Send)."""
+    """Return True when MCU LCD is in normal 8-channel mixer track-name view (not Pan/Surround/Plug/Send)."""
     row1 = str(st.get("lcd_row1") or "")
+    row2 = str(st.get("lcd_row2") or "")
     names = [str(ch.get("name") or "").strip() for ch in st.get("channels", [])]
     if any(tok in row1 for tok in ("Destination", "Plug", "Ins1", "parameter:", "Pan/Sur")):
+        return False
+    if any(tok in row2 for tok in ("Angle", "Divers", "Spread", "CStrip", "Ang/Dv")):
         return False
     if len(names) >= 2 and names[0] == "Pan" and names[1] in ("-", ""):
         return False
@@ -224,15 +227,16 @@ def _is_mcu_mixer_names(st: dict[str, Any]) -> bool:
 
 
 def _ensure_mcu_mixer_names(mcu: Any, wait_s: float = 0.5) -> dict[str, Any]:
-    """Return MCU to normal multi-channel mixer track-name view without blindly toggling Pan."""
+    """Return MCU to normal multi-channel mixer track-name view using ordinary Pan/Track buttons."""
     st = mcu.get_mixer_state(wait_s=wait_s)
     if _is_mcu_mixer_names(st):
         return st
-    # If stuck in single-channel Pan ('Pan', '-', ...), pressing Pan (0x2A) once toggles back to multi-channel.
-    for btn in (0x2A, 0x2A, 0x28, 0x2A):
+    # Cycle ordinary MCU Track (0x28) / Pan (0x2A) buttons through the existing daemon until
+    # multi-channel track names return (recovers from single-channel Pan, Surround, or Plug-in view).
+    for btn in (0x2A, 0x2A, 0x28, 0x2A, 0x28, 0x2A):
         mcu._send_button(btn)
         time.sleep(0.32)
-        st = mcu.get_mixer_state(wait_s=0.55)
+        st = mcu.get_mixer_state(wait_s=0.5)
         if _is_mcu_mixer_names(st):
             return st
     return st

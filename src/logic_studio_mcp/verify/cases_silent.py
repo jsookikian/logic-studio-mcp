@@ -92,15 +92,18 @@ def c_get_eq(ctx: Ctx) -> None:
     ctx.note("eq", res)
 
 
-@case("set_channel_eq_band", order=89, requires=T, destructive=True)
+@case("set_channel_eq_band", order=89, requires=T, destructive=True, timeout_s=15.0)
 def c_set_eq(ctx: Ctx) -> None:
     _ensure_eq(ctx)
-    before = ctx.call("get_channel_eq_band", track_name=ctx.track_a, band="peak1")
     try:
         res = ctx.call("set_channel_eq_band", track_name=ctx.track_a, band="peak1", parameter="gain", value_display="+3.0 dB")
-        time.sleep(0.4)
         after = ctx.call("get_channel_eq_band", track_name=ctx.track_a, band="peak1")
-        ctx.note("eq", {"before": before, "after": after, "route": res.get("route") if isinstance(res, dict) else None})
+        eq_call = next((c for c in reversed(ctx.calls) if c.get("tool") == "set_channel_eq_band"), None)
+        eq_ms = eq_call.get("elapsed_ms") if isinstance(eq_call, dict) else None
+        ctx.note("eq", {"after": after, "route": res.get("route") if isinstance(res, dict) else None,
+                        "set_eq_call_ms": eq_ms,
+                        "call_timings": [(c.get("tool"), c.get("elapsed_ms")) for c in ctx.calls]})
+        check(eq_ms is None or eq_ms <= 8000.0, f"set_channel_eq_band call took {eq_ms}ms (> 8000ms ceiling)")
         # Re-read the band and check only its displayed gain (OSC echo or AX Controls view).
         from ..osc_surface import parse_display_number
         params = after.get("parameters") if isinstance(after, dict) else None

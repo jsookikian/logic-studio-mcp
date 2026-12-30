@@ -782,12 +782,20 @@ def _step_ael_slider(b: Any, slider: Any, target: int, refetch: Any = None) -> i
         b.set_attr(sl, "AXValue", float(step_to))
         nxt = _cur()
         if nxt is None or nxt == cur:
-            b.sleep(0.03)
+            b.sleep(0.04)
+            if refetch is not None:
+                sl2 = refetch()
+                if sl2 is not None:
+                    sl = sl2
+            b.set_attr(sl, "AXValue", float(step_to))
+            nxt = _cur()
+        if nxt is None or nxt == cur:
+            b.sleep(0.04)
             b.set_attr(sl, "AXValue", float(target))
             nxt = _cur()
         if nxt is None or nxt == cur:
             stuck += 1
-            if stuck >= 3:
+            if stuck >= 4:
                 break
             continue
         stuck = 0
@@ -992,7 +1000,28 @@ def _write_auto_value(b: Any, e: dict[str, Any], spec: dict[str, Any], value: st
             target = max(0, min(127, int(round(float(value))) + 64))
         else:
             target = int(round(float(value)))
-        _step_ael_slider(b, e["_val_slider"], target)
+        tbl = e.get("_table")
+        row = e.get("_row")
+        want_pos = pos(e)
+        cols = _column_titles(b, tbl) if tbl is not None else []
+        def _refetch_val() -> Any:
+            if tbl is None:
+                return None
+            for r in list(b.attr(tbl, "AXRows") or []):
+                pe = _parse_logic_ael_row(b, tbl, r, cols)
+                if pe is not None and point_matches(pe, spec) and pos(pe) == want_pos and pe.get("_val_slider") is not None:
+                    return pe["_val_slider"]
+            return None
+        if tbl is not None and row is not None:
+            b.set_attr(tbl, "AXSelectedRows", [row])
+            b.sleep(0.02)
+        sl = _refetch_val() or e["_val_slider"]
+        got = _step_ael_slider(b, sl, target, refetch=_refetch_val)
+        if got != target:
+            b.sleep(0.05)
+            sl2 = _refetch_val()
+            if sl2 is not None:
+                _step_ael_slider(b, sl2, target, refetch=_refetch_val)
         return
     ui.write_value(b, e["_value_el"], value)
 

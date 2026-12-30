@@ -286,10 +286,20 @@ def close_project_without_saving(timeout_s: float = 10.0) -> dict[str, Any]:
     if file_mbi is None:
         raise RuntimeError("File menu not found in Logic Pro")
     file_menu = _children(file_mbi)[0]
-    close_mi = next(
-        (m for m in _children(file_menu) if str(_attr(m, "AXTitle") or "") in (_L("Close Project"), _L("Close"))),
-        None,
-    )
+    items = _children(file_menu)
+    close_mi = None
+    for want_title in (_L("Close Project"), _L("Close")):
+        close_mi = next(
+            (m for m in items if str(_attr(m, "AXTitle") or "") == want_title and _attr(m, "AXEnabled") is not False),
+            None,
+        )
+        if close_mi is not None:
+            break
+    if close_mi is None:
+        close_mi = next(
+            (m for m in items if str(_attr(m, "AXTitle") or "") in (_L("Close Project"), _L("Close"))),
+            None,
+        )
     if close_mi is None:
         raise RuntimeError("File > Close Project menu item not found")
 

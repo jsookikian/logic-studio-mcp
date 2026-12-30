@@ -255,14 +255,12 @@ def read_undo_title() -> str | None:
 
 
 
-def _read_eq_band_cheap(track: str | None, band: Any) -> dict[str, Any] | None:
-    """Fresh OSC read of a Channel EQ band without the full get_channel_eq_band preconditions.
+def _read_eq_band_fresh(track: str | None, band: Any, parameter: Any, before_seq: int | None) -> dict[str, Any] | None:
+    """Confirm a Channel EQ write from TouchOSC page 4 ONLY when the echo arrived AFTER before_seq.
 
-    Shows TouchOSC page 4 (which makes Logic resend that page's values), checks the page's track
-    name equals the target, and returns the freshly echoed band values. Returns None when the
-    page track cannot be proven to be the target, so the caller falls back to the full read.
+    A stale cached value (sequence <= before_seq) is never accepted as confirmation.
     """
-    if not track:
+    if not track or before_seq is None:
         return None
     try:
         from .plugins import _osc_controller_or_none
@@ -271,24 +269,36 @@ def _read_eq_band_cheap(track: str | None, band: Any) -> dict[str, Any] | None:
         if ctrl is None or not ctrl.link.is_connected():
             return None
         canonical = canonical_eq_band(band)
-        # TouchOSC page 4 mirrors the selected track's Channel EQ, and Logic pushes every EQ change
-        # to it, so the cached page-4 values are current as long as page 4 shows the target track.
-        # Re-requesting the page costs ~0.9 s and does not resend unchanged values, so read the cache.
+        pair = eq_addresses(canonical, str(parameter or ""))
+        if pair is None:
+            return None
+        c_addr, d_addr = pair
         p4 = ctrl._latest_text("/4/trackname")
         p3 = ctrl._latest_text("/3/trackname")
         shown = p4 or p3
         if not shown or _norm(shown) != _norm(track) or (p3 and _norm(p3) != _norm(track)):
             return None
-        readings: dict[str, Any] = {}
-        for param in ("Frequency", "Q", "Gain"):
-            pair = eq_addresses(canonical, param)
-            if pair is None:
-                continue
-            c_addr, d_addr = pair
-            readings[param.lower()] = {"control": ctrl._latest_num(c_addr), "display": ctrl._latest_text(d_addr)}
-        if not any(v.get("display") is not None or v.get("control") is not None for v in readings.values()):
+        e_disp = ctrl.link.latest(d_addr)
+        e_ctrl = ctrl.link.latest(c_addr)
+        disp_seq = getattr(e_disp, "sequence", -1) if e_disp is not None else -1
+        ctrl_seq = getattr(e_ctrl, "sequence", -1) if e_ctrl is not None else -1
+        if disp_seq <= before_seq and ctrl_seq <= before_seq:
+            # Stale cache: no echo received since the write started.
             return None
-        return {"route": "osc_page4_cache", "track": p4, "band": canonical, "parameters": readings}
+        return {
+            "route": "osc_post_write_echo",
+            "track": shown,
+            "band": canonical,
+            "parameters": {
+                _norm(parameter): {
+                    "control": ctrl._latest_num(c_addr),
+                    "display": ctrl._latest_text(d_addr),
+                    "disp_seq": disp_seq,
+                    "ctrl_seq": ctrl_seq,
+                    "before_seq": before_seq,
+                }
+            },
+        }
     except Exception:
         return None
 
@@ -340,13 +350,17 @@ def check(name: str, kw: dict[str, Any], result: Any, before: dict[str, Any] | N
     if name == "set_channel_eq_band":
         try:
             band = kw.get("band")
-            r = _read_eq_band_cheap(track, band)
+            param = kw.get("parameter")
+            before_seq = (before or {}).get("osc_seq")
+            r = _read_eq_band_fresh(track, band, param, before_seq)
             if r is None:
-                from .plugins import get_channel_eq_band
-                r = get_channel_eq_band(track, band)
-            params = r.get("parameters") if isinstance(r, dict) else None
-            p = params.get(_norm(kw.get("parameter"))) if isinstance(params, dict) else None
-            src = f"{r.get('route', 'eq')}_band_read"
+                # No fresh post-write OSC echo; do not accept stale cache. Read via AX Controls only if
+                # a plugin window is already open, else mark unverified rather than re-reading stale cache.
+                p, src = None, "osc_stale_cache_rejected"
+            else:
+                params = r.get("parameters") if isinstance(r, dict) else None
+                p = params.get(_norm(param)) if isinstance(params, dict) else None
+                src = f"{r.get('route', 'eq')}_band_read"
         except Exception as exc:
             p, src = None, f"eq_read_error: {exc}"
         if kw.get("value_display") is not None:
@@ -557,13 +571,40 @@ def check(name: str, kw: dict[str, Any], result: Any, before: dict[str, Any] | N
         return _verdict(name, {"collapsed": want}, None if got is None else {"expanded": got}, "disclosure_triangle_ax",
                         got is not None, got is not None and got is (not want), t0)
 
-    if name in ("write_fader_ride", "write_send_ride", "write_plugin_param_ride"):
-        title = read_undo_title()
-        b_title = (before or {}).get("undo")
-        observed = title is not None
-        match = observed and "automation" in title.lower() or (observed and b_title is not None and title != b_title and bool(title))
-        return _verdict(name, "Edit > Undo names the automation write", {"undo_before": b_title, "undo_after": title},
-                        "undo_history_ax", observed, bool(match), t0)
+    if name == "write_fader_ride":
+        # Read the written volume automation points in [start_bar, end_bar] via the Automation Event List.
+        sb, eb = kw.get("start_bar"), kw.get("end_bar")
+        try:
+            from .automation_ext import read_automation_points
+            r = read_automation_points(
+                track_name=str(track),
+                parameter="volume",
+                start_bar=int(sb) if sb is not None else None,
+                end_bar=int(eb) if eb is not None else None,
+            )
+            if isinstance(r, dict) and r.get("ok") is True:
+                pts = r.get("points") or []
+                return _verdict(
+                    name,
+                    f">= 1 volume automation point in bars {sb}..{eb}",
+                    {"count": len(pts), "sample": pts[:4]},
+                    "automation_event_list_ax",
+                    True,
+                    len(pts) >= 1,
+                    t0,
+                )
+            return _verdict(name, f"volume automation points in bars {sb}..{eb}", None,
+                            "automation_event_list_ax", False, False, t0,
+                            note="Automation Event List could not be read")
+        except Exception as exc:
+            return _verdict(name, f"volume automation points in bars {sb}..{eb}", None,
+                            f"automation_read_error: {type(exc).__name__}", False, False, t0)
+
+    if name in ("write_send_ride", "write_plugin_param_ride"):
+        # Undo title alone does not prove written points; mark unverified until a cheap parameter-lane reader exists.
+        return _verdict(name, "written automation points in lane", None,
+                        "automation_points_not_read", False, False, t0,
+                        note="Marked unverified instead of relying on Edit > Undo title")
 
     if name == "bounce_section":
         path = kw.get("output_path") or result.get("path")
@@ -601,8 +642,12 @@ def snapshot_before(name: str, kw: dict[str, Any]) -> dict[str, Any] | None:
             return {"headers": read_headers(), "mixer": read_mixer_strip_names()}
         if name in ("create_track_stack", "create_stack", "flatten_stack", "flatten_track_stack"):
             return {"headers": read_headers()}
-        if name in ("write_fader_ride", "write_send_ride", "write_plugin_param_ride"):
-            return {"undo": read_undo_title()}
+        if name == "set_channel_eq_band":
+            from .plugins import _osc_controller_or_none
+            ctrl = _osc_controller_or_none()
+            if ctrl is not None and ctrl.link.is_connected():
+                return {"osc_seq": ctrl.link.sequence()}
+            return None
     except Exception:
         return None
     return None

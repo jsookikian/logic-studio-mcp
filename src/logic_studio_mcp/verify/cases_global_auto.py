@@ -335,7 +335,7 @@ def _clear_points(ctx: Ctx) -> None:
         pass
 
 
-@case("add_automation_points", order=78, requires=T, destructive=True)
+@case("add_automation_points", order=78, requires=T, destructive=True, timeout_s=15.0)
 def c_add_points(ctx: Ctx) -> None:
     from ..automation_ext import automation_scope
     with automation_scope():
@@ -351,7 +351,11 @@ def _c_add_points_body(ctx: Ctx) -> None:
         res = ctx.call("add_automation_points", track_name=ctx.track_a, points=PTS, confirm=True)
         time.sleep(0.4)
         pts = _points(ctx.track_a)
-        ctx.note("points", pts)
+        add_call = next((c for c in reversed(ctx.calls) if c.get("tool") == "add_automation_points"), None)
+        add_ms = add_call.get("elapsed_ms") if isinstance(add_call, dict) else None
+        ctx.note("points", {"pts": pts, "add_call_ms": add_ms,
+                            "call_timings": [(c.get("tool"), c.get("elapsed_ms")) for c in ctx.calls]})
+        check(add_ms is None or add_ms <= 8000.0, f"add_automation_points call took {add_ms}ms (> 8000ms ceiling)")
         ok = len(pts) >= n0 + 2
         cs.expect_write(res, "add_automation_points", ok)
         check(ok, f"automation points {n0} -> {len(pts)}: {pts}")
@@ -359,7 +363,7 @@ def _c_add_points_body(ctx: Ctx) -> None:
         _clear_points(ctx)
 
 
-@case("read_automation_points", order=79, requires=T)
+@case("read_automation_points", order=79, requires=T, timeout_s=12.0)
 def c_read_points(ctx: Ctx) -> None:
     from ..automation_ext import automation_scope
     with automation_scope():
@@ -372,14 +376,18 @@ def _c_read_points_body(ctx: Ctx) -> None:
         res = ctx.call("read_automation_points", track_name=ctx.track_a, parameter="volume")
         ind = _points(ctx.track_a)
         tool_pts = res.get("points") or res.get("events") or []
-        ctx.note("read", {"tool": tool_pts, "independent": ind})
+        read_call = next((c for c in reversed(ctx.calls) if c.get("tool") == "read_automation_points"), None)
+        read_ms = read_call.get("elapsed_ms") if isinstance(read_call, dict) else None
+        ctx.note("read", {"tool": tool_pts, "independent": ind, "read_call_ms": read_ms,
+                          "call_timings": [(c.get("tool"), c.get("elapsed_ms")) for c in ctx.calls]})
+        check(read_ms is None or read_ms <= 5000.0, f"read_automation_points call took {read_ms}ms (> 5000ms ceiling)")
         check(len(tool_pts) >= 2, f"read_automation_points returned fewer than 2 real points: {tool_pts}")
         check(len(tool_pts) == len(ind), f"read_automation_points returned {len(tool_pts)} points, independent read {len(ind)}")
     finally:
         _clear_points(ctx)
 
 
-@case("delete_automation_points", order=80, requires=T, destructive=True)
+@case("delete_automation_points", order=80, requires=T, destructive=True, timeout_s=15.0)
 def c_del_points(ctx: Ctx) -> None:
     from ..automation_ext import automation_scope
     with automation_scope():
@@ -396,6 +404,11 @@ def _c_del_points_body(ctx: Ctx) -> None:
         cs.expect_dry(dry, "delete_automation_points", len(_points(ctx.track_a)) == n1)
         res = ctx.call("delete_automation_points", track_name=ctx.track_a, bar=3, confirm=True)
         n2 = len(_points(ctx.track_a))
+        del_call = next((c for c in reversed(ctx.calls) if c.get("tool") == "delete_automation_points"), None)
+        del_ms = del_call.get("elapsed_ms") if isinstance(del_call, dict) else None
+        ctx.note("deleted", {"n1": n1, "n2": n2, "delete_call_ms": del_ms,
+                             "call_timings": [(c.get("tool"), c.get("elapsed_ms")) for c in ctx.calls]})
+        check(del_ms is None or del_ms <= 8000.0, f"delete_automation_points call took {del_ms}ms (> 8000ms ceiling)")
         ok = n2 < n1
         cs.expect_write(res, "delete_automation_points", ok)
         check(ok, f"point count did not drop: {n1} -> {n2}")

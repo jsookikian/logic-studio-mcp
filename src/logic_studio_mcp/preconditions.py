@@ -39,6 +39,7 @@ class Preconditions:
     panes: Mapping[str, bool] | None = None
     automation_view: bool | None = None
     preserve_windows: bool = True
+    mcu_mixer_view: bool = False
     settle_s: float = 0.0
 
 
@@ -364,6 +365,26 @@ def ensure_preconditions(spec: Preconditions) -> Iterator[dict[str, Any]]:
                 if set_automation_view(app, main_win, bool(spec.automation_view)):
                     changed_auto = True
                     info["changed"]["automation_view"] = (auto_before, bool(spec.automation_view))
+
+        if spec.mcu_mixer_view:
+            try:
+                from . import _runtime
+                from .routing import _is_mcu_mixer_names, _ensure_mcu_mixer_names
+                m = _runtime._SINGLETONS.get("mcu") if hasattr(_runtime, "_SINGLETONS") else None
+                if m is None:
+                    from . import server as _srv
+                    m = getattr(_srv, "_mcu", None)
+                if m is not None:
+                    st0 = m.get_mixer_state(wait_s=0.3)
+                    if not _is_mcu_mixer_names(st0):
+                        st1 = _ensure_mcu_mixer_names(m, wait_s=0.4)
+                        info["changed"]["mcu_mixer_view"] = {
+                            "recovered": _is_mcu_mixer_names(st1),
+                            "before_row2": st0.get("lcd_row2"),
+                            "after_row1": st1.get("lcd_row1"),
+                        }
+            except Exception as _exc:
+                info["changed"]["mcu_mixer_view_error"] = f"{type(_exc).__name__}: {_exc}"
 
         if spec.selected_tracks is not None:
             targets = [spec.selected_tracks] if isinstance(spec.selected_tracks, str) else list(spec.selected_tracks)

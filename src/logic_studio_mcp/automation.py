@@ -310,17 +310,10 @@ def set_automation_mode(track_name: str, mode: str) -> dict[str, Any]:
 def _find_mcu_channel(mcu: LogicMcu, track_name: str, max_banks: int = 5) -> int:
     """Bank Mackie Control to locate track_name (matching 6-char LCD abbreviation or prefix) and return 1-based channel 1..8."""
     q = "".join(c for c in track_name.lower() if c.isalnum())
+    from .routing import _ensure_mcu_mixer_names
     for direction in (None, "left", "right"):
         if direction is None:
-            st = mcu.get_mixer_state(wait_s=1.0)
-            names = [str(ch.get("name") or "").strip().lower() for ch in st["channels"]]
-            if names and (names[0] == "pan" and all(n in ("pan", "-", "") for n in names)):
-                mcu._send_button(0x2A)
-                time.sleep(0.2)
-                st = mcu.get_mixer_state(wait_s=1.0)
-            elif any(n == "select" for n in names):
-                time.sleep(0.3)
-                st = mcu.get_mixer_state(wait_s=1.0)
+            st = _ensure_mcu_mixer_names(mcu, wait_s=0.5)
             for ch in st["channels"]:
                 nm = "".join(c for c in ch["name"].lower() if c.isalnum())
                 if nm and (nm == q or q.startswith(nm) or nm in q):
@@ -335,7 +328,7 @@ def _find_mcu_channel(mcu: LogicMcu, track_name: str, max_banks: int = 5) -> int
     raise ValueError(f"Track {track_name!r} not found across Mackie Control banks")
 
 
-@with_preconditions(Preconditions(transport_stopped=True, restore_transport=False, focus_main_window=True, preserve_windows=True))
+@with_preconditions(Preconditions(transport_stopped=True, restore_transport=False, focus_main_window=True, preserve_windows=True, mcu_mixer_view=True))
 def write_fader_ride(
     mcu: LogicMcu,
     track_name: str,

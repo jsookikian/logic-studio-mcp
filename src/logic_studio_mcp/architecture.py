@@ -1139,14 +1139,16 @@ def create_aux_track(
 
     _press_mixer_menu_item(app, _L("Options"), _L("Create New Auxiliary Channel Strip"))
 
-    deadline = time.monotonic() + 3.5
+    deadline = time.monotonic() + 4.0
+    retry_at = time.monotonic() + 1.6
+    retried = False
     new_strip = None
     new_name = ""
     while time.monotonic() < deadline:
         la2 = _get_mixer_layout_area(app)
         if la2 is not None:
             cur_items = [c for c in _children(la2) if _attr(c, "AXRole") == "AXLayoutItem"]
-            if len(cur_items) == len(before_strips) + 1:
+            if len(cur_items) > len(before_strips):
                 # Find the newly created Aux strip
                 for c in cur_items:
                     d = _strip_name(c)
@@ -1161,6 +1163,12 @@ def create_aux_track(
                         new_strip = sel_c[0]
                         new_name = _strip_name(new_strip)
                 break
+            elif not retried and time.monotonic() >= retry_at:
+                retried = True
+                try:
+                    _press_mixer_menu_item(app, _L("Options"), _L("Create New Auxiliary Channel Strip"))
+                except Exception:
+                    pass
         time.sleep(0.12)
 
     if new_strip is None:

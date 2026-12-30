@@ -681,18 +681,35 @@ def import_audio_file(path: str, track_name: str | None = None, bar: int | None 
         from .regions import set_playhead
         result["playhead"] = set_playhead(int(bar), int(beat))
     before = _regions_on_track(track_name)
-    # Ensure main Tracks window is raised so File > Import > Audio File... is enabled
-    for _w in (b.attr(b.app, "AXWindows") or []):
-        if " - tracks" in str(b.title(_w) or "").lower():
-            try:
-                b.perform(_w, "AXRaise")
-            except Exception:
-                pass
-            break
+    # Focus the main Tracks area so File > Import > Audio File... is enabled (Mixer focus disables it)
+    from .preconditions import _focus_main_window
+    from .plugins import _get_main_window
+    try:
+        _mw = _get_main_window(b.app)
+        _focus_main_window(b.app, _mw, focus_tracks_area=True)
+        b.sleep(0.15)
+    except Exception:
+        for _w in (b.attr(b.app, "AXWindows") or []):
+            if " - tracks" in str(b.title(_w) or "").lower():
+                try:
+                    b.perform(_w, "AXRaise")
+                except Exception:
+                    pass
+                break
     menu = find_menu_bar_path(b, [[_L("File"), _L("Import"), _L("Audio File")], [_L("File"), _L("Import"), _L("Audio File...")]])
     if menu is None:
         raise RuntimeError("File > Import > Audio File... not found")
     result["menu"] = press_menu_bar_path(b, menu)
+    if not result["menu"].get("pressed"):
+        # Retry once after refocusing Tracks area
+        try:
+            _focus_main_window(b.app, _get_main_window(b.app), focus_tracks_area=True)
+            b.sleep(0.2)
+            result["menu"] = press_menu_bar_path(b, menu)
+        except Exception:
+            pass
+    if not result["menu"].get("pressed"):
+        raise RuntimeError(f"File > Import > Audio File... is disabled: {result['menu']}")
     dlg = _wait_dialog(b)
     if dlg is None:
         raise RuntimeError("Import open panel did not appear")
