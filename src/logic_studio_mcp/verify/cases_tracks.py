@@ -358,19 +358,6 @@ def c_marker_ph(ctx: Ctx) -> None:
                 pass
 
 
-@case("create_marker", order=41)
-def c_create_marker(ctx: Ctx) -> None:
-    _delete_named(ctx, "LSMV M1")
-    try:
-        ctx.call("create_marker", bar=13, beat=1, name="LSMV M1", length_bars=2)
-        m = _marker_named("LSMV M1")
-        ctx.note("marker", m)
-        check(m is not None, "marker 'LSMV M1' not found in Marker List")
-        check(m["bar"] == 13, f"marker at bar {m['bar']} != 13")
-    finally:
-        _delete_named(ctx, "LSMV M1")
-
-
 def _clear_test_markers(ctx: Ctx, *bars: int) -> None:
     for m in list(obs.markers()):
         nm = str(m.get("name") or "")
@@ -379,6 +366,20 @@ def _clear_test_markers(ctx: Ctx, *bars: int) -> None:
                 ctx.call("delete_marker", index_or_name=m["index"])
             except Exception:
                 pass
+
+
+
+@case("create_marker", order=41)
+def c_create_marker(ctx: Ctx) -> None:
+    _clear_test_markers(ctx, 13)
+    try:
+        ctx.call("create_marker", bar=13, beat=1, name="LSMV M1", length_bars=2)
+        m = _marker_named("LSMV M1")
+        ctx.note("marker", m)
+        check(m is not None, "marker 'LSMV M1' not found in Marker List")
+        check(m["bar"] == 13, f"marker at bar {m['bar']} != 13")
+    finally:
+        _delete_named(ctx, "LSMV M1")
 
 
 @case("rename_marker", order=42)

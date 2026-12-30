@@ -73,7 +73,19 @@ def _walk_nums(x: Any):
 
 @case("check_phase_alignment", order=3)
 def c_phase(ctx: Ctx) -> None:
-    a, b = _files(ctx)
+    import numpy as _np
+    from scipy.io import wavfile as _wf
+    sr = 48000
+    t = _np.arange(sr * 3, dtype=_np.float64) / sr
+    # Non-periodic broadband chirp + deterministic noise (pure sine waves have ambiguous periodic lags every 1/f)
+    rng = _np.random.default_rng(42)
+    sig = 0.5 * _np.sin(2 * _np.pi * (80.0 + 600.0 * t) * t) + 0.3 * rng.standard_normal(len(t))
+    pa = ctx.path("fixtures", "lsmv_phase_a.wav")
+    pb = ctx.path("fixtures", "lsmv_phase_b.wav")
+    pa.parent.mkdir(parents=True, exist_ok=True)
+    _wf.write(pa, sr, _np.clip(sig * 0.25, -1, 1).astype(_np.float32))
+    _wf.write(pb, sr, _np.clip(sig * 0.12, -1, 1).astype(_np.float32))
+    a, b = str(pa), str(pb)
     res = ctx.call("check_phase_alignment", file_a=a, file_b=b)
     ctx.note("phase", res)
     check(isinstance(res, dict) and res, "empty result")

@@ -273,14 +273,25 @@ def rename_marker(index_or_name: int | str, new_name: str) -> dict[str, Any]:
             None,
         )
         if edit_btn is not None:
-            AS.AXUIElementPerformAction(edit_btn, "AXPress")
-            time.sleep(0.2)
+            # Ensure Edit mode is ON (check AXFocusedUIElement so we never accidentally toggle it OFF!)
+            fe0 = _attr(app_el, "AXFocusedUIElement")
+            if fe0 is None or _attr(fe0, "AXRole") != "AXTextArea":
+                AS.AXUIElementPerformAction(edit_btn, "AXPress")
+                time.sleep(0.2)
             ta = next((n for n in _descendants(win, 7) if _attr(n, "AXRole") == "AXTextArea"), None)
             if ta is not None:
                 tr = _rect(ta)
                 if tr is not None and tr[2] > 10 and tr[3] > 10:
                     _quartz_click(tr[0] + min(30.0, tr[2] * 0.2), tr[1] + min(15.0, tr[3] * 0.3))
                     time.sleep(0.12)
+                # Double-check Edit mode is actually active (focused element is AXTextArea)
+                fe1 = _attr(app_el, "AXFocusedUIElement")
+                if fe1 is None or _attr(fe1, "AXRole") != "AXTextArea":
+                    AS.AXUIElementPerformAction(edit_btn, "AXPress")
+                    time.sleep(0.18)
+                    if tr is not None and tr[2] > 10 and tr[3] > 10:
+                        _quartz_click(tr[0] + min(30.0, tr[2] * 0.2), tr[1] + min(15.0, tr[3] * 0.3))
+                        time.sleep(0.12)
                 subprocess.run(["pbcopy"], input=want, text=True, check=True, timeout=3)
                 mi_sa = _menu_item(app_el, ["Edit", "Select All"])
                 mi_pa = _menu_item(app_el, ["Edit", "Paste"])
@@ -291,6 +302,7 @@ def rename_marker(index_or_name: int | str, new_name: str) -> dict[str, Any]:
                     AS.AXUIElementPerformAction(mi_pa, "AXPress")
                     time.sleep(0.15)
                     wrote = True
+                # Commit & exit Edit mode
                 AS.AXUIElementPerformAction(edit_btn, "AXPress")
                 time.sleep(0.15)
     finally:
@@ -468,8 +480,26 @@ def delete_marker(index_or_name: int | str) -> dict[str, Any]:
     win, was_open = _open_marker_list(app_el)
     used = None
     try:
-        _select_row(win, target["index"])
-        used = _delete_selected_marker(app_el)
+        import ApplicationServices as _AS0
+        from .plugins import _quartz_click as _qclick, _rect as _rrect
+        _AS0.AXUIElementPerformAction(win, "AXRaise")
+        _AS0.AXUIElementSetAttributeValue(win, "AXMain", True)
+        time.sleep(0.08)
+        row = _select_row(win, target["index"])
+        _rr = _rrect(row)
+        if _rr is not None and _rr[2] > 10 and _rr[3] > 5:
+            _qclick(_rr[0] + min(40.0, _rr[2] * 0.2), _rr[1] + _rr[3] * 0.5)
+            time.sleep(0.1)
+        try:
+            _err, _acts = _AS0.AXUIElementCopyActionNames(row, None)
+            _del_act = next((a for a in (_acts or []) if "Delete" in str(a)), None)
+            if _del_act is not None and _AS0.AXUIElementPerformAction(row, _del_act) == 0:
+                time.sleep(0.2)
+                used = "ax_row_delete"
+        except Exception:
+            pass
+        if used is None:
+            used = _delete_selected_marker(app_el)
     finally:
         try:
             _close_if_needed(win, was_open)

@@ -38,23 +38,23 @@ def main(argv: list[str] | None = None) -> int:
     if opts.check_coverage:
         opts.list = True
     from .runner import run
-    if args.diagnose:
+    if opts.diagnose:
         import os as _os
         from .. import log as _log_mod
         _os.environ["LOGIC_MCP_LOG_LEVEL"] = "TRACE"
         _log_mod.configure(force=True, level="TRACE")
-        opts.only = [args.diagnose]
-        opts.update_status = False
+        opts.only = [opts.diagnose]
+        opts.no_status = True
         opts.keep_open = True
     code, report = run(opts)
-    if args.diagnose:
+    if opts.diagnose:
         for r in report.get("results", []):
-            if r.get("tool") == args.diagnose:
+            if r.get("tool") == opts.diagnose:
                 if r.get("failure_summary"):
                     print("\n--- FAILURE SUMMARY ---")
                     print(r["failure_summary"].rstrip())
                 else:
-                    print(f"\n--- DIAGNOSE: {args.diagnose} status={r.get('status')} ---")
+                    print(f"\n--- DIAGNOSE: {opts.diagnose} status={r.get('status')} ---")
     s = report.get("summary", {})
     print(f"summary: {s}")
     if report.get("reports"):

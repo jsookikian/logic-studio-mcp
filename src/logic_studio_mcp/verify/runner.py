@@ -764,6 +764,9 @@ def run(options: Any) -> tuple[int, dict[str, Any]]:
 
     from .cases_resources import registered_resources as _reg_res
     _res_count = len(_reg_res()) if (not options.only and not options.module) else 0
+    from .diagnose import write_failure_bundle
+    from .ledger import FailureLedger
+    ledger = FailureLedger(runs_dir)
     live_log = _LiveLogger(run_dir, runs_dir, total=len(ordered) + _res_count, started_at=report['date'])
     live_log.phase(f'start mode={report["mode"]} tools={len(ordered)} resources={_res_count}')
 
