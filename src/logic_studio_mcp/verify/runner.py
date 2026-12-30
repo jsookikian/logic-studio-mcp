@@ -687,6 +687,75 @@ def _run_resources(run_dir: Path, scratch: Path, fixtures: dict, fixture_status:
     return out
 
 
+def _ui_preflight_check() -> dict[str, Any]:
+    """Start-cautiously UI preflight: activate Logic, raise main Tracks window, verify menus enabled (no stuck modal)."""
+    import AppKit, ApplicationServices as AS
+    ws = AppKit.NSWorkspace.sharedWorkspace()
+    logics = [a for a in ws.runningApplications() if a.localizedName() == "Logic Pro"]
+    if not logics:
+        return {"ok": False, "error": "Logic Pro is not running"}
+    logic = logics[0]
+    logic.activateWithOptions_(AppKit.NSApplicationActivateIgnoringOtherApps)
+    time.sleep(0.2)
+    app = AS.AXUIElementCreateApplication(logic.processIdentifier())
+    _, wins = AS.AXUIElementCopyAttributeValue(app, "AXWindows", None)
+    wins = list(wins or [])
+    main_win = None
+    for w in wins:
+        _, t = AS.AXUIElementCopyAttributeValue(w, "AXTitle", None)
+        if t and "Tracks" in str(t):
+            main_win = w
+            break
+    if main_win is not None:
+        _, mini = AS.AXUIElementCopyAttributeValue(main_win, "AXMinimized", None)
+        if mini:
+            AS.AXUIElementSetAttributeValue(main_win, "AXMinimized", False)
+        AS.AXUIElementPerformAction(main_win, "AXRaise")
+        time.sleep(0.15)
+    # Check that Track > New Audio Track is enabled (proves no stuck Open File / modal dialog)
+    menu_enabled = None
+    _, mb = AS.AXUIElementCopyAttributeValue(app, "AXMenuBar", None)
+    _, menus = AS.AXUIElementCopyAttributeValue(mb, "AXChildren", None)
+    for m in (menus or []):
+        _, mt = AS.AXUIElementCopyAttributeValue(m, "AXTitle", None)
+        if mt == "Track":
+            _, mc = AS.AXUIElementCopyAttributeValue(m, "AXChildren", None)
+            if mc:
+                _, items = AS.AXUIElementCopyAttributeValue(mc[0], "AXChildren", None)
+                for it in (items or []):
+                    _, itt = AS.AXUIElementCopyAttributeValue(it, "AXTitle", None)
+                    if itt == "New Audio Track":
+                        _, ite = AS.AXUIElementCopyAttributeValue(it, "AXEnabled", None)
+                        menu_enabled = bool(ite)
+                        break
+    ok = bool(main_win is not None and menu_enabled is not False)
+    out = {
+        "ok": ok,
+        "frontmost": ws.frontmostApplication().localizedName() if ws.frontmostApplication() else None,
+        "main_window_found": main_win is not None,
+        "track_menu_enabled": menu_enabled,
+    }
+    if not ok:
+        out["error"] = (
+            "Logic Pro main Tracks window missing or Track > New Audio Track is disabled "
+            "(possible stuck modal/Open File dialog)"
+        )
+    return out
+
+
+def _failure_cause_bucket(result: dict[str, Any]) -> str | None:
+    if result.get("status") != "fail":
+        return None
+    err = str(result.get("error") or result.get("reason") or "").lower()
+    if "is disabled" in err and "menu item" in err:
+        return "logic_menus_disabled"
+    if "did not open" in err or "did not appear" in err:
+        return "logic_dialog_or_popover_blocked"
+    if result.get("timed_out"):
+        return "consecutive_timeouts"
+    return None
+
+
 @_log.verify_run
 def run(options: Any) -> tuple[int, dict[str, Any]]:
     t_run0 = time.monotonic()
@@ -802,6 +871,14 @@ def run(options: Any) -> tuple[int, dict[str, Any]]:
         prep = guard.prepare()
         report["scratch_setup"] = prep
         live_log.phase(f'scratch ready: {scratch.name}')
+        ui_pre = _ui_preflight_check()
+        report["ui_preflight"] = ui_pre
+        if not ui_pre.get("ok"):
+            if pool is not None:
+                pool.shutdown(wait=False, cancel_futures=True)
+            report["aborted"] = ui_pre.get("error")
+            print(f"UI PREFLIGHT STOP: {ui_pre.get('error')}")
+            return finish(3)
     except SafetyError as exc:
         if pool is not None:
             pool.shutdown(wait=False, cancel_futures=True)
@@ -816,6 +893,8 @@ def run(options: Any) -> tuple[int, dict[str, Any]]:
     results_by_tool: dict[str, dict[str, Any]] = {}
     exit_code = 0
     try:
+        _cb_bucket: str | None = None
+        _cb_streak = 0
         for tool in logic_sel:
             case = cases[tool]
             try:
@@ -878,6 +957,20 @@ def run(options: Any) -> tuple[int, dict[str, Any]]:
                 pass
             results_by_tool[tool] = r
             live_log.record(tool, r)
+            _b = _failure_cause_bucket(r)
+            if _b is not None:
+                _cb_streak = (_cb_streak + 1) if _b == _cb_bucket else 1
+                _cb_bucket = _b
+                if _cb_streak >= 5:
+                    msg = f"Circuit breaker tripped: {_cb_streak} consecutive failures with shared cause {_cb_bucket!r}"
+                    report["circuit_breaker"] = {"tripped": True, "cause": _cb_bucket, "streak": _cb_streak, "at_case": tool}
+                    live_log.phase(msg)
+                    print(f"CIRCUIT BREAKER: {msg}")
+                    exit_code = 1
+                    break
+            elif r.get("status") == "pass":
+                _cb_bucket = None
+                _cb_streak = 0
             if r["status"] == "fail":
                 exit_code = 1
                 if options.stop_on_fail:
