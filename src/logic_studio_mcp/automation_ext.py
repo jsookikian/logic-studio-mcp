@@ -355,8 +355,17 @@ def _parameter_control(b: Any, header: Any) -> Any | None:
 
 
 def _show_lane(b: Any, track: str) -> tuple[Any, str, Any]:
+    import time as _t
     h, name = _header(b, track)
     c = _parameter_control(b, h)
+    if c is not None:
+        return h, name, c
+    # Brief poll when Automation view was just enabled by Preconditions (avoids slow Mix menu walk)
+    _dl = _t.monotonic() + 0.45
+    while c is None and _t.monotonic() < _dl:
+        _t.sleep(0.03)
+        h, name = _header(b, track)
+        c = _parameter_control(b, h)
     if c is not None:
         return h, name, c
     vis = _automation_visible(b)
@@ -618,7 +627,7 @@ def _automation_view(b: Any, track: str, spec: dict[str, Any] | None) -> Iterato
             ui.close_aux_window(b, old)
             if _automation_window(b) is not None:
                 raise RuntimeError("Could not close the existing Automation Event List")
-        _, name = ui.select_track(b, track)
+        name = track
         if spec is not None:
             shown = _set_lane(b, name, spec)
             if not shown["verified"]:

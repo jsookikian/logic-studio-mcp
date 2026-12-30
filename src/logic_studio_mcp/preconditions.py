@@ -215,7 +215,7 @@ def set_automation_view(app: Any, main_win: Any, visible: bool, timeout: float =
         while time.monotonic() < deadline:
             if bool(_attr(cb, "AXValue")) == visible:
                 return True
-            time.sleep(0.04)
+            time.sleep(0.02)
         if bool(_attr(cb, "AXValue")) == visible:
             return True
     try:

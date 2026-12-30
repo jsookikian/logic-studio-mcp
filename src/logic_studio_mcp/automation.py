@@ -660,11 +660,11 @@ def open_automation_event_list() -> dict[str, Any]:
     from .routes import RouteResult, dispatch_route
 
     def _verify_after() -> dict[str, Any]:
-        for _ in range(15):
+        for _ in range(25):
             st = _find_automation_event_list_window()
             if st.get("verified"):
                 return st
-            time.sleep(0.1)
+            time.sleep(0.04)
         return _find_automation_event_list_window()
 
     def _via_keycmd() -> RouteResult:

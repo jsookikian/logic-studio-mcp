@@ -1380,8 +1380,8 @@ class TouchOSCController:
             self._walk_back(undo)
 
     def get_channel_eq_band(self, track_name: str, band: str) -> RouteResult:
-        with ensure_preconditions(Preconditions(transport_stopped=True, focus_main_window=True, selected_tracks=track_name, preserve_windows=True)):
-            return self._get_channel_eq_band_impl(track_name, band, parameter)
+        with ensure_preconditions(Preconditions(transport_stopped=True, dismiss_blocking_ui=True, preserve_windows=False)):
+            return self._get_channel_eq_band_impl(track_name, band)
 
     def _get_channel_eq_band_impl(self, track_name: str, band: str) -> RouteResult:
         if not self.link.is_connected():
@@ -1428,7 +1428,7 @@ class TouchOSCController:
         value: float | None = None,
         value_display: str | float | None = None,
     ) -> RouteResult:
-        with ensure_preconditions(Preconditions(transport_stopped=True, focus_main_window=True, selected_tracks=track_name, preserve_windows=True)):
+        with ensure_preconditions(Preconditions(transport_stopped=True, dismiss_blocking_ui=True, preserve_windows=False)):
             return self._set_channel_eq_band_impl(track_name, band, parameter, value=value, value_display=value_display)
 
     def _set_channel_eq_band_impl(

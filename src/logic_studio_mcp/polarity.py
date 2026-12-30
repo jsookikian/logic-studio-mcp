@@ -354,6 +354,13 @@ def set_polarity(
     track: str, inverted: bool, channel: str = "both", remove_if_neutral: bool = False
 ) -> dict[str, Any]:
     """Invert (or restore) a track's polarity with the stock Gain plugin's phase controls. Master is rejected."""
+    with ensure_preconditions(Preconditions(transport_stopped=True, focus_main_window=True, panes={"Inspector": True, "Mixer": False, "Editors": False}, selected_tracks=track, preserve_windows=True)):
+        return _set_polarity_impl(track=track, inverted=inverted, channel=channel, remove_if_neutral=remove_if_neutral)
+
+
+def _set_polarity_impl(
+    track: str, inverted: bool, channel: str = "both", remove_if_neutral: bool = False
+) -> dict[str, Any]:
     if _is_master(track):
         raise ValueError("Master is strictly read-only")
     ch = str(channel).strip().lower()
@@ -409,11 +416,19 @@ def set_polarity(
             labels = ["Phase Invert"]
         for lb in labels:
             _set_radio(app, nm, lb, want, win=win)
+        pc = verify_postcondition(Postcondition(
+            name="set_polarity",
+            expected={lb: want for lb in labels},
+            reader=lambda: {lb: _radio_state(_gain_controls(win)).get(lb) for lb in labels},
+            source="gain_window_ax",
+            timeout_s=0.8,
+            poll_s=0.04,
+        ))
         state_after = _radio_state(_gain_controls(win))
         result["state_after"] = state_after
-        result["verified"] = all(state_after.get(lb) == want for lb in labels)
+        attach_postcondition(result, pc)
     finally:
-        P.close_plugin_windows()
+        pass  # ensure_preconditions(preserve_windows=True) closes only newly opened windows
     removed = None
     if not inverted and remove_if_neutral and _find_gain(nm) is not None:
         if _gain_is_neutral(result.get("state_after", {})):
@@ -433,19 +448,8 @@ def set_polarity(
 
 def toggle_mono_out(enabled: bool, remove_when_off: bool = False) -> dict[str, Any]:
     """Mono-check the mix bus: stock Gain on Stereo Out with 'Make Mono' on/off. Never touches Master."""
-    with ensure_preconditions(Preconditions(transport_stopped=True, focus_main_window=True, panes={"Inspector": True, "Mixer": True}, preserve_windows=True)):
-        res = _toggle_mono_out_impl(enabled=enabled, remove_when_off=remove_when_off)
-        if isinstance(res, dict) and "state_after" in res:
-            actual_mono = (res["state_after"].get("Mono") == "On")
-            pc = verify_postcondition(Postcondition(
-                name="toggle_mono_out",
-                expected=bool(enabled),
-                reader=lambda: actual_mono,
-                source="gain_window_ax",
-                timeout_s=0.1,
-            ))
-            attach_postcondition(res, pc)
-        return res
+    with ensure_preconditions(Preconditions(transport_stopped=True, focus_main_window=True, panes={"Inspector": True, "Mixer": False, "Editors": False}, preserve_windows=True)):
+        return _toggle_mono_out_impl(enabled=enabled, remove_when_off=remove_when_off)
 
 
 def _toggle_mono_out_impl(enabled: bool, remove_when_off: bool = False) -> dict[str, Any]:
@@ -478,11 +482,19 @@ def _toggle_mono_out_impl(enabled: bool, remove_when_off: bool = False) -> dict[
         want = "Mono" if enabled else "Stereo"
         _set_radio(app, nm, "Make Mono", want)
         win = _open_gain_window(app, nm)
+        pc = verify_postcondition(Postcondition(
+            name="toggle_mono_out",
+            expected=want,
+            reader=lambda: _radio_state(_gain_controls(win)).get("Make Mono"),
+            source="gain_window_ax",
+            timeout_s=0.8,
+            poll_s=0.04,
+        ))
         state_after = _radio_state(_gain_controls(win))
         result["state_after"] = state_after
-        result["verified"] = state_after.get("Make Mono") == want
+        attach_postcondition(result, pc)
     finally:
-        P.close_plugin_windows()
+        pass  # ensure_preconditions(preserve_windows=True) closes only newly opened windows
     removed = None
     if not enabled and remove_when_off and _find_gain(nm) is not None:
         if _gain_is_neutral(result.get("state_after", {})):

@@ -50,6 +50,10 @@ def track_names() -> list[str]:
     return list(_header_names(logic_app()))
 
 
+from ..preconditions import Preconditions as _Pre, with_preconditions as _with_pre
+
+
+@_with_pre(_Pre(panes={'Mixer': True}, preserve_windows=False))
 def mixer_strips() -> list[dict[str, Any]]:
     """Mixer channel strips read through AX: name, volume text, mute, solo, plugin names."""
     from ..plugins import _attr, _children, _get_mixer_layout_area, _get_strip_plugins
