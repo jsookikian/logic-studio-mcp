@@ -302,7 +302,7 @@ def _cycle_locators() -> dict[str, Any]:
             if dm_pb is not None:
                 orig_dm = str(_attr(dm_pb, "AXValue") or "")
                 if orig_dm != "Custom":
-                    r._select_lcd_display_mode(dm_pb, "Custom")
+                    r._set_display_mode(lcd, "Custom")
                     _, lcd = r._get_control_bar_and_lcd(app)
             left, right = r._find_cycle_locators(lcd)
     except Exception as exc:
@@ -320,7 +320,7 @@ def _cycle_locators() -> dict[str, Any]:
         out[label] = vals
     if orig_dm and orig_dm != "Custom" and dm_pb is not None:
         try:
-            r._select_lcd_display_mode(dm_pb, orig_dm)
+            r._set_display_mode(lcd, orig_dm)
         except Exception:
             pass
     return out

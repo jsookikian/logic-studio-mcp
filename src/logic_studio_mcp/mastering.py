@@ -94,14 +94,19 @@ def _present(b: Any, name: str, slot: Any | None) -> bool:
         return False
     nodes = ui.walk(b, slot, depth=3, budget=60)
     for n in nodes:
-        for a in ("AXDescription", "AXTitle", "AXValue", "AXValueDescription"):
-            v = b.attr(n, a)
-            if isinstance(v, str) and "mastering assistant" in v.lower():
-                return True
         if b.role(n) == "AXCheckBox" and ui.norm(b.attr(n, "AXDescription")) == "bypass":
             return True
         if b.role(n) == "AXButton" and ui.norm(b.attr(n, "AXDescription")) == "open":
             return True
+        for a in ("AXTitle", "AXValue", "AXValueDescription"):
+            v = b.attr(n, a)
+            if isinstance(v, str) and "mastering assistant" in v.lower():
+                return True
+        # A bare empty Stereo Out placeholder is an AXButton with only AXDescription="mastering assistant".
+        if n is not slot:
+            v = b.attr(n, "AXDescription")
+            if isinstance(v, str) and "mastering assistant" in v.lower():
+                return True
     return False
 
 
