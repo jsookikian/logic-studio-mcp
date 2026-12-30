@@ -64,14 +64,15 @@ def c_ri(ctx: Ctx) -> None:
 @case("set_region_gain", order=38, requires=("region",))
 def c_rgain(ctx: Ctx) -> None:
     _select(ctx.track_a)
-    orig = _num(_find_key(_ri(), "Gain"))
+    orig_raw = _find_key(_ri(), "Gain")
+    orig = (_num(orig_raw) / 10.0) if isinstance(orig_raw, int) else _num(orig_raw)
     try:
         ctx.call("set_region_gain", gain_db=-4.5, track=ctx.track_a, region_index=0)
         time.sleep(0.3)
         got = _find_key(_ri(), "Gain")
         ctx.note("gain", got)
-        g = _num(got)
-        check(g is not None and abs(abs(g) - 4.5) < 0.15, f"Region Inspector gain {got!r} != -4.5 dB")
+        g = (_num(got) / 10.0) if isinstance(got, int) else _num(got)
+        check(g is not None and abs(g - (-4.5)) < 0.15, f"Region Inspector gain {got!r} ({g} dB) != -4.5 dB")
     finally:
         ctx.call("set_region_gain", gain_db=orig or 0.0, track=ctx.track_a, region_index=0)
 
