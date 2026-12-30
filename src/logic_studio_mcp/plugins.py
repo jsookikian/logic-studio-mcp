@@ -488,6 +488,98 @@ def _get_strip_plugins(strip: Any) -> list[dict[str, Any]]:
     return out
 
 
+
+
+def _generic_plugin_label(name: Any) -> bool:
+    return str(name or "").strip().lower() in ("audio plug-in", "audio plugin", "")
+
+
+def _plugin_window_display_name(win: Any) -> str:
+    """Plugin name shown in a plugin window, skipping the 'Side Chain:' label some plugins show first."""
+    meta = _plugin_window_meta(win)
+    title = meta["window_title"]
+    texts: list[str] = []
+    for ch in _children(win):
+        if _attr(ch, "AXRole") == "AXStaticText":
+            v = str(_attr(ch, "AXValue") or "").strip()
+            if v:
+                texts.append(v)
+    for t in texts:
+        if t != title and not t.lower().startswith("side chain"):
+            return t
+    return str(meta["plugin_name"] or "")
+
+
+def resolve_generic_strip_plugin_names(track_name: str, strip: Any, slots: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Replace generic 'audio plug-in' Mixer labels (seen on Stereo Out) with real plugin names.
+
+    Opens each generic slot's plugin window just long enough to read its name, then closes the
+    windows it opened. Slots with real labels are left untouched.
+    """
+    if not any(_generic_plugin_label(s.get("name")) for s in slots):
+        return slots
+    _, app_el = _get_logic_app(activate=False)
+    preexisting = {id(w) for w in _get_plugin_windows(app_el)}
+    had_windows = bool(preexisting)
+    try:
+        for s in slots:
+            if not _generic_plugin_label(s.get("name")):
+                continue
+            btn = s.get("_open_btn")
+            if btn is None:
+                continue
+            before_ids = {id(w) for w in _get_plugin_windows(app_el)}
+            before_names = [(_plugin_window_meta(w)["window_title"], _plugin_window_display_name(w)) for w in _get_plugin_windows(app_el)]
+            _press(btn)
+            found = None
+            for _ in range(25):
+                time.sleep(0.08)
+                wins = _get_plugin_windows(app_el)
+                new = [w for w in wins if id(w) not in before_ids]
+                if new:
+                    found = new[0]
+                    break
+                # Logic reuses one plugin window per channel strip: detect content change.
+                now_names = [(_plugin_window_meta(w)["window_title"], _plugin_window_display_name(w)) for w in wins]
+                if wins and now_names != before_names:
+                    found = wins[0]
+                    break
+            if found is None:
+                wins = _get_plugin_windows(app_el)
+                found = wins[0] if wins else None
+            if found is not None:
+                nm = _plugin_window_display_name(found)
+                if nm:
+                    s["name"] = nm
+                    s["name_source"] = "plugin_window"
+            # Close the window we opened by pressing the slot again only if it stays; close via close button instead.
+            for w in _get_plugin_windows(app_el):
+                if id(w) not in preexisting:
+                    cb = _attr(w, "AXCloseButton")
+                    if cb is None:
+                        cb = next((c for c in _children(w) if _attr(c, "AXRole") == "AXButton" and _attr(c, "AXDescription") == _L("close")), None)
+                    if cb is not None:
+                        _press(cb)
+            time.sleep(0.15)
+    finally:
+        if not had_windows:
+            try:
+                close_plugin_windows()
+            except Exception:
+                pass
+    return slots
+
+
+
+def _strip_slots_for_lookup(strip: Any, track_name: str, slot_or_name: str | int) -> list[dict[str, Any]]:
+    """Insert slots for matching. Numeric slots keep Mixer labels; names resolve generic 'audio plug-in' labels."""
+    slots = _get_strip_plugins(strip)
+    numeric = isinstance(slot_or_name, int) or (isinstance(slot_or_name, str) and str(slot_or_name).strip().isdigit())
+    if not numeric:
+        resolve_generic_strip_plugin_names(track_name, strip, slots)
+    return slots
+
+
 def _match_plugin_slot(
     slots: list[dict[str, Any]],
     slot_or_name: str | int,
@@ -758,7 +850,7 @@ def open_plugin(track_name: str, slot_or_name: str | int, controls_view: bool = 
     """
     _, app_el = _get_logic_app(activate=True)
     strip, matched = _find_channel_strip(app_el, track_name)
-    slots = _get_strip_plugins(strip)
+    slots = _strip_slots_for_lookup(strip, matched, slot_or_name)
     target = _match_plugin_slot(slots, slot_or_name)
 
     existing = _match_open_plugin_window(_get_plugin_windows(app_el), matched, target["name"])
@@ -841,7 +933,7 @@ def get_plugin_params(track_name: str | None = None, slot_or_name: str | int | N
             if _wins0:
                 try:
                     _strip0, _matched0 = _find_channel_strip(_app0, track_name)
-                    _tgt0 = _match_plugin_slot(_get_strip_plugins(_strip0), slot_or_name)
+                    _tgt0 = _match_plugin_slot(_strip_slots_for_lookup(_strip0, _matched0, slot_or_name), slot_or_name)
                     _reuse = _match_open_plugin_window(_wins0, _matched0, _tgt0["name"])
                 except Exception:
                     _reuse = None
@@ -1171,7 +1263,7 @@ def _toggle_plugin_bypass_ax(
 ) -> dict[str, Any]:
     _, app_el = _get_logic_app(activate=True)
     strip, matched = _find_channel_strip(app_el, track_name, strict=True)
-    slots = _get_strip_plugins(strip)
+    slots = _strip_slots_for_lookup(strip, matched, slot_or_name)
     target = _match_plugin_slot(slots, slot_or_name, strict=True)
 
     before_chain = {s["slot"]: bool(s["bypassed"]) for s in slots}
@@ -1764,6 +1856,8 @@ def _remove_plugin_via_ax(track_name: str, slot_or_name: str | int) -> dict[str,
     before = [{"slot": s["slot"], "name": s["name"], "bypassed": s["bypassed"]} for s in before_slots]
     if not before_slots:
         return {"track": matched, "removed_target": slot_or_name, "before": before, "after": before, "removed": False, "verified": False, "method": "ax_mixer_menu", "error": f"No plugins on {matched}"}
+    if not (isinstance(slot_or_name, int) or (isinstance(slot_or_name, str) and str(slot_or_name).strip().isdigit())):
+        resolve_generic_strip_plugin_names(matched, strip, before_slots)
     target = _match_plugin_slot(before_slots, slot_or_name, strict=True)
     grp = target["_group"]
     list_btn = next((k for k in _children(grp) if _attr(k, "AXRole") == "AXButton" and _attr(k, "AXDescription") == _L("list")), None)
@@ -1908,6 +2002,253 @@ def get_channel_eq_band(track_name: str, band: str) -> dict[str, Any]:
     return dispatch_route("eq.get_band", {"osc": _via_osc, "ax_window": _via_ax}).data
 
 
+
+
+def _eq_row_name(band: str, parameter: str) -> str:
+    from .osc_surface import canonical_eq_band
+    b = canonical_eq_band(band)
+    p = str(parameter or "").strip().lower()
+    if p in ("frequency", "freq", "frq", "hz"):
+        suffix = "Frequency"
+    elif p in ("q", "q-factor", "q factor"):
+        suffix = "Q-Factor"
+    elif p in ("gain", "db"):
+        suffix = "Gain"
+    else:
+        raise ValueError(f"Unsupported Channel EQ parameter {parameter!r}")
+    return f"{b} {suffix}"
+
+
+def _eq_display_equal(want: Any, got: Any) -> bool:
+    from .osc_surface import parse_display_number
+    wn, _ = parse_display_number(None if want is None else str(want))
+    gn, _ = parse_display_number(None if got is None else str(got))
+    if wn is not None and gn is not None:
+        if wn == float("-inf") or gn == float("-inf"):
+            return wn == gn
+        return abs(wn - gn) < 1e-6
+    if want is None or got is None:
+        return False
+    return _norm_space(str(want)).lower() == _norm_space(str(got)).lower()
+
+
+def _open_channel_eq_controls(track_name: str) -> tuple[Any, bool]:
+    """Open the track's Channel EQ in Controls view. Returns (window, opened_by_us)."""
+    if track_name.strip().lower() == "master":
+        raise ValueError("Master is strictly read-only")
+    _, app_el = _get_logic_app(activate=False)
+    before = list(_get_plugin_windows(app_el))
+    before_ids = {id(w) for w in before}
+    strip, matched = _find_channel_strip(app_el, track_name, strict=True)
+    slots = _strip_slots_for_lookup(strip, matched, "Channel EQ")
+    target = _match_plugin_slot(slots, "Channel EQ", strict=True)
+    existing = None
+    for w in _get_plugin_windows(app_el):
+        meta = _plugin_window_meta(w)
+        if _norm_space(meta["window_title"]).lower() == _norm_space(matched).lower() and "channel eq" in _plugin_window_display_name(w).lower():
+            existing = w
+            break
+    opened = False
+    if existing is None:
+        if before:
+            close_plugin_windows()
+            time.sleep(0.15)
+        open_plugin(matched, target["slot"], controls_view=True)
+        opened = True
+        wins = _get_plugin_windows(app_el)
+        existing = wins[0] if wins else None
+    if existing is None:
+        raise RuntimeError(f"Could not open Channel EQ on {matched!r}")
+    _switch_to_controls_view(existing)
+    return existing, opened
+
+
+def read_channel_eq_band_ax(track_name: str, band: str, parameter: str) -> dict[str, Any]:
+    """Independent Channel EQ read-back from the plugin Controls view."""
+    row_name = _eq_row_name(band, parameter)
+    win, opened = _open_channel_eq_controls(track_name)
+    try:
+        rows = _parse_controls_rows(win)
+        hit = next((r for r in rows if r["name"].strip().lower() == row_name.lower()), None)
+        if hit is None:
+            raise ValueError(f"Channel EQ row {row_name!r} not found")
+        return {
+            "route": "ax_controls",
+            "row": row_name,
+            "display": hit.get("value_description"),
+            "raw": hit.get("value"),
+            "min": hit.get("min"),
+            "max": hit.get("max"),
+        }
+    finally:
+        if opened:
+            try:
+                close_plugin_windows()
+            except Exception:
+                pass
+
+
+def set_channel_eq_band_ax_exact(
+    track_name: str,
+    band: str,
+    parameter: str,
+    value_display: str | float,
+) -> dict[str, Any]:
+    """Set a Channel EQ band by writing integer Controls-view slider steps until the display matches exactly."""
+    from .osc_surface import parse_display_number
+    if track_name.strip().lower() == "master":
+        raise ValueError("Master is strictly read-only")
+    row_name = _eq_row_name(band, parameter)
+    target_num, _ = parse_display_number(str(value_display))
+    if target_num is None:
+        raise ValueError(f"Non-numeric Channel EQ display target {value_display!r}")
+    win, opened = _open_channel_eq_controls(track_name)
+    try:
+        rows = _parse_controls_rows(win)
+        hit = next((r for r in rows if r["name"].strip().lower() == row_name.lower()), None)
+        if hit is None or hit.get("role") != "AXSlider":
+            raise ValueError(f"Channel EQ slider {row_name!r} not found")
+        ctrl = hit["_control"]
+        lo = int(round(float(hit["min"] if hit["min"] is not None else 0)))
+        hi = int(round(float(hit["max"] if hit["max"] is not None else 1050)))
+        before_disp = hit.get("value_description")
+        before_raw = int(round(float(hit["value"]))) if hit.get("value") is not None else None
+
+        def read_now() -> tuple[int | None, str | None]:
+            raw = _attr(ctrl, "AXValue")
+            desc = _attr(ctrl, "AXValueDescription")
+            if desc is None:
+                for rp in _parse_controls_rows(win):
+                    if rp["name"] == row_name:
+                        desc = rp.get("value_description")
+                        raw = rp.get("value")
+                        break
+            return (int(round(float(raw))) if raw is not None else None, None if desc is None else str(desc))
+
+        def write_raw(raw: int) -> tuple[int | None, str | None]:
+            raw = max(lo, min(hi, int(raw)))
+            _set_attr(ctrl, "AXValue", float(raw))
+            time.sleep(0.05)
+            return read_now()
+
+        seen: dict[int, str | None] = {}
+        cur_raw, cur_disp = before_raw, None if before_disp is None else str(before_disp)
+        if cur_raw is not None:
+            seen[cur_raw] = cur_disp
+        if _eq_display_equal(value_display, cur_disp):
+            return {
+                "track": track_name,
+                "band": band,
+                "parameter": parameter,
+                "row": row_name,
+                "before": {"display": before_disp, "raw": before_raw},
+                "after": {"display": cur_disp, "raw": cur_raw},
+                "verified": True,
+                "detail": "already_at_display_exact",
+                "route": "ax_controls",
+            }
+
+        def num_of(disp: str | None) -> float | None:
+            n, _ = parse_display_number(disp)
+            return n
+
+        if cur_raw is None:
+            raise RuntimeError(f"Channel EQ slider {row_name!r} has no value")
+        probe = cur_raw + 1 if cur_raw < hi else cur_raw - 1
+        p_raw, p_disp = write_raw(probe)
+        if p_raw is None:
+            p_raw = probe
+        seen[p_raw] = p_disp
+        if _eq_display_equal(value_display, p_disp):
+            return _eq_ax_result(track_name, band, parameter, row_name, before_disp, before_raw, p_disp, p_raw, True, "display_exact")
+
+        cur_num = num_of(cur_disp)
+        p_num = num_of(p_disp)
+        if cur_num is None or p_num is None or p_raw == cur_raw:
+            return _eq_ax_result(track_name, band, parameter, row_name, before_disp, before_raw, p_disp, p_raw, False, "could not read Channel EQ display")
+        increasing = (p_num - cur_num) * (p_raw - cur_raw) > 0
+        slope = abs(p_num - cur_num) / max(1, abs(p_raw - cur_raw))
+        last_raw, last_num, last_disp = p_raw, p_num, p_disp
+        for _ in range(18):
+            if slope <= 0:
+                break
+            delta = (target_num - last_num) / slope
+            if not increasing:
+                delta = -delta
+            move = int(round(delta))
+            if move == 0:
+                move = 1 if ((target_num > last_num) == increasing) else -1
+            nxt = max(lo, min(hi, last_raw + move))
+            if nxt in seen:
+                direction = 1 if ((target_num > last_num) == increasing) else -1
+                nxt = last_raw + direction
+                if nxt in seen or nxt < lo or nxt > hi:
+                    break
+            n_raw, n_disp = write_raw(nxt)
+            if n_raw is None:
+                n_raw = nxt
+            seen[n_raw] = n_disp
+            if _eq_display_equal(value_display, n_disp):
+                return _eq_ax_result(track_name, band, parameter, row_name, before_disp, before_raw, n_disp, n_raw, True, "display_exact")
+            n_num = num_of(n_disp)
+            if n_num is None:
+                break
+            if n_raw != last_raw and n_num != last_num:
+                slope = abs(n_num - last_num) / abs(n_raw - last_raw)
+            last_raw, last_num, last_disp = n_raw, n_num, n_disp
+
+        numeric = {}
+        for r, d in seen.items():
+            n = num_of(d)
+            if n is not None:
+                numeric[r] = n
+        if numeric:
+            closest = min(numeric, key=lambda r: abs(numeric[r] - target_num))
+            for cand in (closest - 1, closest + 1, closest - 2, closest + 2):
+                if lo <= cand <= hi and cand not in seen:
+                    c_raw, c_disp = write_raw(cand)
+                    if c_raw is None:
+                        c_raw = cand
+                    seen[c_raw] = c_disp
+                    if _eq_display_equal(value_display, c_disp):
+                        return _eq_ax_result(track_name, band, parameter, row_name, before_disp, before_raw, c_disp, c_raw, True, "display_exact")
+        numeric = {}
+        for r, d in seen.items():
+            n = num_of(d)
+            if n is not None:
+                numeric[r] = (n, d)
+        end_disp, end_raw = last_disp, last_raw
+        if numeric:
+            closest = min(numeric, key=lambda r: abs(numeric[r][0] - target_num))
+            end_raw, end_disp = write_raw(closest)
+        below = [v[0] for v in numeric.values() if v[0] < target_num]
+        above = [v[0] for v in numeric.values() if v[0] > target_num]
+        detail = (
+            f"Requested {value_display!r} is not an exact Logic step; neighbouring reachable values: "
+            f"{max(below) if below else None} and {min(above) if above else None} (left at {end_disp!r})"
+        )
+        return _eq_ax_result(track_name, band, parameter, row_name, before_disp, before_raw, end_disp, end_raw, False, detail)
+    finally:
+        if opened:
+            try:
+                close_plugin_windows()
+            except Exception:
+                pass
+
+
+def _eq_ax_result(track, band, parameter, row_name, before_disp, before_raw, after_disp, after_raw, verified, detail):
+    return {
+        "track": track,
+        "band": band,
+        "parameter": parameter,
+        "row": row_name,
+        "before": {"display": before_disp, "raw": before_raw},
+        "after": {"display": after_disp, "raw": after_raw},
+        "verified": verified,
+        "detail": detail,
+        "route": "ax_controls",
+    }
+
 def set_channel_eq_band(
     track_name: str,
     band: str,
@@ -1939,6 +2280,15 @@ def set_channel_eq_band(
         _, _app = _get_logic_app(activate=False)
         _panes_before = get_pane_states(_app, ("Mixer", "Editors"))
         try:
+            if value_display is not None:
+                data = set_channel_eq_band_ax_exact(track_name, band, parameter, value_display)
+                return RouteResult(
+                    route="ax_window",
+                    status="confirmed" if data.get("verified") else "failed",
+                    sent=True,
+                    data=data,
+                    detail=str(data.get("detail") or ""),
+                )
             param_query = f"{band} {parameter}".strip()
             data = _set_plugin_param_ax(
                 param_name=param_query,

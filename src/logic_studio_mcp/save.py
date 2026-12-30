@@ -334,12 +334,120 @@ def close_project_without_saving(timeout_s: float = 10.0) -> dict[str, Any]:
     }
 
 
+
+def _ax_windows(app_el: Any) -> list[Any]:
+    wins = _attr(app_el, "AXWindows")
+    return list(wins) if wins else []
+
+
+def _collect_dialog_bits(el: Any, texts: list[str], buttons: list[tuple[str, Any]], depth: int = 0) -> None:
+    if depth > 8:
+        return
+    role = str(_attr(el, "AXRole") or "")
+    if role == "AXButton":
+        title = str(_attr(el, "AXTitle") or _attr(el, "AXDescription") or "").strip()
+        if title:
+            buttons.append((title, el))
+        return
+    if role in ("AXStaticText", "AXTextField"):
+        v = _attr(el, "AXValue")
+        if isinstance(v, str) and v.strip():
+            texts.append(v.strip())
+    for ch in _children(el):
+        _collect_dialog_bits(ch, texts, buttons, depth + 1)
+
+
+def _logic_dialogs(app_el: Any) -> list[dict[str, Any]]:
+    found: list[dict[str, Any]] = []
+    for w in _ax_windows(app_el):
+        sub = str(_attr(w, "AXSubrole") or "")
+        desc = str(_attr(w, "AXDescription") or "")
+        candidates = []
+        if sub in ("AXDialog", "AXSystemDialog") or desc == "alert":
+            candidates.append(w)
+        for ch in _children(w):
+            if str(_attr(ch, "AXRole") or "") == "AXSheet":
+                candidates.append(ch)
+        for d in candidates:
+            texts: list[str] = []
+            buttons: list[tuple[str, Any]] = []
+            _collect_dialog_bits(d, texts, buttons)
+            title = str(_attr(d, "AXTitle") or "").strip()
+            found.append({
+                "element": d,
+                "title": title,
+                "text": " ".join(texts),
+                "buttons": [b[0] for b in buttons],
+                "_buttons": buttons,
+            })
+    return found
+
+
+def _button_named(buttons: list[tuple[str, Any]], name: str) -> Any | None:
+    want = name.strip().lower()
+    for title, el in buttons:
+        if title.strip().lower() == want:
+            return el
+    return None
+
+
+def _handle_open_dialog(
+    dlg: dict[str, Any],
+    *,
+    autosave_choice: str,
+    missing_audio: str,
+) -> dict[str, Any]:
+    """Decide a safe action for a dialog seen while opening. Does not press anything."""
+    blob = f"{dlg.get('title') or ''} {dlg.get('text') or ''}".lower()
+    buttons = [b.lower() for b in dlg.get("buttons") or []]
+    info = {
+        "title": dlg.get("title") or "",
+        "text": dlg.get("text") or "",
+        "buttons": list(dlg.get("buttons") or []),
+    }
+    if "auto-saved" in blob and "saved" in buttons and "auto-saved" in buttons:
+        choice = "Auto-saved" if autosave_choice == "auto-saved" else "Saved"
+        info.update({"kind": "saved_vs_autosaved", "choice": choice, "action": "press"})
+        return info
+    if "audio file not found" in blob or ("not found" in blob and any(b in buttons for b in ("skip", "skip all"))):
+        choice = "Skip" if missing_audio == "skip" else "Skip All"
+        if choice.lower() not in buttons and "skip all" in buttons:
+            choice = "Skip All"
+        info.update({"kind": "audio_file_not_found", "choice": choice, "action": "press"})
+        return info
+    if any(k in blob for k in ("save changes", "do you want to save", "unsaved")):
+        if "cancel" in buttons:
+            info.update({"kind": "save_changes", "choice": "Cancel", "action": "press"})
+            return info
+        info.update({"kind": "save_changes", "choice": None, "action": "fail"})
+        return info
+    info.update({"kind": "unknown", "choice": None, "action": "fail"})
+    return info
+
+
 def open_project(
     project_path: str,
     close_current_without_saving: bool = False,
     timeout_s: float = 25.0,
+    autosave_choice: str = "auto-saved",
+    missing_audio: str = "skip_all",
 ) -> dict[str, Any]:
-    """Open a .logicx project bundle in Logic Pro (optionally closing the current project without saving first)."""
+    """Open a .logicx project bundle in Logic Pro (optionally closing the current project without saving first).
+
+    Dialogs that appear while opening are detected and handled:
+    - Saved vs Auto-saved: default opens the Auto-saved version so unsaved work is not discarded.
+      Pass autosave_choice="saved" to open the last saved version instead.
+    - Audio file not found: default presses Skip All, which leaves the files missing and overwrites nothing.
+      Pass missing_audio="skip" to skip only the current file.
+    - A save-changes prompt is cancelled, never answered with Don't Save.
+    - Unknown or destructive dialogs fail promptly and report the dialog text and buttons.
+    """
+    autosave_choice = str(autosave_choice or "auto-saved").strip().lower().replace("_", "-")
+    if autosave_choice not in ("auto-saved", "saved"):
+        raise ValueError("autosave_choice must be 'auto-saved' or 'saved'")
+    missing_audio = str(missing_audio or "skip_all").strip().lower().replace("-", "_")
+    if missing_audio not in ("skip_all", "skip"):
+        raise ValueError("missing_audio must be 'skip_all' or 'skip'")
     target = Path(project_path).expanduser().resolve()
     if not target.exists():
         raise FileNotFoundError(f"Project bundle not found: {target}")
@@ -363,8 +471,68 @@ def open_project(
 
     deadline = time.monotonic() + float(timeout_s)
     last = None
+    dialogs_seen: list[dict[str, Any]] = []
+    last_dialog_sig: tuple[Any, ...] | None = None
+    repeat_count = 0
+    apps = AppKit.NSRunningApplication.runningApplicationsWithBundleIdentifier_("com.apple.logic10")
+    app_el = AS.AXUIElementCreateApplication(apps[0].processIdentifier()) if apps else None
     target_norm = target.stem.replace("/", ":").lower()
     while time.monotonic() < deadline:
+        if app_el is not None:
+            for dlg in _logic_dialogs(app_el):
+                if not dlg.get("buttons") and not (dlg.get("text") or "").strip() and not (dlg.get("title") or "").strip():
+                    continue
+                decision = _handle_open_dialog(dlg, autosave_choice=autosave_choice, missing_audio=missing_audio)
+                record = {k: decision.get(k) for k in ("kind", "title", "text", "buttons", "choice", "action")}
+                if decision.get("action") == "press" and decision.get("choice"):
+                    btn = _button_named(dlg["_buttons"], str(decision["choice"]))
+                    if btn is None:
+                        record["action"] = "fail"
+                        record["error"] = f"Chosen button {decision['choice']!r} was not found"
+                        dialogs_seen.append(record)
+                        return {
+                            "ok": False,
+                            "requested_path": str(target),
+                            "close_result": close_result,
+                            "dialogs": dialogs_seen,
+                            "error": record["error"],
+                            "dialog_text": decision.get("text"),
+                            "dialog_buttons": decision.get("buttons"),
+                        }
+                    sig = (decision.get("kind"), decision.get("title"), decision.get("text"), tuple(decision.get("buttons") or []), decision.get("choice"))
+                    if sig == last_dialog_sig:
+                        repeat_count += 1
+                    else:
+                        repeat_count = 0
+                        last_dialog_sig = sig
+                    if repeat_count >= 2:
+                        record["action"] = "fail"
+                        record["error"] = "The same opening dialog stayed up after the chosen button was pressed"
+                        dialogs_seen.append(record)
+                        return {
+                            "ok": False,
+                            "requested_path": str(target),
+                            "close_result": close_result,
+                            "dialogs": dialogs_seen,
+                            "error": record["error"],
+                            "dialog_text": decision.get("text") or decision.get("title"),
+                            "dialog_buttons": decision.get("buttons"),
+                        }
+                    _press(btn)
+                    record["pressed"] = decision["choice"]
+                    dialogs_seen.append(record)
+                    time.sleep(0.4)
+                    continue
+                dialogs_seen.append(record)
+                return {
+                    "ok": False,
+                    "requested_path": str(target),
+                    "close_result": close_result,
+                    "dialogs": dialogs_seen,
+                    "error": "Logic showed a dialog while opening that was left unanswered",
+                    "dialog_text": decision.get("text") or decision.get("title"),
+                    "dialog_buttons": decision.get("buttons"),
+                }
         last = get_open_project(timeout_s=2.5)
         cur_path = last.get("project_path")
         cur_title = str(last.get("title") or "").replace("/", ":").lower()
@@ -374,6 +542,7 @@ def open_project(
                 "requested_path": str(target),
                 "close_result": close_result,
                 "open_project": last,
+                "dialogs": dialogs_seen,
             }
         if last.get("open") and target_norm and target_norm in cur_title:
             return {
@@ -381,6 +550,7 @@ def open_project(
                 "requested_path": str(target),
                 "close_result": close_result,
                 "open_project": last,
+                "dialogs": dialogs_seen,
             }
         time.sleep(0.5)
 
@@ -389,6 +559,7 @@ def open_project(
         "requested_path": str(target),
         "close_result": close_result,
         "open_project": last,
+        "dialogs": dialogs_seen,
         "error": f"Timed out after {timeout_s}s waiting for {target.name} to open",
     }
 

@@ -1031,12 +1031,21 @@ def open_project(
     project_path: str,
     close_current_without_saving: bool = False,
     timeout_s: float = 25.0,
+    autosave_choice: str = "auto-saved",
+    missing_audio: str = "skip_all",
 ) -> dict[str, Any]:
-    """Open a .logicx project bundle in Logic Pro, optionally closing the current project without saving first."""
+    """Open a .logicx project bundle in Logic Pro, optionally closing the current project without saving first.
+
+    autosave_choice: "auto-saved" (default, keeps unsaved work) or "saved".
+    missing_audio: "skip_all" (default, leaves missing files missing) or "skip".
+    Unknown dialogs fail promptly with the dialog text and buttons.
+    """
     return _open_project(
         project_path=project_path,
         close_current_without_saving=close_current_without_saving,
         timeout_s=timeout_s,
+        autosave_choice=autosave_choice,
+        missing_audio=missing_audio,
     )
 
 

@@ -1052,6 +1052,122 @@ class TouchOSCController:
             "display_converged" if best_err <= tol * 2.0 else f"Did not converge to {target_str!r} (got {best_disp!r})"
         )
 
+    def _solve_display_value_exact(
+        self,
+        control_addr: str,
+        display_addr: str,
+        target_display: str | float,
+        *,
+        steps: int = 1050,
+        max_iters: int = 16,
+    ) -> tuple[bool, float | None, str | None, str]:
+        """Land display_addr exactly on target_display over Logic's stepped 0..1 control.
+
+        Channel EQ controls are quantized by Logic to 1/steps (1050). Each step has its own
+        displayed value, so the solver searches integer steps and succeeds only when the
+        displayed number equals the requested number exactly. No tolerance is applied.
+        If the requested value is not one of Logic's steps, returns False with the two
+        neighbouring reachable displays.
+        """
+        target_str = str(target_display).strip()
+        target_num, target_unit = parse_display_number(target_str)
+        if target_num is None:
+            return False, None, self._latest_text(display_addr), f"Non-numeric display target {target_str!r}"
+
+        def read() -> tuple[float | None, str | None, int | None]:
+            disp = self._latest_text(display_addr)
+            num, _ = parse_display_number(disp)
+            ctrl = self._latest_num(control_addr)
+            raw = int(round(ctrl * steps)) if ctrl is not None else None
+            return num, disp, raw
+
+        def send_step(raw: int) -> tuple[float | None, str | None, int | None]:
+            raw = max(0, min(steps, int(raw)))
+            seq = self.link.sequence()
+            self.link.send(control_addr, [raw / float(steps)])
+            self.link.wait_for_echo(control_addr, after_seq=seq, timeout_s=self.echo_timeout_s)
+            self.link.wait_quiet(after_seq=seq, quiet_s=self.quiet_window_s, max_wait_s=self.quiet_max_s)
+            num, disp, got = read()
+            return num, disp, (got if got is not None else raw)
+
+        def same(num: float | None) -> bool:
+            if num is None:
+                return False
+            if math.isinf(target_num) or math.isinf(num):
+                return num == target_num
+            return abs(num - target_num) < 1e-6
+
+        cur_num, cur_disp, cur_raw = read()
+        if same(cur_num):
+            return True, self._latest_num(control_addr), cur_disp, "already_at_display_exact"
+        if cur_raw is None:
+            return False, None, cur_disp, "Current control value unknown; cannot search exactly"
+
+        seen: dict[int, float | None] = {cur_raw: cur_num}
+        # Probe direction and local slope with one neighbouring step.
+        probe = cur_raw + 1 if cur_raw < steps else cur_raw - 1
+        p_num, p_disp, p_raw = send_step(probe)
+        seen[p_raw] = p_num
+        if same(p_num):
+            return True, self._latest_num(control_addr), p_disp, "display_exact"
+        if p_num is None or cur_num is None:
+            return False, self._latest_num(control_addr), p_disp, f"Unparseable display {p_disp!r}"
+        increasing = (p_num - cur_num) * (p_raw - cur_raw) > 0
+        slope = abs(p_num - cur_num) / max(1, abs(p_raw - cur_raw))
+
+        last_raw, last_num, last_disp = p_raw, p_num, p_disp
+        for _ in range(max_iters):
+            if slope <= 0:
+                break
+            delta = (target_num - last_num) / slope
+            if not increasing:
+                delta = -delta
+            step_move = int(round(delta))
+            if step_move == 0:
+                step_move = 1 if ((target_num > last_num) == increasing) else -1
+            nxt = max(0, min(steps, last_raw + step_move))
+            if nxt in seen:
+                # Already probed; move one step toward target if possible.
+                direction = 1 if ((target_num > last_num) == increasing) else -1
+                nxt = last_raw + direction
+                if nxt in seen or nxt < 0 or nxt > steps:
+                    break
+            n_num, n_disp, n_raw = send_step(nxt)
+            seen[n_raw] = n_num
+            if same(n_num):
+                return True, self._latest_num(control_addr), n_disp, "display_exact"
+            if n_num is None:
+                return False, self._latest_num(control_addr), n_disp, f"Unparseable display {n_disp!r}"
+            if n_raw != last_raw and n_num != last_num:
+                slope = abs(n_num - last_num) / abs(n_raw - last_raw)
+            last_raw, last_num, last_disp = n_raw, n_num, n_disp
+            if n_raw in (0, steps) and ((target_num > n_num) == increasing):
+                break
+
+        # Check neighbours of the closest probed step for an exact hit before declaring unreachable.
+        numeric = {r: n for r, n in seen.items() if n is not None}
+        if numeric:
+            closest = min(numeric, key=lambda r: abs(numeric[r] - target_num))
+            for cand in (closest - 1, closest + 1):
+                if 0 <= cand <= steps and cand not in seen:
+                    c_num, c_disp, c_raw = send_step(cand)
+                    seen[c_raw] = c_num
+                    if same(c_num):
+                        return True, self._latest_num(control_addr), c_disp, "display_exact"
+        numeric = {r: n for r, n in seen.items() if n is not None}
+        below = [(r, n) for r, n in numeric.items() if n < target_num]
+        above = [(r, n) for r, n in numeric.items() if n > target_num]
+        lo_n = max(below, key=lambda t: t[1])[1] if below else None
+        hi_n = min(above, key=lambda t: t[1])[1] if above else None
+        # Unreachable: restore the value that was there before this search.
+        if cur_raw is not None:
+            _, end_disp, _ = send_step(cur_raw)
+        else:
+            end_disp = self._latest_text(display_addr)
+        return False, self._latest_num(control_addr), end_disp, (
+            f"Requested {target_str!r} is not an exact Logic step; neighbouring reachable values: {lo_n} and {hi_n} (restored {end_disp!r})"
+        )
+
     # -- Public silent operations --
 
     def select_track(self, track_name: str) -> RouteResult:
@@ -1466,8 +1582,16 @@ class TouchOSCController:
                 "display": self._latest_text(disp_addr),
             }
             if value_display is not None:
-                confirmed, echoed, disp, write_detail = self._solve_display_value(
-                    ctrl_addr, disp_addr, value_display
+                pkey = str(parameter or "").strip().lower()
+                band_c = canonical_eq_band(band)
+                if pkey in ("gain", "db"):
+                    eq_steps = 480
+                elif pkey == "q":
+                    eq_steps = 52 if band_c in ("Low Shelf", "High Shelf") else 127
+                else:
+                    eq_steps = 1050
+                confirmed, echoed, disp, write_detail = self._solve_display_value_exact(
+                    ctrl_addr, disp_addr, value_display, steps=eq_steps
                 )
             elif value is not None:
                 confirmed, echoed, disp, write_detail = self._write_control_with_echo(

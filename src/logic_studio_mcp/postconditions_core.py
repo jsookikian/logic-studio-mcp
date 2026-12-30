@@ -352,9 +352,15 @@ def check(name: str, kw: dict[str, Any], result: Any, before: dict[str, Any] | N
             before_seq = (before or {}).get("osc_seq")
             r = _read_eq_band_fresh(track, band, param, before_seq)
             if r is None:
-                # No fresh post-write OSC echo; do not accept stale cache. Read via AX Controls only if
-                # a plugin window is already open, else mark unverified rather than re-reading stale cache.
-                p, src = None, "osc_stale_cache_rejected"
+                # No fresh post-write OSC echo (for example the value was already exact, so Logic
+                # did not echo). Take an independent Controls-view read instead of the stale cache.
+                try:
+                    from . import plugins as P
+                    ax = P.read_channel_eq_band_ax(track, band, param)
+                    p = {"display": ax.get("display"), "control": ax.get("raw")}
+                    src = "ax_controls_eq_read"
+                except Exception as exc:
+                    p, src = None, f"osc_stale_cache_rejected; ax_read_error: {exc}"
             else:
                 params = r.get("parameters") if isinstance(r, dict) else None
                 p = params.get(_norm(param)) if isinstance(params, dict) else None
@@ -365,8 +371,13 @@ def check(name: str, kw: dict[str, Any], result: Any, before: dict[str, Any] | N
             want = kw.get("value_display")
             got = p.get("display") if isinstance(p, dict) else None
             wn, gn = _num(want), _num(got)
-            match = (wn is not None and gn is not None and abs(wn - gn) <= 0.3) or (
-                got is not None and _norm(got) == _norm(want))
+            from .osc_surface import parse_display_number
+            wn2, _ = parse_display_number(None if want is None else str(want))
+            gn2, _ = parse_display_number(None if got is None else str(got))
+            if wn2 is not None and gn2 is not None:
+                match = wn2 == gn2
+            else:
+                match = got is not None and _norm(got) == _norm(want)
         else:
             want = kw.get("value")
             got = p.get("control") if isinstance(p, dict) else None
