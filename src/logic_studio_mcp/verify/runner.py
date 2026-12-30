@@ -188,6 +188,97 @@ def _recover_after_timeout() -> list[str]:
     return notes
 
 
+
+class _LiveLogger:
+    """Minimal live visibility: run.log (flushed lines), progress.json (atomic update), latest symlink."""
+
+    def __init__(self, run_dir: Path, runs_dir: Path, total: int, started_at: str) -> None:
+        self.run_dir = run_dir
+        self.log_path = run_dir / "run.log"
+        self.progress_path = run_dir / "progress.json"
+        self.total = total
+        self.done = 0
+        self.counts = {"pass": 0, "fail": 0, "skip": 0, "timeouts": 0}
+        self.started_at = started_at
+        self.t0 = time.monotonic()
+        self.last_failures: list[dict[str, Any]] = []
+        self._fp = self.log_path.open("a", encoding="utf-8", buffering=1)
+        # Update ~/lsm-verify-runs/latest symlink
+        try:
+            latest = runs_dir / "latest"
+            if latest.is_symlink() or latest.exists():
+                latest.unlink()
+            latest.symlink_to(run_dir)
+        except Exception:
+            pass
+        self.write_progress(current_case=None)
+
+    def phase(self, msg: str) -> None:
+        line = f"[PHASE] {msg}"
+        self._fp.write(line + "\n")
+        self._fp.flush()
+
+    def start_case(self, name: str) -> None:
+        self.write_progress(current_case=name)
+
+    def record(self, name: str, result: dict[str, Any], tag: str = "") -> None:
+        self.done += 1
+        st = str(result.get("status") or "fail")
+        ms = int(round(float(result.get("duration_s") or 0.0) * 1000.0))
+        if result.get("timed_out"):
+            self.counts["timeouts"] += 1
+            self.counts["fail"] += 1
+            status_word = "TIMEOUT"
+            detail = str(result.get("error") or "")[:160]
+        elif st == "pass":
+            self.counts["pass"] += 1
+            status_word = "PASS"
+            detail = ""
+        elif st == "skip":
+            self.counts["skip"] += 1
+            status_word = "SKIP"
+            detail = str(result.get("reason") or "")[:160]
+        else:
+            self.counts["fail"] += 1
+            status_word = "FAIL"
+            detail = str(result.get("error") or result.get("reason") or "")[:160]
+        if st == "fail":
+            self.last_failures.append({"case": name, "error": detail, "timed_out": bool(result.get("timed_out"))})
+            self.last_failures = self.last_failures[-10:]
+        suffix = f" {detail}" if detail else ""
+        extra = f" [{tag}]" if tag else ""
+        line = f"[{self.done}/{self.total}] {name} {status_word} {ms}ms{extra}{suffix}"
+        self._fp.write(line + "\n")
+        self._fp.flush()
+        self.write_progress(current_case=None)
+
+    def write_progress(self, current_case: str | None) -> None:
+        elapsed = round(time.monotonic() - self.t0, 2)
+        eta = round((elapsed / self.done) * (self.total - self.done), 1) if self.done > 0 and self.total > self.done else 0.0
+        payload = {
+            "total": self.total,
+            "done": self.done,
+            "pass": self.counts["pass"],
+            "fail": self.counts["fail"],
+            "skip": self.counts["skip"],
+            "timeouts": self.counts["timeouts"],
+            "current_case": current_case,
+            "started_at": self.started_at,
+            "elapsed_s": elapsed,
+            "eta_s": eta,
+            "last_failures": self.last_failures[-10:],
+        }
+        tmp = self.progress_path.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+        tmp.replace(self.progress_path)
+
+    def close(self) -> None:
+        try:
+            self._fp.close()
+        except Exception:
+            pass
+
+
 class _CaseTimeout(TimeoutError):
     pass
 
@@ -476,7 +567,7 @@ def run_resource_worker(uri: str, run_dir: str, scratch: str, fixtures: dict[str
 
 def _run_resources(run_dir: Path, scratch: Path, fixtures: dict, fixture_status: dict, options: Any,
                    guard: Any, master0: int | None, tools: dict[str, Any] | None = None,
-                   isolate: bool = False) -> list[dict[str, Any]]:
+                   isolate: bool = False, live_log: _LiveLogger | None = None) -> list[dict[str, Any]]:
     from .cases_resources import RESOURCE_CASES, registered_resources
     out: list[dict[str, Any]] = []
     registered = registered_resources()
@@ -507,6 +598,8 @@ def _run_resources(run_dir: Path, scratch: Path, fixtures: dict, fixture_status:
             r["status"] = "fail"
             r["error"] = (r.get("error") or "") + f" | Master fader changed: raw {master0} -> {m}"
         out.append(r)
+        if live_log is not None:
+            live_log.record(uri, r, tag='resource')
         print(f"[{r['status'].upper():4s}] {uri} ({r.get('duration_s', '?')}s) {r.get('error') or r.get('reason') or ''}")
     return out
 
@@ -586,6 +679,11 @@ def run(options: Any) -> tuple[int, dict[str, Any]]:
             code = 2
         return finish(code)
 
+    from .cases_resources import registered_resources as _reg_res
+    _res_count = len(_reg_res()) if (not options.only and not options.module) else 0
+    live_log = _LiveLogger(run_dir, runs_dir, total=len(ordered) + _res_count, started_at=report['date'])
+    live_log.phase(f'start mode={report["mode"]} tools={len(ordered)} resources={_res_count}')
+
     # In batch mode, kick off Logic-free offline cases in parallel worker processes right away.
     offline_futures: dict[str, concurrent.futures.Future] = {}
     pool: concurrent.futures.ProcessPoolExecutor | None = None
@@ -607,6 +705,7 @@ def run(options: Any) -> tuple[int, dict[str, Any]]:
     try:
         prep = guard.prepare()
         report["scratch_setup"] = prep
+        live_log.phase(f'scratch ready: {scratch.name}')
     except SafetyError as exc:
         if pool is not None:
             pool.shutdown(wait=False, cancel_futures=True)
@@ -636,6 +735,7 @@ def run(options: Any) -> tuple[int, dict[str, Any]]:
                 exit_code = 1
                 break
             timeout = case_timeout_s(tool, case, options.timeout)
+            live_log.start_case(tool)
             if isolate:
                 out = run_dir / "cases" / f"{tool}.json"
                 out.parent.mkdir(parents=True, exist_ok=True)
@@ -669,6 +769,7 @@ def run(options: Any) -> tuple[int, dict[str, Any]]:
             if r.get("timed_out"):
                 r["timeout_recovery"] = _recover_after_timeout()
             results_by_tool[tool] = r
+            live_log.record(tool, r)
             print(f"[{r['status'].upper():4s}] {tool} ({r.get('duration_s', '?')}s) {r.get('error') or r.get('reason') or ''}")
             if r["status"] == "fail":
                 exit_code = 1
@@ -683,6 +784,7 @@ def run(options: Any) -> tuple[int, dict[str, Any]]:
             except BaseException as exc:
                 r = {"tool": t, "status": "fail", "error": f"{type(exc).__name__}: {exc}", "duration_s": 0.0}
             results_by_tool[t] = r
+            live_log.record(t, r, tag='offline')
             print(f"[{r['status'].upper():4s}] {t} ({r.get('duration_s', '?')}s) [offline] {r.get('error') or r.get('reason') or ''}")
             if r["status"] == "fail" and exit_code == 0:
                 exit_code = 1
@@ -694,13 +796,16 @@ def run(options: Any) -> tuple[int, dict[str, Any]]:
                 report["results"].append({"tool": t, "status": "not_run", "reason": "run stopped earlier"})
 
         if exit_code != 3 and not options.only and not options.module:
+            live_log.phase('resources')
             report["resources"] = _run_resources(
                 run_dir, scratch, fixtures, fixture_status, options, guard, master0,
-                tools=None if isolate else tools, isolate=isolate,
+                tools=None if isolate else tools, isolate=isolate, live_log=live_log,
             )
             if any(r["status"] == "fail" for r in report["resources"]) and exit_code == 0:
                 exit_code = 1
     finally:
+        live_log.phase('teardown')
+        live_log.close()
         if pool is not None:
             pool.shutdown(wait=False)
         m = _master_raw()
