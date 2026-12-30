@@ -248,19 +248,42 @@ def editor(b: Any, kind: str) -> Iterator[Any]:
         return
 
     shown = False
-    st = ui.menu_state(b, [["View", "Show List Editors"]])
-    if st and st["enabled"]:
-        ui.press_menu(b, [["View", "Show List Editors"]])
-        shown = True
+    le_checkbox = None
     try:
-        pane = _click_list_tab(b, kind)
+        mw = ui.main_window(b)
+        for grp in b.children(mw):
+            if b.role(grp) == "AXGroup" and ui.norm(b.attr(grp, "AXDescription")) == "control bar":
+                for c in b.children(grp):
+                    if b.role(c) == "AXCheckBox" and ui.norm(b.title(c) or b.attr(c, "AXDescription")) == "list editors":
+                        le_checkbox = c
+                        break
+                break
+    except Exception:
+        le_checkbox = None
+
+    if le_checkbox is not None and not bool(b.attr(le_checkbox, "AXValue")):
+        ui.press(b, le_checkbox)
+        b.sleep(0.35)
+        shown = True
+    elif le_checkbox is None:
+        st = ui.menu_state(b, [["View", "Show List Editors"]])
+        if st and st["enabled"]:
+            ui.press_menu(b, [["View", "Show List Editors"]])
+            b.sleep(0.35)
+            shown = True
+    try:
+        pane = _local_contents(b, kind) or _click_list_tab(b, kind)
         if pane is None:
             raise RuntimeError(f"Could not open the {label} (separate window or View > Show List Editors)")
         yield pane
     finally:
         if shown:
             try:
-                ui.press_menu(b, [["View", "Hide List Editors"]])
+                if le_checkbox is not None and bool(b.attr(le_checkbox, "AXValue")):
+                    ui.press(b, le_checkbox)
+                    b.sleep(0.15)
+                else:
+                    ui.press_menu(b, [["View", "Hide List Editors"]])
             except Exception:
                 pass
 
