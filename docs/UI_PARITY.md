@@ -1,218 +1,333 @@
 # Logic Pro UI parity inventory
 
-Owner's standard: anything a person can do in Logic Pro by clicking around must be doable through this MCP.
+Owner's standard: anything a person can do in Logic Pro by clicking around must be doable through this MCP. This inventory covers Logic Pro as a whole, not only mixing.
 
-Logic often hides a control's value from accessibility. For example, the mixer Input/Output slot buttons expose only a generic description. Their click targets open standard NSMenus, though, and those menus expose every item and its checked state (`AXMenuItemMarkChar`), and items can be pressed. That popup-menu pattern is the default workaround. The reusable implementation is `popup_menu.py` (`open_popup`, `read_popup`, `walk_menu`, `select_popup_path`, `close_menus`).
+Sources: Apple's Logic Pro for Mac User Guide (the downloadable guide, current edition, which documents Logic Pro 11 through 13) and the menu paths quoted in it, plus the existing MCP tool list. The Mac runs Logic Pro 11.2.2, so features added after 11.2 (for example the consolidated inspector with Region Position/Length fields, noted in "What's new in Logic Pro 13") may not be present there; tools that rely on them say so and are not yet live-verified.
+
+Logic often hides a control's value from accessibility. For example, the mixer Input/Output slot buttons expose only a generic description. Their click targets open standard NSMenus, though, and those menus expose every item and its checked state (`AXMenuItemMarkChar`), and items can be pressed. That popup-menu pattern is the default workaround. The reusable implementation is `popup_menu.py` (`open_popup`, `read_popup`, `walk_menu`, `select_popup_path`, `close_menus`). Region shortcut menus can be opened with a Quartz right-click and then read and pressed the same way.
 
 Status legend:
 - **Covered**: an MCP tool does this.
 - **Partial**: a tool exists but is incomplete, indirect, or unverified in a way that matters.
 - **Missing**: no MCP tool.
 
-"New" marks tools added with this inventory. Every new tool is **not yet live-verified**.
+"Not yet live-verified" marks tools implemented and unit-tested offline but not yet checked against a running Logic Pro.
+
+Priority:
+- **P1**: mixing or session-critical.
+- **P2**: production work.
+- **P3**: niche.
 
 Implementation routes:
 - **AX**: accessibility attribute or action on an element.
-- **Menu bar**: `AXPress` on a menu-bar item path.
+- **Menu bar**: `AXPress` on a menu-bar item path (app menu bar, or a working area's local menu bar).
 - **Popup**: open a control's NSMenu, read or press items, close with `AXCancel`.
+- **Shortcut menu**: Quartz right-click on a region or header, then press menu items.
 - **MCU**: Mackie Control MIDI message.
 - **Quartz**: targeted mouse click or drag.
-- **Dialog**: AX on a sheet, open panel or save panel (set `AXValue` on text fields, press buttons).
+- **Dialog**: AX on a sheet, window, open panel or save panel (set `AXValue` on text fields, press buttons).
 
 ## Tracks
 
-| Capability | Status | MCP tool(s) | Likely zero-keystroke route |
-| --- | --- | --- | --- |
-| List tracks | Covered | `list_tracks_and_regions`, `get_mixer_state` | Mixer AX strips; MCU LCD |
-| Create audio track | Covered | `create_audio_track` | Menu bar Track > New Audio Track |
-| Create software instrument / external MIDI / drummer track | Missing | | Menu bar Track > New Software Instrument Track etc., or the New Tracks dialog (AXDialog: choose type radio, count field, Create button) |
-| Delete track | Covered | `delete_track` | Select header, menu bar Track > Delete Track; aux via Mixer Edit > Delete |
-| Duplicate track | Missing | | Menu bar Track > Other > New Track with Duplicate Settings, or Track > New Track with Same Channel Strip/Instrument; verify track list |
-| Rename track | Covered | `rename_track` | Track > Rename Track, `AXValue` + `AXConfirm` |
-| Reorder tracks | Missing | | Quartz drag of the track header to the target row; or select + Edit cut/paste of track. Verify header order |
-| Track color | Covered | `list_track_colors`, `set_track_color`, `read_track_appearance` | Color palette window, Quartz click on swatch, screenshot verify |
-| Track icon | Covered | `list_track_icons`, `set_track_icon` | Icon popover, Quartz double click |
-| Hide track / Hide View | Missing | | Track header Hide button (enable via Track > Configure Track Header), or Track > Hide Track; verify header list |
-| Freeze | Covered | `set_track_freeze` | Header Freeze button AX |
-| Track power (on/off) | Covered | `set_track_power` | Header On/Off button AX |
-| Mute / solo | Covered | `set_mute`, `set_solo` | MCU; AX readback |
-| Record enable (arm) | Missing | | Header Record Enable button AX (`AXPress`, read `AXValue`); MCU record-arm button |
-| Input monitoring | Missing | | Header Input Monitoring button AX; MCU |
-| Track Alternatives (new/duplicate/switch/rename/delete) | Missing | | Track header alternative popup (popup pattern) or Track > Track Alternatives submenu |
+| Capability | Status | MCP tool(s) | Zero-keystroke route | Priority |
+| --- | --- | --- | --- | --- |
+| List tracks | Covered | `list_tracks_and_regions`, `get_mixer_state` | Mixer AX strips; MCU LCD | P1 |
+| Create audio track | Covered | `create_audio_track` | Menu bar Track > New Audio Track | P1 |
+| Create software instrument / external MIDI / drummer track | Missing |  | Menu bar Track > New Software Instrument Track etc., or the New Tracks dialog (AXDialog: choose type radio, count field, Create button) | P1 |
+| Delete track | Covered | `delete_track` | Select header, menu bar Track > Delete Track; aux via Mixer Edit > Delete | P1 |
+| Duplicate track | Missing |  | Menu bar Track > Other > New Track with Duplicate Settings, or Track > New Track with Same Channel Strip/Instrument; verify track list | P1 |
+| Rename track | Covered | `rename_track` | Track > Rename Track, `AXValue` + `AXConfirm` | P1 |
+| Reorder tracks | Missing |  | Quartz drag of the track header to the target row; or select + Edit cut/paste of track. Verify header order | P2 |
+| Track color | Covered | `list_track_colors`, `set_track_color`, `read_track_appearance` | Color palette window, Quartz click on swatch, screenshot verify | P1 |
+| Track icon | Covered | `list_track_icons`, `set_track_icon` | Icon popover, Quartz double click | P1 |
+| Hide track / Hide View | Missing |  | Track header Hide button (enable via Track > Configure Track Header), or Track > Hide Track; verify header list | P2 |
+| Freeze | Covered | `set_track_freeze` | Header Freeze button AX | P1 |
+| Track power (on/off) | Covered | `set_track_power` | Header On/Off button AX | P1 |
+| Mute / solo | Covered | `set_mute`, `set_solo` | MCU; AX readback | P1 |
+| Record enable (arm) | Missing |  | Header Record Enable button AX (`AXPress`, read `AXValue`); MCU record-arm button | P1 |
+| Input monitoring | Missing |  | Header Input Monitoring button AX; MCU | P1 |
+| Track Alternatives (new/duplicate/switch/rename/delete) | Missing |  | Track header alternative popup (popup pattern) or Track > Track Alternatives submenu | P3 |
+| Configure Track Header (show record enable, monitoring, hide buttons) | Missing |  | Menu bar Track > Configure Track Header dialog checkboxes | P2 |
+| Sort tracks | Missing |  | Menu bar Track > Sort Tracks By submenu | P3 |
+| Track notes | Missing |  | Notes pane AX text area | P3 |
+| Groove track | Missing |  | Track header shortcut menu > Set Groove Track | P3 |
+| Track on/off vs mute | Partial | `set_track_power` | Header On/Off button | P2 |
 
 ## Channel strip
 
-| Capability | Status | MCP tool(s) | Likely zero-keystroke route |
-| --- | --- | --- | --- |
-| Read input / output | Partial -> New | `get_track_io` (now menu-based), `list_track_io_options` (new) | Popup: open Input/Output slot menu, read checked path. Old description-based read kept as fallback |
-| Set input | Partial -> New | `set_track_input` (now menu-based, `confirm`), `set_track_input_mcu` (legacy) | Popup: select path in Input slot menu, verify checked item |
-| Set output | Partial -> New | `set_track_output` (now menu-based, `confirm`), `set_track_output_mcu` (legacy) | Popup: select path in Output slot menu, verify checked item |
-| Channel format mono/stereo/left/right/surround | Covered | `set_channel_format` | Popup on 'channel mode' button |
-| Fader level | Covered | `set_fader_db` | MCU fader |
-| Pan / balance | Covered | `set_pan` | MCU V-Pot |
-| List sends, send level, send bypass | Covered | `list_track_sends`, `set_send_level`, `toggle_send_bypass` | Mixer/Inspector AX; MCU send view |
-| Add / remove send | Covered | `add_track_send`, `remove_track_send` | Inspector send-slot popup; MCU |
-| Send pre/post/post-pan | Covered | `get_send_position`, `set_send_position` | Inspector send 'list' popup, check marks |
-| Send bus assignment (change existing) | New | `set_send_destination` | Popup on Inspector send-slot menu, choose Bus > Bus N |
-| Send pan | Missing | | Send slot menu or Mixer send pan control; MCU send pan page |
-| Insert add / remove / bypass | Covered | `insert_plugin`, `remove_plugin`, `toggle_plugin_bypass` | Insert slot popup menu path; MCU |
-| Insert reorder | Covered | `reorder_plugin` | Quartz drag |
-| Insert replace | Partial | remove + insert | Insert slot popup: choose new plugin replaces the old one |
-| Plugin parameters | Covered | `get_plugin_params`, `set_plugin_param`, `open_plugin` | Plugin window Controls view AX |
-| Plugin sidechain | Covered | `set_plugin_sidechain` | Plugin window sidechain popup |
-| Plugin presets (load/save/next/prev) | Missing | | Plugin window preset popup / Settings menu (popup pattern), or Library |
-| Channel strip setting copy/paste | Covered | `copy_channel_strip_setting` | Setting button popup |
-| Channel strip setting save / load / list | New | `save_channel_strip_setting`, `load_channel_strip_setting`, `list_channel_strip_settings` | Setting button popup; save panel for the name |
-| Channel strip EQ thumbnail / open EQ | Partial | `insert_plugin` + plugin params | Insert Channel EQ, then plugin parameters |
-| Polarity | Covered | `set_polarity` | Gain plugin radio buttons |
-| VCA assignment / create VCA | Missing | | Output slot is not VCA; group/VCA via Mixer Options > Create New VCA, or track's Group slot popup; MCU VCA |
-| Groups (assign, settings) | Partial | `set_track_group` | Group slot popup. Group settings window (which parameters are linked) missing |
-| Stereo Out mono check | Covered | `toggle_mono_out` | Gain plugin |
+| Capability | Status | MCP tool(s) | Zero-keystroke route | Priority |
+| --- | --- | --- | --- | --- |
+| Read input / output | Partial -> New | `get_track_io` (now menu-based), `list_track_io_options` (new) | Popup: open Input/Output slot menu, read checked path. Old description-based read kept as fallback | P1 |
+| Set input | Partial -> New | `set_track_input` (now menu-based, `confirm`), `set_track_input_mcu` (legacy) | Popup: select path in Input slot menu, verify checked item | P1 |
+| Set output | Partial -> New | `set_track_output` (now menu-based, `confirm`), `set_track_output_mcu` (legacy) | Popup: select path in Output slot menu, verify checked item | P1 |
+| Channel format mono/stereo/left/right/surround | Covered | `set_channel_format` | Popup on 'channel mode' button | P1 |
+| Fader level | Covered | `set_fader_db` | MCU fader | P1 |
+| Pan / balance | Covered | `set_pan` | MCU V-Pot | P1 |
+| List sends, send level, send bypass | Covered | `list_track_sends`, `set_send_level`, `toggle_send_bypass` | Mixer/Inspector AX; MCU send view | P1 |
+| Add / remove send | Covered | `add_track_send`, `remove_track_send` | Inspector send-slot popup; MCU | P1 |
+| Send pre/post/post-pan | Covered | `get_send_position`, `set_send_position` | Inspector send 'list' popup, check marks | P1 |
+| Send bus assignment (change existing) | New | `set_send_destination` | Popup on Inspector send-slot menu, choose Bus > Bus N | P1 |
+| Send pan | Missing |  | Send slot menu or Mixer send pan control; MCU send pan page | P2 |
+| Insert add / remove / bypass | Covered | `insert_plugin`, `remove_plugin`, `toggle_plugin_bypass` | Insert slot popup menu path; MCU | P1 |
+| Insert reorder | Covered | `reorder_plugin` | Quartz drag | P1 |
+| Insert replace | Partial | remove + insert | Insert slot popup: choose new plugin replaces the old one | P2 |
+| Plugin parameters | Covered | `get_plugin_params`, `set_plugin_param`, `open_plugin` | Plugin window Controls view AX | P1 |
+| Plugin sidechain | Covered | `set_plugin_sidechain` | Plugin window sidechain popup | P1 |
+| Plugin presets (load/save/next/prev) | Missing |  | Plugin window preset popup / Settings menu (popup pattern), or Library | P1 |
+| Channel strip setting copy/paste | Covered | `copy_channel_strip_setting` | Setting button popup | P1 |
+| Channel strip setting save / load / list | New | `save_channel_strip_setting`, `load_channel_strip_setting`, `list_channel_strip_settings` | Setting button popup; save panel for the name | P1 |
+| Channel strip EQ thumbnail / open EQ | Partial | `insert_plugin` + plugin params | Insert Channel EQ, then plugin parameters | P2 |
+| Polarity | Covered | `set_polarity` | Gain plugin radio buttons | P1 |
+| VCA assignment / create VCA | Missing |  | Output slot is not VCA; group/VCA via Mixer Options > Create New VCA, or track's Group slot popup; MCU VCA | P2 |
+| Groups (assign, settings) | Partial | `set_track_group` | Group slot popup. Group settings window (which parameters are linked) missing | P2 |
+| Stereo Out mono check | Covered | `toggle_mono_out` | Gain plugin | P1 |
+| ChromaGlow (saturation plug-in) | Partial | `insert_plugin`, `set_plugin_param` | Insert slot popup > Audio Units/Logic > ChromaGlow, then plugin parameters | P2 |
+| Mastering Assistant (open, analyze, character, loudness compensation) | Missing |  | Mastering Assistant button on the Stereo Out strip; assistant window AX controls | P1 |
+| Loudness Meter plug-in / loudness metering | Partial | `analyze_mix` measures LUFS offline | Insert Loudness Meter; read plugin window values via AX | P1 |
+| Level meters read (peak) | Partial | `get_mixer_state` | Mixer strip meter AXValue if exposed | P2 |
+| Stem Splitter on a region | Missing |  | Right-click region > Processing > Stem Splitter; Stem Splitter window checkboxes and Apply | P2 |
 
 ## Track stacks, auxes and buses
 
-| Capability | Status | MCP tool(s) | Likely zero-keystroke route |
-| --- | --- | --- | --- |
-| Create summing / folder stack | Covered | `create_track_stack` | Multi-select headers via `AXSelectedChildren`, Track > Create Track Stack..., sheet |
-| Flatten stack | Covered | `flatten_track_stack` | Track > Flatten Stack |
-| Collapse / expand stack | Missing | | Stack disclosure triangle AX (`AXPress` or `AXDisclosing`) |
-| Create aux track | Covered | `create_aux_track` | Mixer Options > Create New Auxiliary Channel Strip, input popup |
-| Create bus (implicit) | Partial | `add_track_send`, `create_aux_track` | Buses exist when assigned |
+| Capability | Status | MCP tool(s) | Zero-keystroke route | Priority |
+| --- | --- | --- | --- | --- |
+| Create summing / folder stack | Covered | `create_track_stack` | Multi-select headers via `AXSelectedChildren`, Track > Create Track Stack..., sheet | P1 |
+| Flatten stack | Covered | `flatten_track_stack` | Track > Flatten Stack | P1 |
+| Collapse / expand stack | Missing |  | Stack disclosure triangle AX (`AXPress` or `AXDisclosing`) | P2 |
+| Create aux track | Covered | `create_aux_track` | Mixer Options > Create New Auxiliary Channel Strip, input popup | P1 |
+| Create bus (implicit) | Partial | `add_track_send`, `create_aux_track` | Buses exist when assigned | P2 |
 
 ## Regions
 
-| Capability | Status | MCP tool(s) | Likely zero-keystroke route |
-| --- | --- | --- | --- |
-| List regions | Covered | `list_tracks_and_regions` | Tracks area AX |
-| Select region | Partial | internal `select_region` (not an MCP tool) | `AXSelected` on region; expose as tool |
-| Move region (time / track) | Missing | | Region Inspector Position field (`AXValue`) for time; Quartz drag for track moves |
-| Trim region edges | Missing | | Region Inspector Length/End fields, or Quartz drag on edges |
-| Split at playhead | Covered | `split_at_playhead` | Menu bar Edit |
-| Join regions | Missing | | Select regions, Edit > Join > Regions (menu bar) |
-| Region gain | Covered | `set_region_gain` | Region Inspector |
-| Fades | Covered | `set_region_fades` | Region Inspector popups (Quartz click to open) |
-| Region delay | Covered | `set_region_delay` | Region Inspector |
-| Region mute | Covered | `toggle_region_mute` | Region Inspector checkbox |
-| Region loop | Missing | | Region Inspector Loop checkbox AX |
-| Copy / paste / delete region | Missing | | Edit > Copy / Paste / Delete menu bar; paste at playhead on selected track |
-| Bounce in place | Missing | | File > Bounce > Regions in Place or Track in Place, dialog AX |
-| Flex (enable, mode, markers) | Missing | | Track header / Region Inspector Flex controls; Flex menu |
-| Region name / color | Missing | | Region Inspector name field; color palette |
+| Capability | Status | MCP tool(s) | Zero-keystroke route | Priority |
+| --- | --- | --- | --- | --- |
+| List regions | Covered | `list_tracks_and_regions` | Tracks area AX | P1 |
+| Select region | Covered (not yet live-verified) | `select_regions`, `list_regions` | `AXSelected` on region items after Edit > Select > Deselect All; select by track, index, bar range or all | P1 |
+| Move region (time / track) | Covered (not yet live-verified) | `move_region` | Region Inspector Position field (`AXValue`) for time; Quartz drag onto the target lane for track moves; verify from region AXHelp | P1 |
+| Trim region edges | Covered (not yet live-verified) | `trim_region` | Region Inspector Position (start) and Length (end) fields, `AXValue`; verify from region AXHelp | P1 |
+| Split at playhead | Covered | `split_at_playhead` | Menu bar Edit | P1 |
+| Join regions | Covered (not yet live-verified) | `join_regions` | Select regions, menu bar Edit > Bounce or Join > Join (or Join per Tracks) | P1 |
+| Region gain | Covered | `set_region_gain` | Region Inspector | P1 |
+| Fades | Covered | `set_region_fades` | Region Inspector popups (Quartz click to open) | P1 |
+| Region delay | Covered | `set_region_delay` | Region Inspector | P1 |
+| Region mute | Covered | `toggle_region_mute`, `set_region_mute` (not yet live-verified) | Region Inspector Mute checkbox | P1 |
+| Region loop | Covered (not yet live-verified) | `set_region_loop` | Region Inspector Loop checkbox AX | P1 |
+| Copy / paste / delete region | Covered (not yet live-verified) | `copy_regions`, `paste_regions`, `duplicate_regions`, `delete_regions` | Menu bar Edit > Copy / Paste / Delete; Edit > Repeat > Once to duplicate; paste at playhead on selected track | P1 |
+| Bounce in place | Covered (not yet live-verified) | `bounce_regions_in_place` | Menu bar File > Bounce > Regions in Place, dialog AX (destination, source, normalize) | P1 |
+| Split region at a bar | Covered (not yet live-verified) | `split_region_at_bar` | Select region, `set_playhead`, menu bar Edit > Split > Regions at Playhead; verify region count and boundary | P1 |
+| Normalize region gain | Covered (not yet live-verified) | `normalize_region_gain` | Menu bar Functions > Normalize Region Gain (Tracks area menu bar), or right-click region > Processing > Normalize Region Gain; Normalize Gain dialog (Process, Method, Target Level) | P1 |
+| Strip Silence / Remove Silence | Covered (not yet live-verified) | `strip_silence` | Right-click (Quartz) region > Split > Remove Silence from Audio Region; Remove Silence window parameters, OK, Replace | P1 |
+| Region name | Missing |  | Region Inspector region name field (`AXValue` + `AXConfirm`) | P2 |
+| Region color | Missing |  | Region Inspector color swatch opens Color palette; Quartz click on swatch | P2 |
+| Region reverse | Missing |  | Region Inspector Reverse checkbox AX | P2 |
+| Region quantize / transpose (MIDI and audio region parameters) | Missing |  | Region Inspector Quantize popup (popup pattern) and Transpose field | P2 |
+| Region lock (SMPTE / time position) | Missing |  | Region Inspector Lock checkbox; Functions > Lock SMPTE Position | P3 |
+| Nudge / slip / move to playhead | Missing |  | Menu bar Edit > Move > To Playhead / Slip Left / Slip Right / Nudge | P2 |
+| Cut / insert time (cut, insert, repeat section between locators) | Missing |  | Menu bar Edit > Cut/Insert Time submenu | P2 |
+| Trim commands (region end to next region, remove overlaps, fill within locators) | Missing |  | Menu bar Edit > Trim submenu | P2 |
+| Convert regions (loops to regions, repetitions to regions, audio region to new audio file) | Missing |  | Menu bar Edit > Convert submenu | P2 |
+| Region aliases and clones (MIDI) | Missing |  | Menu bar Functions > Region Alias submenu; Option-drag | P3 |
+| Folder regions (pack / unpack) | Missing |  | Menu bar Functions > Folder submenu | P3 |
+| Marquee selection and marquee edits | Missing |  | Quartz drag with the Marquee tool; no AX exposure expected | P2 |
+| Snap mode and drag modes (overlap, no overlap, shuffle, X-fade) | Missing |  | Tracks area Snap popup and Drag popup (popup pattern) | P2 |
+| Crossfades between regions | Partial | `set_region_fades` (fade-out type X / EqP) | Region Inspector Fade Out Type popup | P1 |
+| Selection-based processing | Missing |  | Functions > Selection-Based Processing window AX | P2 |
+| Take folders / Quick Swipe Comping (choose comp, flatten, unpack takes) | Missing |  | Take folder disclosure and take rows AX; region shortcut menu Take Folder submenu | P2 |
+| Flex Time (enable, algorithm, flex markers) | Missing |  | Track header Flex button, Region Inspector Flex checkbox, Flex pop-up menu; flex markers by Quartz | P2 |
+| Flex Pitch (notes, pitch correction) | Missing |  | Audio Track Editor / Tracks area Flex Pitch view; Quartz note drags | P3 |
+| Audio Track Editor edits | Missing |  | Window > Open Audio Track Editor; same region commands | P3 |
 
 ## Markers
 
-| Capability | Status | MCP tool(s) | Likely zero-keystroke route |
-| --- | --- | --- | --- |
-| List / create / rename / move / resize / delete / bulk | Covered (some not yet live-verified) | `list_markers`, `create_marker_at_playhead`, `create_marker`, `rename_marker`, `edit_marker`, `delete_marker`, `delete_markers`, `create_markers_from_map`, `jump_to_marker` | Marker List AX |
+| Capability | Status | MCP tool(s) | Zero-keystroke route | Priority |
+| --- | --- | --- | --- | --- |
+| List / create / rename / move / resize / delete / bulk | Covered (some not yet live-verified) | `list_markers`, `create_marker_at_playhead`, `create_marker`, `rename_marker`, `edit_marker`, `delete_marker`, `delete_markers`, `create_markers_from_map`, `jump_to_marker` | Marker List AX | P1 |
 
 ## Tempo, time signature, key
 
-| Capability | Status | MCP tool(s) | Likely zero-keystroke route |
-| --- | --- | --- | --- |
-| Read tempo | Partial | `track_mapping` reads BPM from project metadata | LCD |
-| Set tempo | Missing | | LCD tempo field AXValue, or tempo list editor |
-| Time signature read/set | Missing | | LCD signature field; Signature List editor |
-| Key signature | Missing | | Signature List / LCD |
-| Tempo changes / tempo track | Missing | | Global Tracks tempo track |
+| Capability | Status | MCP tool(s) | Zero-keystroke route | Priority |
+| --- | --- | --- | --- | --- |
+| Read tempo | Partial | `track_mapping` reads BPM from project metadata | LCD | P1 |
+| Set tempo | Missing |  | LCD tempo field AXValue, or tempo list editor | P1 |
+| Time signature read/set | Missing |  | LCD signature field; Signature List editor | P1 |
+| Key signature | Missing |  | Signature List / LCD | P2 |
+| Tempo changes / tempo track | Missing |  | Global Tracks tempo track | P2 |
+| Key signature read/set | Missing |  | Signature List editor; LCD signature display; global Key Signature track | P1 |
+| Smart Tempo (analyze, adapt/keep modes, Smart Tempo editor) | Missing |  | File > Project Settings > Smart Tempo popup; Edit > Tempo submenu; Smart Tempo Editor | P2 |
+| Beat mapping | Missing |  | Global Beat Mapping track; Quartz | P3 |
+| Global tracks show/hide and configure | Missing |  | Menu bar Track > Global Tracks submenu | P2 |
+| Arrangement markers (create, move, rename) | Missing |  | Arrangement global track; Quartz; arrangement marker shortcut menu | P2 |
+| Chord track (create chords, analyze chords) | Missing |  | Chord global track; Quartz; Chord track shortcut menu | P3 |
 
 ## Transport, cycle, navigation, zoom
 
-| Capability | Status | MCP tool(s) | Likely zero-keystroke route |
-| --- | --- | --- | --- |
-| Play / stop / record / cycle toggle | Covered | `transport` | MCU |
-| Playhead read / set | Covered | `get_playhead`, `set_playhead` | LCD; Navigate > Go To > Position |
-| Cycle range / locators | Covered | `set_cycle_range` | LCD locators |
-| Rewind / forward / go to start/end | Missing | | MCU transport buttons; Navigate menu bar |
-| Zoom (horizontal/vertical, fit) | Missing | | Zoom sliders AXValue; View/menu bar zoom commands |
-| Show/hide Mixer, Inspector, editors | Partial | Mixer is opened on demand internally | Control Bar checkboxes AX; View menu bar |
-| Screensets | Missing | | View > Screensets menu bar |
+| Capability | Status | MCP tool(s) | Zero-keystroke route | Priority |
+| --- | --- | --- | --- | --- |
+| Play / stop / record / cycle toggle | Covered | `transport` | MCU | P1 |
+| Playhead read / set | Covered | `get_playhead`, `set_playhead` | LCD; Navigate > Go To > Position | P1 |
+| Cycle range / locators | Covered | `set_cycle_range` | LCD locators | P1 |
+| Rewind / forward / go to start/end | Missing |  | MCU transport buttons; Navigate menu bar | P2 |
+| Zoom (horizontal/vertical, fit) | Missing |  | Zoom sliders AXValue; View/menu bar zoom commands | P2 |
+| Show/hide Mixer, Inspector, editors | Partial | Mixer is opened on demand internally | Control Bar checkboxes AX; View menu bar | P2 |
+| Screensets | Missing |  | View > Screensets menu bar | P3 |
+| Metronome (click) on/off and settings | Missing |  | Control Bar Metronome button AX; Record > ... settings; Project Settings > Metronome | P1 |
+| Tuner | Missing |  | Control Bar Tuner button or Tuner plug-in window AX | P2 |
+| Count-in | Missing |  | Menu bar Record > Count-in submenu (check marks readable) | P1 |
+| Low Latency Mode | Missing |  | Control Bar Low Latency Mode button AX; Record menu | P1 |
+| Auto input monitoring / punch settings | Missing |  | Menu bar Record > Auto Input Monitoring, Record > Allow Quick Punch-In | P2 |
+| Autopunch locators | Missing |  | Control Bar Autopunch button; LCD punch locators AX | P2 |
+| Loop recording modes (take folder, new track, tracks and mute) | Missing |  | Menu bar Record > Overlapping Audio Recordings > Cycle submenu | P2 |
+| Replace / merge recording modes | Missing |  | Control Bar buttons AX; Record menu | P3 |
+| Varispeed | Missing |  | Control Bar Varispeed display; LCD AX | P3 |
+| Solo modes (solo, solo lock, solo safe) | Partial | `set_solo` | MCU solo; Control-click solo for safe | P2 |
 
 ## Automation
 
-| Capability | Status | MCP tool(s) | Likely zero-keystroke route |
-| --- | --- | --- | --- |
-| Automation mode read/set (read/touch/latch/write) | Covered | `get_automation_mode`, `set_automation_mode` | Inspector/Mixer automation popup; MCU |
-| Fader / send / plugin parameter rides | Covered | `write_fader_ride`, `write_send_ride`, `write_plugin_param_ride` | MCU while playing |
-| Show automation lanes / choose parameter | Missing | | Mix > Show Automation; automation parameter popup on track header |
-| Create / edit / delete automation points offline | Missing | | Quartz clicks on the automation lane; region-based automation menu commands |
-| Delete track automation | Missing | | Mix > Delete Automation submenu |
+| Capability | Status | MCP tool(s) | Zero-keystroke route | Priority |
+| --- | --- | --- | --- | --- |
+| Automation mode read/set (read/touch/latch/write) | Covered | `get_automation_mode`, `set_automation_mode` | Inspector/Mixer automation popup; MCU | P1 |
+| Fader / send / plugin parameter rides | Covered | `write_fader_ride`, `write_send_ride`, `write_plugin_param_ride` | MCU while playing | P1 |
+| Show automation lanes / choose parameter | Missing |  | Mix > Show Automation; automation parameter popup on track header | P2 |
+| Create / edit / delete automation points offline | Missing |  | Quartz clicks on the automation lane; region-based automation menu commands | P2 |
+| Delete track automation | Missing |  | Mix > Delete Automation submenu | P1 |
+| Track vs region automation | Missing |  | Automation parameter popup; Mix > Convert Automation | P2 |
+| Copy / move / delete automation selections | Missing |  | Mix menu automation commands; Quartz selection on lanes | P2 |
 
 ## Mixer views
 
-| Capability | Status | MCP tool(s) | Likely zero-keystroke route |
-| --- | --- | --- | --- |
-| Mixer view Single / Tracks / All | Missing | | Mixer View menu bar items (check marks readable) |
-| Mixer filter buttons (audio, aux, output...) | Missing | | Mixer filter buttons AX |
+| Capability | Status | MCP tool(s) | Zero-keystroke route | Priority |
+| --- | --- | --- | --- | --- |
+| Mixer view Single / Tracks / All | Missing |  | Mixer View menu bar items (check marks readable) | P2 |
+| Mixer filter buttons (audio, aux, output...) | Missing |  | Mixer filter buttons AX | P2 |
 
 ## Project settings
 
-| Capability | Status | MCP tool(s) | Likely zero-keystroke route |
-| --- | --- | --- | --- |
-| Sample rate | Missing | | File > Project Settings > Audio, popup |
-| Audio settings (buffer, device) | Missing | | Logic Pro > Settings > Audio, dialog AX |
-| Bounce settings (format, bit depth, sample rate, normalize) | Partial | `bounce_section` sets these in the Bounce dialog | Bounce dialog popups |
-| Recording settings (file type, bit depth) | Missing | | Project Settings > Recording |
+| Capability | Status | MCP tool(s) | Zero-keystroke route | Priority |
+| --- | --- | --- | --- | --- |
+| Sample rate | Missing |  | File > Project Settings > Audio, popup | P2 |
+| Audio settings (buffer, device) | Missing |  | Logic Pro > Settings > Audio, dialog AX | P2 |
+| Bounce settings (format, bit depth, sample rate, normalize) | Partial | `bounce_section` sets these in the Bounce dialog | Bounce dialog popups | P1 |
+| Recording settings (file type, bit depth) | Missing |  | Project Settings > Recording | P2 |
+| Project Settings panes (general, MIDI, synchronization, assets) | Missing |  | Menu bar File > Project Settings submenu, dialog AX | P2 |
+| Logic Pro Settings (preferences) | Missing |  | Menu bar Logic Pro > Settings submenu, settings window AX | P2 |
+| Key commands editor | Missing |  | Menu bar Logic Pro > Key Commands > Edit Assignments | P3 |
 
 ## File operations
 
-| Capability | Status | MCP tool(s) | Likely zero-keystroke route |
-| --- | --- | --- | --- |
-| New project (empty) | Missing | | File > New, template chooser dialog |
-| New from template | Missing | | File > New from Template / Project Chooser |
-| Open project | Covered | `open_project` | `open -a` |
-| Close without saving | Covered | `close_project_without_saving` | Menu bar + sheet |
-| Save | Covered | `save_project` | File > Save |
-| Save as / save a copy as | Missing | | File > Save As..., save panel (set name/path fields) |
-| Save as template | Covered (not yet live-verified) | `create_template_from_project` | File > Save as Template... |
-| Import audio file onto a track at a position | New | `import_audio_file` | Select track, set playhead, File > Import > Audio File..., open panel |
-| Export all tracks as audio files (range) | New | `export_all_tracks` | File > Export > All Tracks as Audio Files..., cycle range only |
-| Export one track / selection as audio file | Missing | | File > Export > Selection as Audio File... |
-| Bounce project or section | Covered | `bounce_section`, `batch_bounce` | Bounce dialog + save panel |
-| Project Alternatives | Missing | | File > Project Alternatives menu bar |
+| Capability | Status | MCP tool(s) | Zero-keystroke route | Priority |
+| --- | --- | --- | --- | --- |
+| New project (empty) | Missing |  | File > New, template chooser dialog | P2 |
+| New from template | Missing |  | File > New from Template / Project Chooser | P2 |
+| Open project | Covered | `open_project` | `open -a` | P1 |
+| Close without saving | Covered | `close_project_without_saving` | Menu bar + sheet | P1 |
+| Save | Covered | `save_project` | File > Save | P1 |
+| Save as / save a copy as | Missing |  | File > Save As..., save panel (set name/path fields) | P1 |
+| Save as template | Covered (not yet live-verified) | `create_template_from_project` | File > Save as Template... | P1 |
+| Import audio file onto a track at a position | New | `import_audio_file` | Select track, set playhead, File > Import > Audio File..., open panel | P1 |
+| Export all tracks as audio files (range) | New | `export_all_tracks` | File > Export > All Tracks as Audio Files..., cycle range only | P1 |
+| Export one track / selection as audio file | Missing |  | File > Export > Selection as Audio File... | P2 |
+| Bounce project or section | Covered | `bounce_section`, `batch_bounce` | Bounce dialog + save panel | P1 |
+| Project Alternatives | Missing |  | File > Project Alternatives menu bar | P3 |
+| Export region / track as audio file | Missing |  | Menu bar File > Export > Region as Audio File / 1 Track as Audio File | P1 |
+| Import MIDI file | Missing |  | Menu bar File > Import > MIDI File, open panel | P2 |
+| Project Management (consolidate, clean up, rename) | Missing |  | Menu bar File > Project Management submenu | P2 |
+| Revert to saved | Missing |  | Menu bar File > Revert to (destructive; confirm-gated) | P3 |
+| Share (Music app, AirDrop, Mail, Voice Memos) | Missing |  | Menu bar File > Share submenu, dialog AX | P3 |
+| Export project (AAF, Final Cut XML, Spatial Audio) | Missing |  | Menu bar File > Export submenu | P3 |
+| Bounce and replace all tracks | Missing |  | Menu bar File > Bounce > And Replace All Tracks | P2 |
 
 ## Inspectors, Smart Controls, history
 
-| Capability | Status | MCP tool(s) | Likely zero-keystroke route |
-| --- | --- | --- | --- |
-| Region Inspector fields | Partial | `get_region_inspector`, gain/fades/delay/mute | Region Inspector AX; loop, quantize, transpose, flex fields missing |
-| Track Inspector fields | Partial | routing, plugins, automation tools read Inspector strips | Inspector AX; expose a generic `get_track_inspector` |
-| Smart Controls (open, read, move knobs) | Missing | | Smart Controls pane AX sliders/buttons |
-| Undo / redo | Covered | `undo`, `redo`, `get_undo_status` | Edit menu AX |
-| Undo History list | New | `list_undo_history` | Edit > Undo History window, read rows, close |
-| Undo History jump to step | Missing | | Select a row in the Undo History window |
+| Capability | Status | MCP tool(s) | Zero-keystroke route | Priority |
+| --- | --- | --- | --- | --- |
+| Region Inspector fields | Partial | `get_region_inspector`, gain/fades/delay/mute | Region Inspector AX; loop, quantize, transpose, flex fields missing | P1 |
+| Track Inspector fields | Partial | routing, plugins, automation tools read Inspector strips | Inspector AX; expose a generic `get_track_inspector` | P1 |
+| Smart Controls (open, read, move knobs) | Missing |  | Smart Controls pane AX sliders/buttons | P2 |
+| Undo / redo | Covered | `undo`, `redo`, `get_undo_status` | Edit menu AX | P1 |
+| Undo History list | New | `list_undo_history` | Edit > Undo History window, read rows, close | P1 |
+| Undo History jump to step | Missing |  | Select a row in the Undo History window | P3 |
+
+## Editors and MIDI
+
+| Capability | Status | MCP tool(s) | Zero-keystroke route | Priority |
+| --- | --- | --- | --- | --- |
+| Piano Roll Editor (open, add/edit notes, quantize, velocity) | Missing |  | Menu bar Window > Open Piano Roll; note events AX in editor or Event List | P2 |
+| Score Editor | Missing |  | Menu bar Window > Open Score Editor | P3 |
+| Step Editor | Missing |  | Menu bar Window > Open Step Editor | P3 |
+| Event List (regions and MIDI events, numeric position/length) | Missing |  | Menu bar Window > Open Event List; rows and position cells AXValue | P2 |
+| MIDI Transform window | Missing |  | Menu bar Functions > MIDI Transform | P3 |
+| MIDI quantize, transpose, velocity of regions | Missing |  | Region Inspector Quantize/Transpose/Velocity fields | P2 |
+| MIDI FX plug-ins (insert, parameters) | Partial | `insert_plugin`, `set_plugin_param` | MIDI FX slot popup on software instrument strips | P2 |
+| Step Sequencer / pattern regions | Missing |  | Step Sequencer editor; pattern region shortcut menu | P3 |
+| Audio File Editor (normalize, fade, reverse, silence, change gain, trim) | Missing |  | Menu bar Window > Open Audio File Editor; its Functions menu (destructive on the file) | P2 |
+
+## Production features
+
+| Capability | Status | MCP tool(s) | Zero-keystroke route | Priority |
+| --- | --- | --- | --- | --- |
+| Session Players: Drummer, Bass Player, Keyboard Player (create region, style, editor controls, regenerate) | Missing |  | Track > New Tracks dialog Session Player type; Session Player Editor AX controls | P2 |
+| Convert Session Player regions to MIDI or pattern regions | Missing |  | Region shortcut menu Convert submenu | P3 |
+| Live Loops grid, cells and scenes | Missing |  | Live Loops grid AX cells; cell shortcut menu | P3 |
+| Library / patches (browse, load, save) | Missing |  | Library pane AX outline; channel strip Setting menu covers channel strip settings | P2 |
+| Sampler / Quick Sampler (load sample, parameters) | Missing |  | Instrument slot popup; plug-in window AX; drag sample from Finder | P3 |
+| Apple Loops browser | Missing |  | Loop Browser AX; drag loop to track | P3 |
+| Spatial Audio / Dolby Atmos (enable, panner, renderer, export) | Missing |  | File > Project Settings > Audio spatial settings; Surround/3D Object Panner window; Dolby Atmos plug-in | P3 |
+| Surround and binaural panning | Missing |  | Pan control mode popup; Surround Panner window | P3 |
+| Movie / video track and synchronization | Missing |  | Menu bar File > Movie submenu; global tracks | P3 |
+| Control surfaces setup | Missing |  | Menu bar Logic Pro > Control Surfaces | P3 |
+| Windows and panes show/hide (Library, Inspector, editors, browsers) | Partial | Mixer opened on demand internally | Control Bar buttons AX; View and Window menu bars | P2 |
+| Tools (pointer, pencil, scissors, etc.) | Missing |  | Tool menus in the Tracks area (popup pattern) | P3 |
+| Undo and redo edits | Covered | `undo`, `redo`, `get_undo_status` | Edit menu AX | P1 |
 
 ## Counts
 
-97 capabilities are listed.
+182 capabilities are listed.
 
-| Status | Before this change | Now |
-| --- | --- | --- |
-| Covered | 43 | 51 (43 existing + 5 new + 3 upgraded from partial) |
-| Partial | 13 | 10 |
-| Missing | 41 | 41 |
+| Priority | Covered | Partial | Missing | Total |
+| --- | --- | --- | --- | --- |
+| P1 | 62 | 6 | 15 | 83 |
+| P2 | 0 | 11 | 55 | 66 |
+| P3 | 0 | 0 | 33 | 33 |
+| All | 62 | 17 | 103 | 182 |
 
-"Covered" includes tools that are implemented but not yet live-verified (template creation, marker editing, and all tools marked New).
+"Covered" includes tools that are implemented but not yet live-verified.
 
-## New tools (not yet live-verified)
+## Region editing tools (not yet live-verified)
 
-- `get_track_io(track_name, include_choices=False)`: now opens the Input and Output slot menus and reads the checked path.
-- `list_track_io_options(track_name, which='both')`
-- `set_track_input(track_name, path, confirm=True)` and `set_track_output(track_name, path, confirm=True)`: now menu-based. The MCU versions remain as `set_track_input_mcu` and `set_track_output_mcu`.
-- `set_send_destination(track_name, slot, bus, confirm=False)`
-- `import_audio_file(path, track_name=None, bar=None, beat=1, confirm=False)`
-- `export_all_tracks(output_dir, start_bar=None, end_bar=None, ..., confirm=False, overwrite=False)`
-- `list_channel_strip_settings(track_name)`, `load_channel_strip_setting(track_name, setting, confirm=False)`, `save_channel_strip_setting(track_name, name, confirm=False, overwrite=False)`
-- `list_undo_history(close=True)`
+Implemented in `region_ops.py` and registered in `server.py` in the "regions tools" block:
+
+- `list_regions(track=None, start_bar=None, end_bar=None)`: every Tracks-area region with track, index within the track, name, start/end bar (from the region AXHelp) and selection state.
+- `select_regions(tracks=None, region_indices=None, start_bar=None, end_bar=None, all_regions=False, name_contains=None)`: selects by track(s), index, overlapping bar range, name, or all; verifies the selection.
+- `move_region(track, region_index=0, to_bar=None, to_beat=1, to_track=None, confirm=False)`: time move through the Region Inspector Position field, track move by Quartz drag.
+- `trim_region(track, region_index=0, new_start_bar=None, new_start_beat=1, new_end_bar=None, new_end_beat=1, confirm=False)`: Region Inspector Position and Length fields.
+- `split_region_at_bar(track, region_index=0, bar=1, beat=1)`: selects the region, moves the playhead, Edit > Split > Regions at Playhead.
+- `join_regions(..., per_track=False, confirm=False)`: Edit > Bounce or Join > Join.
+- `copy_regions(...)`, `paste_regions(track=None, bar=None, beat=1)`, `duplicate_regions(..., copies=1)`.
+- `delete_regions(..., confirm=False)`: Edit > Delete; the dry run lists what would be deleted, and it refuses to delete if the selection does not match the plan.
+- `set_region_mute(track, region_index=0, muted=None)`, `set_region_loop(track, region_index=0, loop=None)`.
+- `bounce_regions_in_place(..., destination='new_track', source='leave', confirm=False)`: File > Bounce > Regions in Place.
+- `normalize_region_gain(..., process=None, method=None, target_level=None, confirm=False)`.
+- `strip_silence(track, region_index=0, ..., confirm=False)`.
+
+Region gain, fades and delay stay with `set_region_gain`, `set_region_fades` and `set_region_delay`.
+
+Things to check when verifying live, on a scratch project only: whether setting `AXSelected` on several regions one after another builds a multi-selection; whether the Region Inspector on Logic Pro 11.2.2 shows Position and Length (the guide lists them, but they were announced as new in Logic Pro 13) and whether those controls accept `AXValue`; whether Functions > Normalize Region Gain is reachable from the app menu bar or only the Tracks area local menu bar; the exact shortcut-menu path for Remove Silence; and the control layout of the Bounce Regions In Place, Normalize Gain and Remove Silence dialogs.
+
+## Earlier tools (not yet live-verified)
+
+- `get_track_io`, `list_track_io_options`, `set_track_input`, `set_track_output`, `set_send_destination`
+- `import_audio_file`, `export_all_tracks`
+- `list_channel_strip_settings`, `load_channel_strip_setting`, `save_channel_strip_setting`
+- `list_undo_history`
 
 ## Top remaining gaps (priority order)
 
-1. Import/export robustness: confirm live how the open and save panels expose file selection and destination without keystrokes, and add single-track and selection export.
-2. Region editing: select (expose as a tool), move, trim, copy/paste/delete, join, loop, bounce in place.
-3. Track management: duplicate track, reorder tracks, record enable, input monitoring, hide tracks, other track types.
+1. Live-verify the new region tools, especially Position/Length editing on 11.2.2, and add a fallback (Event List position cells) if those fields are missing.
+2. Import/export robustness, plus single-track and region export.
+3. Track management: duplicate, reorder, record enable, input monitoring, hide, other track types.
 4. Save As / Save a Copy As, New project, New from Template.
-5. Tempo, time signature and key signature.
-6. Automation lanes and offline automation point editing.
-7. Plugin presets, VCA, group settings, send pan.
-8. Mixer views, zoom, navigation commands, Smart Controls, Track and Project Alternatives, project sample rate and audio settings.
-
-
+5. Tempo, time signature and key signature; metronome, count-in, low latency mode.
+6. Mastering Assistant and loudness metering.
+7. Automation lanes and offline automation point editing.
+8. Take folders/comping, Flex Time, plugin presets, VCA, group settings, send pan.
+9. Smart Controls, Track and Project Alternatives, project settings, editors and MIDI editing.
