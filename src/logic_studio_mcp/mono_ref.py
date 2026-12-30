@@ -8,6 +8,8 @@ Mid = (L+R)/2, Side = (L-R)/2.
 """
 from __future__ import annotations
 
+from . import log as _log
+
 import math
 import os
 import shutil
@@ -121,7 +123,7 @@ def _decode_via_converter(path: str) -> tuple[np.ndarray, int]:
             cmd = [ffmpeg, "-v", "error", "-y", "-i", path, "-c:a", "pcm_f32le", out]
         else:
             raise RuntimeError(f"Cannot decode {path!r}: neither afconvert nor ffmpeg is available")
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
+        proc = _log.subprocess_run(cmd, capture_output=True, text=True, timeout=600)
         if proc.returncode != 0 or not os.path.exists(out):
             raise RuntimeError(f"Decoding {path!r} failed: {proc.stderr.strip() or proc.stdout.strip()}")
         return _scipy_wav(out)

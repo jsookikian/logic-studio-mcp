@@ -33,6 +33,8 @@ All tools in this module are not yet live-verified against a running Logic Pro.
 """
 from __future__ import annotations
 
+from . import log as _log
+
 import math
 import os
 import re
@@ -371,7 +373,7 @@ def detect_lan_ipv4() -> str | None:
 
 def _is_logic_running() -> bool:
     try:
-        res = subprocess.run(
+        res = _log.subprocess_run(
             ["pgrep", "-f", "Logic Pro.app/Contents/MacOS/Logic Pro"],
             capture_output=True,
             text=True,
@@ -384,7 +386,7 @@ def _is_logic_running() -> bool:
 
 def _find_existing_advert_pids(service_name: str) -> list[tuple[int, str]]:
     try:
-        res = subprocess.run(["ps", "-ax", "-o", "pid=,command="], capture_output=True, text=True, timeout=2.0)
+        res = _log.subprocess_run(["ps", "-ax", "-o", "pid=,command="], capture_output=True, text=True, timeout=2.0)
         if res.returncode != 0:
             return []
         hits: list[tuple[int, str]] = []
@@ -573,6 +575,8 @@ class UDPOSCSurface:
                     )
                 if msgs:
                     self._last_receive = now
+                    if _log.S.debug:
+                        _log.debug_feedback("osc.receive", "osc", [[m.address, list(m.arguments)] for m in msgs[:10]])
                     self._cond.notify_all()
 
     def is_connected(self) -> bool:
@@ -581,6 +585,7 @@ class UDPOSCSurface:
                 return False
             return (time.monotonic() - self._last_receive) <= LIVE_WINDOW_S
 
+    @_log.traced("osc", "osc.send", args=(0, 1), method=True)
     def send(self, address: str, arguments: list[Any] | tuple[Any, ...] = ()) -> bool:
         with self._lock:
             if not self._running or self._sock is None or self._logic_addr is None:
@@ -602,6 +607,7 @@ class UDPOSCSurface:
         with self._lock:
             return self._cache.get(address)
 
+    @_log.traced("osc", "osc.wait_for_echo", args=(0,), method=True, none_timeout=True)
     def wait_for_echo(
         self,
         address: str,

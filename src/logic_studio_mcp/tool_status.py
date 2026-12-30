@@ -140,6 +140,7 @@ UNVERIFIED: dict[str, str] = {
     "split_stems": "Added by a parity branch; not yet live-verified.",
     "strip_silence": "Added by a parity branch; not yet live-verified.",
     "support_bundle": "Added by a parity branch; not yet live-verified.",
+    "get_recent_logs": "Reads local logs; not yet live-verified.",
     "transpose_region": "Added by a parity branch; not yet live-verified.",
     "trim_region": "Added by a parity branch; not yet live-verified.",
     "undo_session_cleanup": "Added by a parity branch; not yet live-verified.",

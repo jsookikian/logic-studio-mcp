@@ -1,6 +1,8 @@
 """Streaming verification of exported audio files."""
 from __future__ import annotations
 
+from . import log as _log
+
 import math
 import shutil
 import struct
@@ -169,7 +171,7 @@ def inspect_audio(path: Path) -> dict[str, Any]:
             cmd = [af, "-f", "WAVE", "-d", "LEF32", str(path), str(out)]
         else:
             raise RuntimeError("ffmpeg or macOS afconvert is required to verify this audio format")
-        p = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
+        p = _log.subprocess_run(cmd, capture_output=True, text=True, timeout=300)
         if p.returncode != 0 or not out.is_file():
             raise ValueError(f"Could not decode audio: {p.stderr.strip()[:300]}")
         result = _pcm(out)

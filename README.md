@@ -118,6 +118,42 @@ vocals = "1,4"
 
 The default template is resolved in this order: the `LOGIC_MCP_DEFAULT_TEMPLATE` environment variable, then `default_template` in the config file, then `~/Music/Audio Music Apps/Project Templates/Rehearsal Mix.logicx`.
 
+## Logging and debugging
+
+The server writes structured JSON Lines to `~/Library/Logs/logic-studio-mcp/server.jsonl` and human-readable messages to stderr. The MCP connection itself uses stdout, so logs never go to stdout from the server. The file rotates at 10 MB and keeps 5 backups (`server.jsonl.1` to `server.jsonl.5`).
+
+Configure logging in `~/.config/logic-studio-mcp/config.toml`:
+
+```toml
+[logging]
+level = "INFO"                  # DEBUG, INFO, WARNING, ERROR, CRITICAL or OFF
+stderr_level = "INFO"           # optional; default INFO, or level when level is higher
+directory = "~/Library/Logs/logic-studio-mcp"
+max_bytes = 10485760
+backup_count = 5
+capture_logic_state = true      # read-only snapshot of Logic on failures
+screenshot_on_failure = false   # saves failure-<call_id>.png next to the log; keeps the newest 20
+```
+
+`LOGIC_MCP_LOG_LEVEL` overrides the file and stderr level. `LOGIC_MCP_STDERR_LOG_LEVEL` and `LOGIC_MCP_LOG_DIR` override the stderr level and directory. Restart the server or reload it to apply changes to the config file.
+
+Each tool call writes a `tool.start` and a `tool.end` record with the same `call_id`. The end record includes the redacted arguments, duration, outcome status, control route, fallbacks, retries, timeouts and a short summary of the state before and after. At DEBUG, the AX, MCU, OSC, MIDI key-command, menu and subprocess steps inside the call are logged with their own timing. Successful read-only tools are logged with status `ok`. Home directories are written as `~`, and secrets such as tokens and passwords are removed.
+
+```bash
+tail -f ~/Library/Logs/logic-studio-mcp/server.jsonl | jq .
+jq 'select(.level == "ERROR" or .level == "WARNING")' ~/Library/Logs/logic-studio-mcp/server.jsonl
+jq 'select(.call_id == "CALL_ID")' ~/Library/Logs/logic-studio-mcp/server.jsonl
+```
+
+The read-only MCP tool `get_recent_logs(level="WARNING", tool=None, call_id=None, limit=100)` and the resource `logic://logs/recent` return recent records (**not yet live-verified**). `support_bundle` includes the recent server logs and the latest verifier log, redacted again. It does not include failure screenshots, because a screenshot can show anything on the screen.
+
+Each live verification run also writes `run.log` and `progress.json` in its run folder:
+
+```bash
+tail -f ~/lsm-verify-runs/latest/run.log
+cat ~/lsm-verify-runs/latest/progress.json
+```
+
 ## Templates and session organization (not yet live-verified)
 
 - `create_template_from_project(template_name, source_project_path=None, confirm=False, overwrite=False, reopen_source=True, allow_unsaved_changes=False)` turns a mixed project into a Logic Project Template in `~/Music/Audio Music Apps/Project Templates/<name>.logicx`, with all audio/MIDI regions removed. Tracks, stacks, aux/bus channels, sends, levels, plugin chains, colors, icons, names and I/O are kept. The source project is never modified or saved: the tool copies the `.logicx` package to `~/logic-mcp-backups/template-work/`, opens the copy, deletes its regions through Edit > Select > All and Edit > Delete (menu AX presses), saves it with File > Save as Template…, closes the copy without saving, and reopens the previously open project. With `confirm=False` it only returns a dry-run plan. It refuses when the open project has unsaved changes unless `allow_unsaved_changes=True`, and refuses to overwrite an existing template unless `overwrite=True`, in which case the old template is backed up to `~/logic-mcp-backups/template-backups/` first. Editing Logic's binary project data directly to strip regions was considered and rejected as not robust.

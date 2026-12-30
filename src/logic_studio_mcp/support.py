@@ -257,10 +257,28 @@ def _log_files() -> list[Path]:
         if d.is_dir():
             for p in d.iterdir():
                 if p.is_file() and not p.is_symlink() and (
-                        p.suffix in (".log", ".jsonl", ".txt") or re.search(r"\.log\.\d+$", p.name)):
+                        p.suffix in (".log", ".jsonl", ".txt") or re.search(r"\.(?:log|jsonl)\.\d+$", p.name)):
                     files.append(p)
     files.sort(key=lambda p: p.stat().st_mtime, reverse=True)
     return files[:10]
+
+
+def _log_redact_jsonl(red: "Redactor", text: str) -> str:
+    """Redact each JSON Lines record again while keeping the lines valid JSON."""
+    from . import log as _log
+
+    out = []
+    for line in text.splitlines():
+        if not line.strip():
+            continue
+        try:
+            data = json.loads(line)
+        except ValueError:
+            out.append(json.dumps({"message": red.text(_log.redact_text(line))}, ensure_ascii=False))
+            continue
+        out.append(json.dumps(red.data(_log.redact(data, max_str=8000, max_items=100, max_depth=10,
+                                                   _budget=[5000])), ensure_ascii=False))
+    return "\n".join(out) + ("\n" if out else "")
 
 
 def support_bundle(output_path: str | None = None, confirm: bool = True,
@@ -294,7 +312,34 @@ def support_bundle(output_path: str | None = None, confirm: bool = True,
     handler = getattr(_runtime, "recent_logs", None)
     contents["logs/recent.log"] = red.text("\n".join(list(handler.records)) + "\n") if handler else ""
     put_json("reload.json", {"reload_count": _runtime.reload_count, "last_result": _runtime.last_result})
+    from . import log as _log
+
+    structured: list[Path] = []
+    try:
+        structured = _log.log_files()
+    except Exception:
+        pass
+    for p in structured:
+        try:
+            contents[f"logs/structured/{p.name}"] = _log_redact_jsonl(red, _tail(p))
+        except OSError:
+            continue
+    try:
+        latest = Path("~/lsm-verify-runs/latest").expanduser() / "run.log"
+        if os.environ.get("LOGIC_MCP_VERIFY_RUNS_DIR"):
+            latest = Path(os.environ["LOGIC_MCP_VERIFY_RUNS_DIR"]).expanduser() / "latest" / "run.log"
+        elif _log._testing():
+            latest = _log.log_directory() / ".no-test-verifier" / "run.log"
+        if latest.is_file():
+            contents["logs/verify-latest-run.log"] = red.text(_log.redact_text(_tail(latest)))
+            progress = latest.with_name("progress.json")
+            if progress.is_file():
+                put_json("logs/verify-latest-progress.json", _log.redact(json.loads(progress.read_text(encoding="utf-8"))))
+    except Exception:
+        pass
     for i, p in enumerate(_log_files(), 1):
+        if p in structured:
+            continue
         try:
             contents[f"logs/{i:02d}-{red.text(p.name).replace('/', '_')}"] = red.text(_tail(p))
         except OSError:

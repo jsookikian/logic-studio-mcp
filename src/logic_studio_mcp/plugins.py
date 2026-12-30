@@ -1,6 +1,8 @@
 """Zero-keystroke Logic Pro 11.2.2 Plugin Control (Stock + 3rd-Party, Stereo Out & Auxes) via PyObjC AX."""
 from __future__ import annotations
 
+from . import log as _log
+
 from .locale_strings import ui as _L, read_ax as _locale_ax
 
 import re
@@ -13,6 +15,7 @@ import ApplicationServices as AS
 import Quartz
 
 
+@_log.ax_read
 def _attr(el: Any, name: str) -> Any:
     err, val = AS.AXUIElementCopyAttributeValue(el, name, None)
     return _locale_ax(el, name, val, AS) if err == 0 else None
@@ -22,10 +25,12 @@ def _children(el: Any) -> list[Any]:
     return list(_attr(el, "AXChildren") or [])
 
 
+@_log.traced("ax", "ax.press")
 def _press(el: Any) -> int:
     return int(AS.AXUIElementPerformAction(el, "AXPress"))
 
 
+@_log.traced("ax", "ax.set", args=(1, 2))
 def _set_attr(el: Any, name: str, value: Any) -> int:
     return int(AS.AXUIElementSetAttributeValue(el, name, value))
 

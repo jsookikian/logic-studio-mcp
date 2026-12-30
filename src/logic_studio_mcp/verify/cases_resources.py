@@ -202,3 +202,22 @@ def r_strip(ctx: Ctx) -> None:
     ind = sorted(obs.track_plugins(ctx.track_a))
     ctx.note("strip", {"resource": got, "ax": ind})
     check(got == ind, f"strip plugins resource {got} != AX mixer inserts {ind}")
+
+
+@resource_case("logic://logs/recent")
+def r_logs_recent(ctx: Ctx) -> None:
+    """Not yet live-verified."""
+    from .cases_logging import disk_records
+
+    d = _ok(read_resource("logic://logs/recent"), "logic://logs/recent")
+    records = d.get("records")
+    check(d.get("read_only") is True and isinstance(records, list), f"logs resource incomplete: {d}")
+    check(all(r.get("level") in ("WARNING", "ERROR", "CRITICAL") for r in records),
+          "logs resource returned records below WARNING")
+    disk = disk_records()
+    check(all(r in disk or any(
+        x.get("ts") == r.get("ts") and x.get("call_id") == r.get("call_id") and x.get("event") == r.get("event")
+        for x in disk) for r in records), "logs resource contains records that are not in the log file")
+    warnings = ctx.call("get_recent_logs", level="WARNING", limit=100)
+    check(warnings.get("ok") is True, f"get_recent_logs failed: {warnings}")
+    ctx.note("logs_recent", {"resource": len(records), "tool": len(warnings.get("records", []))})

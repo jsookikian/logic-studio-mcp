@@ -673,6 +673,8 @@ def apply_outcome_contract(mcp: Any) -> dict[str, list[str]]:
     reads: list[str] = []
     for name, tool in list(tools.items()):
         fn = tool.fn
+        if name == "get_recent_logs":
+            continue  # Reading local logs is not a fresh read of Logic and must not clear the session guard.
         if name == "reload_server" or getattr(tool, "is_async", False):
             continue
         if is_mutating_tool(name) or name in CONDITIONAL_WRITES:

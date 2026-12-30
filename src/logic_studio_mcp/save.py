@@ -1,6 +1,8 @@
 """Zero-keystroke safe Logic Pro project query, save, open, and close-without-saving."""
 from __future__ import annotations
 
+from . import log as _log
+
 from .locale_strings import ui as _L, read_ax as _locale_ax
 
 import os
@@ -347,7 +349,7 @@ def open_project(
                     "error": "Failed to close current project before opening target",
                 }
 
-    subprocess.run(["open", "-a", "Logic Pro", str(target)], check=True, timeout=10)
+    _log.subprocess_run(["open", "-a", "Logic Pro", str(target)], check=True, timeout=10)
 
     deadline = time.monotonic() + float(timeout_s)
     last = None
@@ -442,7 +444,7 @@ def save_project(
             f"{str(proj).rstrip('/')}/",
             f"{str(tpl).rstrip('/')}/",
         ]
-        cp = subprocess.run(cmd, capture_output=True, text=True, check=True, timeout=60)
+        cp = _log.subprocess_run(cmd, capture_output=True, text=True, check=True, timeout=60)
         tpl_pdata = tpl / "Alternatives" / "000" / "ProjectData"
         res["template_synced"] = True
         res["template_path"] = str(tpl)

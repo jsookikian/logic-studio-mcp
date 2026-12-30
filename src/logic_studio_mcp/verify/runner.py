@@ -9,6 +9,8 @@ The parent owns the scratch-project guard, Master-fader monitoring, screenshots 
 """
 from __future__ import annotations
 
+from .. import log as _log
+
 import concurrent.futures
 import json
 import multiprocessing as mp
@@ -40,6 +42,7 @@ OFFLINE_TOOLS = frozenset({
     "get_apollo_status",
     "get_apollo_monitor_state",
     "offline_read_project",
+    "get_recent_logs",
     "doctor",
     "write_midi_file",
     "read_midi_file",
@@ -55,7 +58,7 @@ def _now() -> str:
 def screenshot(path: Path) -> str | None:
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        subprocess.run(["screencapture", "-x", str(path)], capture_output=True, timeout=15)
+        _log.subprocess_run(["screencapture", "-x", str(path)], capture_output=True, timeout=15)
         return str(path) if path.is_file() else None
     except Exception:
         return None
@@ -196,6 +199,7 @@ def _recover_after_timeout() -> list[str]:
 
 
 
+@_log.live_logger
 class _LiveLogger:
     """Streaming live visibility: run.log (flushed START/step/heartbeat/result lines), progress.json, latest symlink."""
 
@@ -324,6 +328,7 @@ class _LiveLogger:
             "eta_s": eta,
             "last_failures": self.last_failures[-10:],
         }
+        _log.progress_extra(self, payload)
         tmp = self.progress_path.with_suffix(".json.tmp")
         tmp.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
         tmp.replace(self.progress_path)
@@ -347,6 +352,7 @@ def _alarm_handler(_signum: int, _frame: Any) -> None:
     raise _CaseTimeout("case timed out")
 
 
+@_log.verify_case("offline")
 def _run_offline_worker(tool: str, run_dir: str, scratch: str) -> dict[str, Any]:
     """Run one Logic-free offline case inside a parallel worker process."""
     result: dict[str, Any] = {"tool": tool, "status": "fail"}
@@ -379,6 +385,7 @@ def _run_offline_worker(tool: str, run_dir: str, scratch: str) -> dict[str, Any]
     return result
 
 
+@_log.verify_case("tool")
 def run_case_inproc(
     tool: str,
     case: Any,
@@ -442,6 +449,7 @@ def run_case_inproc(
     return result
 
 
+@_log.verify_case("resource")
 def run_resource_inproc(
     uri: str,
     rc: dict[str, Any],
@@ -489,6 +497,7 @@ def run_resource_inproc(
     return result
 
 
+@_log.verify_case("isolated")
 def run_case_worker(tool: str, run_dir: str, scratch: str, fixtures: dict[str, Any], fixture_status: dict[str, Any],
                     out_path: str) -> None:
     """Subprocess entry (--isolate mode): run one case (fixtures first) and write a JSON result."""
@@ -595,6 +604,7 @@ def resource_coverage(resources: list[str], cases: dict) -> dict[str, list[str]]
     return {"covered": sorted(names & have), "missing": sorted(names - have), "orphan_cases": sorted(have - names)}
 
 
+@_log.verify_case("isolated_resource")
 def run_resource_worker(uri: str, run_dir: str, scratch: str, fixtures: dict[str, Any],
                         fixture_status: dict[str, Any], out_path: str) -> None:
     result: dict[str, Any] = {"resource": uri, "status": "fail"}
@@ -662,10 +672,12 @@ def _run_resources(run_dir: Path, scratch: Path, fixtures: dict, fixture_status:
         out.append(r)
         if live_log is not None:
             live_log.record(uri, r, tag='resource')
-        print(f"[{r['status'].upper():4s}] {uri} ({r.get('duration_s', '?')}s) {r.get('error') or r.get('reason') or ''}")
+        if live_log is None:
+            print(f"[{r['status'].upper():4s}] {uri} ({r.get('duration_s', '?')}s) {r.get('error') or r.get('reason') or ''}", flush=True)
     return out
 
 
+@_log.verify_run
 def run(options: Any) -> tuple[int, dict[str, Any]]:
     t_run0 = time.monotonic()
     isolate = bool(getattr(options, "isolate", False))
@@ -759,6 +771,7 @@ def run(options: Any) -> tuple[int, dict[str, Any]]:
             )
             for t in offline_sel:
                 offline_futures[t] = pool.submit(_run_offline_worker, t, str(run_dir), str(scratch))
+            _log.watch_offline(offline_futures)
     else:
         offline_sel = []
         logic_sel = list(ordered)
@@ -832,7 +845,6 @@ def run(options: Any) -> tuple[int, dict[str, Any]]:
                 r["timeout_recovery"] = _recover_after_timeout()
             results_by_tool[tool] = r
             live_log.record(tool, r)
-            print(f"[{r['status'].upper():4s}] {tool} ({r.get('duration_s', '?')}s) {r.get('error') or r.get('reason') or ''}")
             if r["status"] == "fail":
                 exit_code = 1
                 if options.stop_on_fail:
@@ -847,7 +859,6 @@ def run(options: Any) -> tuple[int, dict[str, Any]]:
                 r = {"tool": t, "status": "fail", "error": f"{type(exc).__name__}: {exc}", "duration_s": 0.0}
             results_by_tool[t] = r
             live_log.record(t, r, tag='offline')
-            print(f"[{r['status'].upper():4s}] {t} ({r.get('duration_s', '?')}s) [offline] {r.get('error') or r.get('reason') or ''}")
             if r["status"] == "fail" and exit_code == 0:
                 exit_code = 1
 

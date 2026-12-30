@@ -15,6 +15,8 @@ and are not yet live-verified against a running Logic Pro.
 """
 from __future__ import annotations
 
+from . import log as _log
+
 import datetime as _dt
 import json
 import os
@@ -282,6 +284,7 @@ class RtMidiKeyCmdTransport:
             out.open_virtual_port(self.port_name)
             self._midi_out = out
 
+    @_log.traced("keycmd", "keycmd.send", args=(0, 1), method=True, preferred=True)
     def send_cc(self, cc: int, value: int = 127, release: bool = True) -> list[list[int]]:
         if not (0 <= cc <= 127):
             raise ValueError(f"MIDI CC must be 0..127, got {cc}")

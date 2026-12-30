@@ -22,6 +22,8 @@ Not yet live-verified.
 """
 from __future__ import annotations
 
+from . import log as _log
+
 from . import locale_strings as _locale
 
 from .locale_strings import ui as _L, read_ax as _locale_ax
@@ -191,6 +193,7 @@ class AXBackend:
     def __init__(self, app: Any):
         self.app = app
 
+    @_log.ax_read
     def attr(self, el: Any, name: str) -> Any:
         import ApplicationServices as AS
         err, val = AS.AXUIElementCopyAttributeValue(el, name, None)
@@ -205,6 +208,7 @@ class AXBackend:
     def title(self, el: Any) -> str:
         return str(self.attr(el, "AXTitle") or "")
 
+    @_log.traced("ax", "ax.perform", args=(1,), method=True)
     def perform(self, el: Any, action: str, timeout: float = 4.0) -> int:
         """Perform an AX action on a worker thread (opening a menu can block the caller)."""
         import ApplicationServices as AS
@@ -252,6 +256,7 @@ class AXBackend:
         err, hit = AS.AXUIElementCopyElementAtPosition(self.app, float(x), float(y), None)
         return hit if err == 0 else None
 
+    @_log.traced("ax", "ax.set", args=(1, 2), method=True)
     def set_attr(self, el: Any, name: str, value: Any) -> int:
         import ApplicationServices as AS
         return int(AS.AXUIElementSetAttributeValue(el, name, value))
@@ -321,6 +326,7 @@ def _menu_under_control(b: Any, control: Any) -> Any | None:
     return None
 
 
+@_log.traced("menu", "menu.close")
 def close_menus(b: Any, menus: Iterable[Any] | None = None) -> int:
     """Close open menus with AXCancel. Returns how many menus remain open."""
     for _ in range(3):
@@ -337,6 +343,7 @@ def close_menus(b: Any, menus: Iterable[Any] | None = None) -> int:
     return len(find_open_menus(b))
 
 
+@_log.traced("menu", "menu.open_popup")
 def open_popup(b: Any, control: Any, timeout: float = 2.0, allow_click: bool = True) -> tuple[Any, str]:
     """Open a control's popup menu. Returns (menu, method_used)."""
     close_menus(b)
@@ -358,7 +365,10 @@ def open_popup(b: Any, control: Any, timeout: float = 2.0, allow_click: bool = T
     attempts: list[tuple[str, Any]] = [("AXPress", lambda: b.perform(control, "AXPress"))]
     if "AXShowMenu" in (b.actions(control) or []):
         attempts.append(("AXShowMenu", lambda: b.perform(control, "AXShowMenu")))
-    for name, fn in attempts:
+    for index, (name, fn) in enumerate(attempts):
+        if index:
+            _log.note_retry()
+            _log.note_fallback("popup.open", attempts[index - 1][0], name)
         fn()
         m = poll(timeout * 0.6)
         if m is not None:
@@ -366,6 +376,7 @@ def open_popup(b: Any, control: Any, timeout: float = 2.0, allow_click: bool = T
     if allow_click:
         r = b.rect(control)
         if r and r[2] > 0 and r[3] > 0:
+            _log.note_fallback("popup.open", attempts[-1][0], "quartz_click")
             b.click_at(r[0] + r[2] / 2.0, r[1] + r[3] / 2.0)
             m = poll(timeout)
             if m is not None:
@@ -448,6 +459,7 @@ def public_items(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [{k: v for k, v in it.items() if k != "_el"} | {"path_str": path_str(it["path"])} for it in items]
 
 
+@_log.traced("menu", "menu.read_popup")
 def read_popup(b: Any, control: Any, expand: bool = True, probe_submenus: bool = False) -> dict[str, Any]:
     """Open a control's menu, read all items and checked paths, then close it."""
     menu, method = open_popup(b, control)
@@ -465,6 +477,7 @@ def read_popup(b: Any, control: Any, expand: bool = True, probe_submenus: bool =
     }
 
 
+@_log.traced("menu", "menu.select_popup_path", args=(1,))
 def select_popup_path(b: Any, control: Any, path: str | Sequence[str], verify: bool = True,
                       probe_submenus: bool = False) -> dict[str, Any]:
     """Open a control's menu, press the item at path, close leftovers, and verify the checked path."""

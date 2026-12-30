@@ -17,6 +17,7 @@ RESOURCE_URIS = [
     "logic://plugins/installed",
     "logic://uad/dsp",
     "logic://tools/catalog",
+    "logic://logs/recent",
 ]
 TEMPLATE_URIS = ["logic://track/{name}", "logic://strip/{name}/plugins"]
 
@@ -212,6 +213,12 @@ def strip_plugins(name: str) -> dict[str, Any]:
     return {"track": row["name"], "index": row["index"], "target_ref": row["target_ref"], "plugins": row.get("plugins")}
 
 
+def _recent_logs() -> dict[str, Any]:
+    from . import log
+
+    return log.recent_resource()
+
+
 def register_resources(mcp: Any) -> list[str]:
     """Register read-only resources on the given server. Idempotent."""
     existing = set(getattr(mcp._resource_manager, "_resources", {}).keys())
@@ -226,6 +233,7 @@ def register_resources(mcp: Any) -> list[str]:
         ("logic://plugins/installed", plugins_installed, "Installed Audio Unit and VST3 plugins."),
         ("logic://uad/dsp", uad_dsp, "UAD DSP inventory."),
         ("logic://tools/catalog", tools_catalog, "All tools with live-verified status."),
+        ("logic://logs/recent", _recent_logs, "Recent warning and error log records, redacted.")
     ]
     done = []
     for uri, fn, desc in specs:
