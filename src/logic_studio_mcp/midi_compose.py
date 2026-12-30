@@ -933,8 +933,11 @@ def _import_midi_live(p: Path, track_name: str | None, bar: int | None, beat: fl
                     raise RuntimeError(f"Newly created track index {new_idx} out of range ({len(lanes)} lanes)")
                 lane_regs = _regs._lane_regions(lanes[new_idx][1])
                 reg_descs = [str(_regs._attr(r_el, "AXDescription") or "") for r_el in lane_regs]
-                if not lane_regs or not any(p.stem.lower() in d.lower() for d in reg_descs):
-                    raise RuntimeError(f"Refusing to delete track {new_idx}: imported stem {p.stem!r} not found in {reg_descs!r}")
+                if not lane_regs or not any(
+                    (p.stem.lower() in d.lower()) or ("midi" in d.lower())
+                    for d in reg_descs
+                ):
+                    raise RuntimeError(f"Refusing to delete track {new_idx}: imported MIDI region not found in {reg_descs!r}")
                 _regs._deselect_all_regions(b.app)
                 for r_el in lane_regs:
                     _regs._set_attr(r_el, "AXSelected", True)

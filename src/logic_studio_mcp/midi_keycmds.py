@@ -547,6 +547,12 @@ def _find_command_row_in_outline(outline: Any, logic_name: str) -> tuple[Any | N
     return None, None
 
 
+def _confirm_search(sf: Any) -> None:
+    """Trigger NSSearchField filter update via AXConfirm (zero keystrokes)."""
+    import ApplicationServices as AS
+    AS.AXUIElementPerformAction(sf, "AXConfirm")
+
+
 def _learn_binding_in_logic(
     logic_name: str,
     cc: int,
@@ -563,7 +569,7 @@ def _learn_binding_in_logic(
             + str({k: (v is not None) for k, v in ctrls.items()})
         )
 
-    _set_attr(ctrls["search_field"], "AXValue", logic_name)
+    _set_attr(ctrls["search_field"], "AXValue", logic_name); _confirm_search(ctrls["search_field"])
     time.sleep(0.35)
 
     row, before_assign = _find_command_row_in_outline(ctrls["outline"], logic_name)
@@ -601,7 +607,7 @@ def verify_binding_ax(command: str) -> dict[str, Any]:
     ctrls = _find_keycmd_controls(win)
     if ctrls["search_field"] is None or ctrls["outline"] is None:
         raise RuntimeError("Key Commands search field or outline not found via AX")
-    _set_attr(ctrls["search_field"], "AXValue", logic_name)
+    _set_attr(ctrls["search_field"], "AXValue", logic_name); _confirm_search(ctrls["search_field"])
     time.sleep(0.3)
     row, assign = _find_command_row_in_outline(ctrls["outline"], logic_name)
     return {
@@ -873,7 +879,7 @@ def unbind_key_command(
             _app_el, win = _open_key_commands_window()
             ctrls = _find_keycmd_controls(win)
             if ctrls["search_field"] is not None and ctrls["outline"] is not None and ctrls["delete_button"] is not None:
-                _set_attr(ctrls["search_field"], "AXValue", logic_name)
+                _set_attr(ctrls["search_field"], "AXValue", logic_name); _confirm_search(ctrls["search_field"])
                 time.sleep(0.3)
                 row, _assign = _find_command_row_in_outline(ctrls["outline"], logic_name)
                 if row is not None:
