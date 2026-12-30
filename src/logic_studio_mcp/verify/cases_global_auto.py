@@ -1,6 +1,7 @@
 """Verification cases: tempo/signatures/global tracks, automation, mastering, Stem Splitter, recording settings."""
 from __future__ import annotations
 
+import functools
 import time
 from typing import Any
 
@@ -23,6 +24,20 @@ def _tempo_at_bar1() -> float | None:
     ev = _events("tempo", "tempo")
     vals = [e.get("value") for e in ev if e.get("value") is not None]
     return float(vals[0]) if vals else None
+
+
+def _shared_list_editor(list_kind: str):
+    """Keep one list editor open for a verification case, restoring its previous visibility afterwards."""
+    def decorate(fn):
+        @functools.wraps(fn)
+        def run(ctx: Ctx) -> None:
+            from .. import global_tracks as gt
+            from .. import project_ui as ui
+            b = ui.connect()
+            with gt.editor(b, list_kind):
+                fn(ctx)
+        return run
+    return decorate
 
 
 def _unavailable(exc: Exception, what: str) -> SkipCase:
@@ -56,6 +71,7 @@ def c_get_key(ctx: Ctx) -> None:
 
 
 @case("set_tempo", order=74, destructive=True)
+@_shared_list_editor("tempo")
 def c_set_tempo(ctx: Ctx) -> None:
     orig = _tempo_at_bar1()
     try:
@@ -74,6 +90,7 @@ def c_set_tempo(ctx: Ctx) -> None:
 
 
 @case("add_tempo_change", order=75, destructive=True)
+@_shared_list_editor("tempo")
 def c_add_tempo(ctx: Ctx) -> None:
     before = _events("tempo", "tempo")
     try:
@@ -87,8 +104,8 @@ def c_add_tempo(ctx: Ctx) -> None:
         ok = len(after) == len(before) + 1
         cs.expect_write(res, "add_tempo_change", ok)
         check(ok, f"tempo event count {len(before)} -> {len(after)}; events {after}")
-        if hit:
-            check(any(abs(float(e.get("value") or 0) - 140.0) < 0.01 for e in hit), f"tempo change at bar 17 has wrong value: {hit}")
+        check(bool(hit), f"tempo change at bar 17 missing: {after}")
+        check(any(abs(float(e.get("value") or 0) - 140.0) < 0.01 for e in hit), f"tempo change at bar 17 has wrong value: {hit}")
     finally:
         try:
             ctx.call("delete_global_event", kind="tempo", bar=17, confirm=True)
@@ -97,6 +114,7 @@ def c_add_tempo(ctx: Ctx) -> None:
 
 
 @case("delete_global_event", order=76, destructive=True)
+@_shared_list_editor("tempo")
 def c_del_event(ctx: Ctx) -> None:
     before = _events("tempo", "tempo")
     ctx.call("add_tempo_change", bar=19, bpm=90.0, confirm=True)
@@ -123,6 +141,7 @@ def _sig_values(kind: str) -> list[str]:
 
 
 @case("set_time_signature", order=75, destructive=True)
+@_shared_list_editor("signature")
 def c_set_ts(ctx: Ctx) -> None:
     before = _sig_values("time_signature")
     try:
@@ -141,6 +160,7 @@ def c_set_ts(ctx: Ctx) -> None:
 
 
 @case("set_key_signature", order=75, destructive=True)
+@_shared_list_editor("signature")
 def c_set_key(ctx: Ctx) -> None:
     before = _sig_values("key_signature")
     try:
@@ -173,26 +193,30 @@ def c_get_smart(ctx: Ctx) -> None:
     ctx.note("smart", res)
 
 
-@case("set_smart_tempo", order=76, destructive=True)
+@case("set_smart_tempo", order=76, destructive=True, timeout_s=30.0)
 def c_set_smart(ctx: Ctx) -> None:
-    orig = _smart()
-    mode0 = orig.get("mode")
-    target = "keep" if str(mode0).lower() != "keep" else "adapt"
+    def mode() -> str:
+        settings = _smart().get("settings") or {}
+        value = settings.get("mode")
+        check(value in ("Keep", "Adapt", "Automatic"), f"Smart Tempo mode could not be read: {settings}")
+        return str(value)
+
+    mode0 = mode()
+    target = "keep" if mode0.lower() != "keep" else "adapt"
     try:
         dry = ctx.call("set_smart_tempo", mode=target, confirm=False)
-        cs.expect_dry(dry, "set_smart_tempo", _smart().get("mode") == mode0)
+        check(mode() == mode0, "set_smart_tempo: dry run changed the Smart Tempo mode")
+        cs.expect_dry(dry, "set_smart_tempo", True)
         res = ctx.call("set_smart_tempo", mode=target, confirm=True)
-        got = str(_smart().get("mode")).lower()
+        got = mode().lower()
         ctx.note("smart", {"orig": mode0, "got": got})
-        ok = target in got
+        ok = target == got
         cs.expect_write(res, "set_smart_tempo", ok)
         check(ok, f"Smart Tempo mode reads {got!r}, expected {target!r}")
     finally:
-        if mode0:
-            try:
-                ctx.call("set_smart_tempo", mode=mode0, confirm=True)
-            except Exception:
-                pass
+        restored = ctx.call("set_smart_tempo", mode=mode0, confirm=True)
+        final = mode()
+        check(final == mode0, f"Smart Tempo mode was not restored: {final!r}, expected {mode0!r}; result {restored}")
 
 
 def _global_menu() -> dict[str, Any]:
