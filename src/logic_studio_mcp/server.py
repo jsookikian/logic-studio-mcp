@@ -1111,6 +1111,17 @@ def _install_hot_reload() -> None:
 _install_hot_reload()
 
 
+# --- contract / resources / doctor tools ---
+def _install_contract() -> None:
+    from . import contract
+
+    contract.register_mcp_tools(mcp)
+
+
+_install_contract()
+# --- end contract / resources / doctor tools ---
+
+
 def main() -> None:
     from . import hot_reload
 

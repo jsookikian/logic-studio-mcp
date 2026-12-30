@@ -143,3 +143,21 @@ Logic often hides a control's value from accessibility. The mixer Input/Output s
 - `list_undo_history(close=True)` opens Edit > Undo History, reads the steps and closes the window.
 
 All of these reject Master where they change a track. None has been checked against a running Logic Pro yet.
+
+
+## Outcome contract, stable targets, resources and setup doctor (not yet live-verified)
+
+Every state-changing tool keeps its existing result keys and adds an `outcome` block:
+
+- `status`: `confirmed` (the tool wrote and its independent readback agreed), `unverified` (attempted, but no readback confirmed it), `failed` (it did not land), `planned` (dry run, nothing written) or `refused` (a typed precondition failed before Logic was touched).
+- `retry_safe`, `write_attempted`, `target` (the resolved track identity), `before`/`after`, `restored` (view or selection state put back, when the tool reports it) and `warnings`.
+- Refusals use codes such as `no_project_open`, `logic_not_running`, `blocking_dialog`, `permission_missing`, `ambiguous_target`, `target_identity_mismatch` and `writes_blocked_unknown_state`. Set `LOGIC_MCP_PREFLIGHT=0` to skip the precondition checks.
+- If a write times out, Logic's state is treated as unknown and later writes are refused until a fresh successful read (a read-only tool, `inspect_session`, or a resource read) succeeds.
+
+`inspect_session()` lists the open project's tracks with a stable `target_ref` for each (index, name, occurrence among same-named tracks, and a channel-strip fingerprint). Track tools accept optional `target_ref` or `expected_name`. A `target_ref` is resolved against a fresh track list; if the track moved it is followed only when the identity is unambiguous. Name-addressed tools refuse a `target_ref` whose name is shared by several tracks, because they cannot tell those tracks apart. For the MCU channel tools (`set_fader_db`, `set_pan`, `set_mute`, `set_solo`), `target_ref` is mapped to the visible MCU channel by name, and `expected_name` checks the channel's LCD name, allowing for Logic's abbreviations.
+
+Read-only MCP resources can be read without calling a tool: `logic://health`, `logic://transport`, `logic://tracks`, `logic://mixer`, `logic://markers`, `logic://tempo`, `logic://project`, `logic://plugins/installed`, `logic://uad/dsp` and `logic://tools/catalog` (every tool with its live-verified status), plus the templates `logic://track/{name}` and `logic://strip/{name}/plugins`. `reload_server` re-registers them.
+
+`doctor()` and `python -m logic_studio_mcp doctor [--json] [--strict]` check the macOS version, Logic version, whether Logic is running, Accessibility, Automation and Screen Recording permissions for the current process, the `LogicMCP` MIDI port, the Mackie Control surface setup (a string check of Logic's control-surface preferences), the UA Mixer Engine on 127.0.0.1:4710, Python dependencies and the local config file. Each non-passing check includes a fix. The doctor never creates MIDI ports or changes anything.
+
+`offline_read_project(path)` reads a saved `.logicx` package without opening Logic: tempo, sample rate, time signature, key, saved track count, referenced audio files with WAV durations, alternatives, backups and autosaves. It reports what cannot be parsed: track names, regions, MIDI, automation, markers and plugins are in the binary `ProjectData` file, which is not parsed. It never writes.

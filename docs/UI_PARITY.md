@@ -109,7 +109,7 @@ Implementation routes:
 
 | Capability | Status | MCP tool(s) | Likely zero-keystroke route |
 | --- | --- | --- | --- |
-| Read tempo | Partial | `track_mapping` reads BPM from project metadata | LCD |
+| Read tempo | Partial | `track_mapping` reads BPM from project metadata; `offline_read_project` and `logic://tempo` read saved tempo, time signature and key | LCD |
 | Set tempo | Missing | | LCD tempo field AXValue, or tempo list editor |
 | Time signature read/set | Missing | | LCD signature field; Signature List editor |
 | Key signature | Missing | | Signature List / LCD |
@@ -169,6 +169,7 @@ Implementation routes:
 | Export one track / selection as audio file | Missing | | File > Export > Selection as Audio File... |
 | Bounce project or section | Covered | `bounce_section`, `batch_bounce` | Bounce dialog + save panel |
 | Project Alternatives | Missing | | File > Project Alternatives menu bar |
+| Read a saved project offline (metadata, audio files, alternatives, backups) | New | `offline_read_project` (read-only; binary ProjectData not parsed) | Read plists inside the .logicx package |
 
 ## Inspectors, Smart Controls, history
 
@@ -216,3 +217,12 @@ Implementation routes:
 8. Mixer views, zoom, navigation commands, Smart Controls, Track and Project Alternatives, project sample rate and audio settings.
 
 
+
+
+## Outcome contract, resources and setup doctor (not yet live-verified)
+
+- `inspect_session`: tracks with stable `target_ref` values. Mutating track tools accept optional `target_ref` or `expected_name`.
+- Every state-changing tool adds an `outcome` block: `confirmed`, `unverified`, `failed`, `planned` (dry run) or `refused`, with `retry_safe`, `target`, `before`/`after`, `restored` and `warnings`.
+- Read-only MCP resources: `logic://health`, `logic://transport`, `logic://tracks`, `logic://mixer`, `logic://markers`, `logic://tempo`, `logic://project`, `logic://plugins/installed`, `logic://uad/dsp`, `logic://tools/catalog`, plus `logic://track/{name}` and `logic://strip/{name}/plugins`.
+- `doctor` and `python -m logic_studio_mcp doctor`: read-only setup checks with remediation.
+- `offline_read_project`: read-only inspection of a saved `.logicx` package.

@@ -240,6 +240,14 @@ def reload_all(timeout: float = 5.0) -> dict[str, Any]:
             if callable(hook) and getattr(hook, "__module__", None) == name:
                 hook(staged)
 
+        # Re-apply the outcome contract and resources after every extension hook.
+        try:
+            from . import contract as _contract
+
+            _contract.register_mcp_tools(staged)
+        except ImportError:
+            pass
+
         current = server_name
         new_tools = dict(staged._tool_manager._tools)
         if "reload_server" not in new_tools:

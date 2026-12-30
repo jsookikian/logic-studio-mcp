@@ -148,3 +148,13 @@ Added to the live-unverified list (see `docs/UI_PARITY.md`):
 - `list_undo_history`
 
 When verifying them live, on a scratch project only, check: that the Input/Output slot buttons open their menus with `AXPress`; that submenu children are exposed (or need `probe_submenus` hovering); that the open and save panels let a file or folder be chosen through a text field or browser row without keystrokes; and the exact menu titles for import, export and channel strip settings.
+
+
+## Outcome contract, resources, doctor and tool status
+
+- State-changing tools are wrapped by `outcome.apply_outcome_contract` (called from `contract.register_mcp_tools`). Results keep their old keys and gain an `outcome` block. A tool counts as state-changing when its name starts with a write verb (`set_`, `create_`, `delete_`, ...); list exceptions in `outcome.EXTRA_MUTATING` or `outcome.CONDITIONAL_WRITES`.
+- Report `verified: True` only after an independent readback agrees, because that is what makes `outcome.status` `confirmed`.
+- Use `target_ref` from `inspect_session` when a track could have moved.
+- Resources are registered in `resources.register_resources`. `hot_reload.reload_all` re-applies `contract.register_mcp_tools` after extension hooks, so resources and wrapping survive reloads.
+- Tool verification status lives in `tool_status.py`. After checking a tool live, move it out of `UNVERIFIED` (or add an `OVERRIDES` entry with the date and Logic version). `logic://tools/catalog` shows the registry.
+- New modules in this area: `outcome.py`, `targets.py`, `resources.py`, `doctor.py`, `offline_project.py`, `tool_status.py`, `contract.py`, `__main__.py`.
