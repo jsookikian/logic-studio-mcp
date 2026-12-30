@@ -245,20 +245,29 @@ def _set_slot(track_name: str, path: str | Sequence[str] | None, which: str, con
     sel = pm.select_popup_path(b, slot["el"], segs, verify=False, probe_submenus=True)
     before_checked = sel.get("before_checked") or []
     matched_path = sel.get("matched_path") or []
-    # Poll fresh slot element briefly for Logic to finish applying I/O change (e.g. Bus -> Aux creation)
+    # Poll fresh channel strip & slot element briefly for Logic to finish applying I/O change
     leaf_want = (matched_path[-1] if matched_path else segs[-1]).strip().lower()
     fresh_slot = slot
-    deadline = time.monotonic() + 0.9
+    deadline = time.monotonic() + 1.0
+    desc_matched = False
     while time.monotonic() < deadline:
-        fresh_slots = pick_slots(_strip_buttons(b, strip))
+        try:
+            _, fresh_strip, _, _ = _locate(resolved)
+        except Exception:
+            fresh_strip = strip
+        fresh_slots = pick_slots(_strip_buttons(b, fresh_strip))
         fresh_slot = fresh_slots[which] or slot
         cur_desc = str(fresh_slot.get("desc") or "").strip().lower()
-        if cur_desc and (leaf_want in cur_desc or (before_desc and cur_desc != str(before_desc).strip().lower())):
+        if cur_desc and leaf_want and leaf_want in cur_desc:
+            desc_matched = True
+            break
+        if cur_desc and before_desc and cur_desc != str(before_desc).strip().lower():
             break
         time.sleep(0.08)
-    after_r = _read_slot(b, fresh_slot, probe_submenus=False)
-    after_path = after_r.get("path")
-    if not after_path and (matched_path or segs):
+    if desc_matched:
+        after_path = list(matched_path) if matched_path else list(segs)
+        after_r = {"found": True, "slot_description": fresh_slot.get("desc"), "path": after_path, "menu_closed": True}
+    else:
         after_r = _read_slot(b, fresh_slot, probe_submenus=True, target_prefix=matched_path or segs)
         after_path = after_r.get("path")
     after_desc = str(after_r.get("slot_description") or fresh_slot.get("desc") or "")

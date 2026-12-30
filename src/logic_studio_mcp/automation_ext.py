@@ -302,8 +302,13 @@ def _header(b: Any, track: str) -> tuple[Any, str]:
 
 def _lane(b: Any, track: str) -> Any | None:
     from .regions import _track_lanes
-    hits = [la for n, la in _track_lanes(b.app) if ui.norm(n) == ui.norm(track)]
-    return hits[0] if len(hits) == 1 else None
+    lanes = _track_lanes(b.app)
+    want = ui.norm(track)
+    hits = [la for n, la in lanes if ui.norm(n) == want]
+    if hits:
+        return hits[0]
+    sub = [la for n, la in lanes if want and want in ui.norm(n)]
+    return sub[0] if sub else None
 
 
 def _parameter_control(b: Any, header: Any) -> Any | None:
@@ -327,6 +332,10 @@ def _parameter_control(b: Any, header: Any) -> Any | None:
 
 
 def _show_lane(b: Any, track: str) -> tuple[Any, str, Any]:
+    h, name = _header(b, track)
+    c = _parameter_control(b, h)
+    if c is not None:
+        return h, name, c
     vis = _automation_visible(b)
     if vis is None:
         raise RuntimeError("Could not determine automation visibility from the Mix menu")
@@ -362,6 +371,11 @@ def _checked(b: Any, c: Any) -> list[str] | None:
 
 def _set_lane(b: Any, track: str, spec: dict[str, Any]) -> dict[str, Any]:
     _, name, c = _show_lane(b, track)
+    # Fast path: if the Automation Parameter popup already displays the exact requested absolute parameter,
+    # skip opening the popup twice (never matches 'Relative' as absolute).
+    cur_disp = str(b.attr(c, "AXValue") or "").strip()
+    if spec["kind"] in ("volume", "pan") and ui.norm(cur_disp) == ui.norm(spec["name"]):
+        return {"track": name, "requested_path": [spec["name"]], "shown": [cur_disp], "verified": True}
     data = pm.read_popup(b, c)
     path = resolve_parameter(data["items"], spec)
     ui.press_popup_item(b, c, path)
@@ -397,7 +411,7 @@ def show_automation_lane(track_name: str, parameter: str = "volume", plugin: str
                           {"visible": before})
     if not visible:
         if before:
-            ui.press_menu(b, [["Mix", "Hide Automation"], ["Mix", "Show/Hide Automation"]])
+            ui.press_menu(b, [["Mix", "Hide Automation"], ["Mix", "Show/Hide Automation"], ["Mix", "Show Automation"]])
         after = _automation_visible(b)
         return ui.result("show_automation_lane", after is False, visible=after)
     data = _set_lane(b, track_name, spec)

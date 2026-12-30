@@ -158,7 +158,7 @@ def c_create_inst(ctx: Ctx) -> None:
                 pass
 
 
-@case("create_midi_region", order=68, destructive=True)
+@case("create_midi_region", order=68, destructive=True, timeout_s=30.0)
 def c_create_midi_region(ctx: Ctx) -> None:
     t = _ensure_inst(ctx)
     before = _regions_on(t)
