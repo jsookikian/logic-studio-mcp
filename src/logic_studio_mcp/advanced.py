@@ -276,7 +276,7 @@ def _click_setting_menu_item(track: str, item_title: str) -> tuple[str, int]:
     app_el, btn, resolved, positional = css.locate(track)
 
     _close_open_menus(app_el)
-    _ax_thread(lambda: AS.AXUIElementPerformAction(btn, "AXPress"))
+    _ax_thread(lambda: AS.AXUIElementPerformAction(btn, "AXPress"), timeout=0.35)
     menu = _wait_open_menu(app_el, timeout=2.5, anchor_el=btn)
     if menu is not None and positional:
         try:

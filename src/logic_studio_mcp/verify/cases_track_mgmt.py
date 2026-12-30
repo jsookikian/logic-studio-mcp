@@ -98,7 +98,7 @@ def c_move_track(ctx: Ctx) -> None:
                 cs.undo(ctx)
 
 
-@case("set_track_hidden", order=69, requires=T, destructive=True)
+@case("set_track_hidden", order=69, requires=T, destructive=True, timeout_s=15.0)
 def c_hide(ctx: Ctx) -> None:
     try:
         dry = ctx.call("set_track_hidden", tracks=[ctx.track_b], hidden=True, confirm=False)
@@ -157,7 +157,7 @@ def c_mon(ctx: Ctx) -> None:
     _toggle_case(ctx, "set_input_monitoring", ("input monitoring", "monitoring"))
 
 
-@case("create_tracks", order=67, requires=T, destructive=True)
+@case("create_tracks", order=67, requires=T, destructive=True, timeout_s=15.0)
 def c_create_tracks(ctx: Ctx) -> None:
     before = cs.names()
     try:
@@ -220,7 +220,7 @@ def _disclosure(track: str):
     return None if tri is None else bool(_attr(tri, "AXValue"))
 
 
-@case("set_stack_collapsed", order=72, requires=T, destructive=True)
+@case("set_stack_collapsed", order=72, requires=T, destructive=True, timeout_s=15.0)
 def c_collapse(ctx: Ctx) -> None:
     before = cs.names()
     try:

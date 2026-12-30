@@ -904,15 +904,20 @@ def _import_midi_live(p: Path, track_name: str | None, bar: int | None, beat: fl
     if track_name:
         cur_on_target = lane_regions(track_name)
         if len(cur_on_target) <= before_on_target and created_tracks:
-            # Logic's File > Import > MIDI File... creates a new track for the MIDI file.
-            # Move the imported region onto the requested track_name and delete the temporary track.
-            from . import region_ops as _ro, tracks_mgmt as _tm
+            # Logic's File > Import > MIDI File... creates a new track and selects it + its imported region.
+            # Copy the selected region, delete the selected temp track (handles duplicate default names like 'Studio Grand'),
+            # then paste onto the requested track_name.
+            from . import region_ops as _ro, project_ui as _pui
             src_track = created_tracks[-1]
             try:
-                _ro.copy_regions(tracks=[src_track], use_current_selection=False)
+                # Select regions on the newly created (currently selected) track via Edit > Select > All Following / Copy
+                _ro.copy_regions(use_current_selection=True)
+                b.sleep(0.15)
+                _pui.press_menu(b, [["Track", "Delete Track"]])
+                b.sleep(0.3)
+                # Dismiss any "Delete track with regions?" confirmation if Logic prompts
+                dismiss_follow_ups(b, ["Delete", "OK"], rounds=1)
                 _ro.paste_regions(track=track_name, bar=int(bar or 1), beat=int(beat or 1))
-                b.sleep(0.25)
-                _tm.delete_tracks(tracks=[src_track], confirm=True, force=True)
                 b.sleep(0.25)
                 result["moved_from_created_track"] = src_track
             except Exception as e:
@@ -927,7 +932,14 @@ def _import_midi_live(p: Path, track_name: str | None, bar: int | None, beat: fl
         new_regions = {t: after.get(t, 0) - before.get(t, 0) for t in set(before) | set(after)
                        if after.get(t, 0) != before.get(t, 0)}
         result["region_count_changes"] = new_regions
-        result["verified"] = (len(cur_on_target) > before_on_target) and ("move_error" not in result)
+        final_tracks = track_names()
+        result["track_count_before"] = len(before_tracks)
+        result["track_count_after"] = len(final_tracks)
+        result["verified"] = (
+            len(cur_on_target) > before_on_target
+            and len(final_tracks) == len(before_tracks)
+            and "move_error" not in result
+        )
     else:
         result["region_count_changes"] = new_regions
         result["verified"] = any(v > 0 for v in new_regions.values()) or bool(created_tracks)
