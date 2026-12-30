@@ -501,7 +501,7 @@ def _select_track_header_ax(track_name: str) -> dict[str, Any]:
     if target_item is None:
         raise ValueError(f"Track header {track_name!r} not found in Tracks area")
 
-    _set_attr(target_item, "AXSelected", True)
+    AS.AXUIElementSetAttributeValue(target_item, "AXSelected", True)
     time.sleep(0.12)
     selected = bool(_attr(target_item, "AXSelected"))
     if not selected:

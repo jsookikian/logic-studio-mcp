@@ -240,6 +240,93 @@ def _find_named_row(b: pm.AXBackend, dlg: Any, filename: str) -> Any | None:
     return rows[0] if rows else None
 
 
+
+def _select_row_by_name(b: pm.AXBackend, container: Any, target_name: str) -> Any | None:
+    """Find and select an AXRow whose text matches target_name inside an outline/table/column."""
+    want = target_name.strip().lower()
+    for n in _walk(b, container, 6):
+        if b.role(n) != "AXRow":
+            continue
+        txts = []
+        for c in _walk(b, n, 4):
+            if b.role(c) in ("AXStaticText", "AXTextField", "AXCell"):
+                for v in (b.attr(c, "AXValue"), b.title(c), b.attr(c, "AXDescription")):
+                    if isinstance(v, str) and v.strip():
+                        txts.append(v.strip().lower())
+        if want in txts or any(t == want for t in txts):
+            b.set_attr(n, "AXSelected", True)
+            b.sleep(0.25)
+            return n
+    return None
+
+
+def _navigate_column_view(b: pm.AXBackend, dlg: Any, path: Path) -> bool:
+    """Navigate macOS NSOpenPanel ColumnView to path with zero keystrokes."""
+    resolved = path.expanduser().resolve()
+    home = Path.home().resolve()
+    nodes = _walk(b, dlg, 9)
+    sidebar = next((n for n in nodes if b.role(n) == "AXOutline" and str(b.attr(n, "AXDescription") or "").lower() == "sidebar"), None)
+    browser = next((n for n in nodes if b.role(n) == "AXBrowser"), None)
+    if browser is None:
+        return False
+
+    anchors: list[tuple[str, Path]] = [
+        ("Bounces", home / "Music" / "Logic" / "Bounces"),
+        ("Logic", home / "Music" / "Logic"),
+        ("Music", home / "Music"),
+        ("Desktop", home / "Desktop"),
+        ("Documents", home / "Documents"),
+        ("Downloads", home / "Downloads"),
+        (home.name, home),
+    ]
+    rel_parts: tuple[str, ...] | None = None
+    anchored = False
+    for sb_label, anchor_path in anchors:
+        try:
+            rel = resolved.relative_to(anchor_path.resolve())
+        except ValueError:
+            continue
+        if sidebar is not None and _select_row_by_name(b, sidebar, sb_label) is not None:
+            rel_parts = rel.parts
+            anchored = True
+            b.sleep(0.35)
+            break
+
+    if not anchored:
+        wp = next((n for n in nodes if b.role(n) == "AXPopUpButton" and str(b.attr(n, "AXIdentifier") or "") == "where popup"), None)
+        if wp is not None:
+            candidates: list[tuple[str, tuple[str, ...]]] = []
+            try:
+                candidates.append((home.name, resolved.relative_to(home).parts))
+            except ValueError:
+                pass
+            candidates.append(("Macintosh HD", tuple(p for p in resolved.parts if p != "/")))
+            for label, parts in candidates:
+                try:
+                    pm.select_popup_path(b, wp, [label])
+                    rel_parts = parts
+                    anchored = True
+                    b.sleep(0.4)
+                    break
+                except Exception:
+                    continue
+
+    if not anchored or not rel_parts:
+        return False
+
+    for idx, part in enumerate(rel_parts):
+        cols = [n for n in _walk(b, browser, 4) if b.role(n) in ("AXScrollArea", "AXList", "AXOutline", "AXTable")]
+        picked = None
+        for col in reversed(cols):
+            picked = _select_row_by_name(b, col, part)
+            if picked is not None:
+                break
+        if picked is None:
+            return False
+        b.sleep(0.35 if idx < len(rel_parts) - 1 else 0.25)
+    return True
+
+
 def choose_file_in_panel(b: pm.AXBackend, dlg: Any, path: Path, accept: Sequence[str]) -> dict[str, Any]:
     """Select a file in an open panel without keystrokes.
 
@@ -259,6 +346,9 @@ def choose_file_in_panel(b: pm.AXBackend, dlg: Any, path: Path, accept: Sequence
         b.sleep(0.4)
         method = "filename_field"
     else:
+        if _navigate_column_view(b, dlg, path):
+            method = "column_view"
+    if method is None:
         row = _find_named_row(b, dlg, path.name)
         if row is not None:
             target = row

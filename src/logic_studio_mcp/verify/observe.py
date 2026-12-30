@@ -177,13 +177,36 @@ def master_fader() -> dict[str, Any]:
 
 
 def mcu_channel_for(track: str) -> int | None:
-    """MCU channel (1..8) on the current bank whose LCD name matches the track (loose match)."""
-    st = mcu_state()
+    """MCU channel (1..8) whose LCD name matches the track; auto-banks across Logic banks if needed."""
+    import time as _time
     q = "".join(c for c in track.lower() if c.isalnum())
-    for ch in st.get("channels", []):
-        n = "".join(c for c in str(ch.get("name") or "").lower() if c.isalnum())
-        if n and (n == q or q.startswith(n) or n.startswith(q[: max(1, len(n))])):
-            return int(ch["channel"])
+
+    def _match(st: dict[str, Any]) -> int | None:
+        for ch in st.get("channels", []):
+            n = "".join(c for c in str(ch.get("name") or "").lower() if c.isalnum())
+            if n and (n == q or q.startswith(n) or n.startswith(q[: max(1, len(n))])):
+                return int(ch["channel"])
+        return None
+
+    m = mcu()
+    st = mcu_state()
+    found = _match(st)
+    if found is not None:
+        return found
+    for _ in range(4):
+        m.bank("left")
+        _time.sleep(0.25)
+        st = mcu_state(0.1)
+        found = _match(st)
+        if found is not None:
+            return found
+    for _ in range(4):
+        m.bank("right")
+        _time.sleep(0.25)
+        st = mcu_state(0.1)
+        found = _match(st)
+        if found is not None:
+            return found
     return None
 
 
