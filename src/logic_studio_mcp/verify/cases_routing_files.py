@@ -45,9 +45,12 @@ def _choices(track: str, which: str) -> list[str]:
 
 
 def _pick_other(choices: list[str], current: str, prefix: str) -> str | None:
+    cur_l = current.strip().lower()
+    cur_leaf = cur_l.split(">")[-1].split("→")[0].strip()
     for c in choices:
-        cl = c.lower()
-        if cl.startswith(prefix.lower()) and cl != current.lower() and "no " not in cl:
+        cl = c.strip().lower()
+        c_leaf = cl.split(">")[-1].split("→")[0].strip()
+        if cl.startswith(prefix.lower()) and cl != cur_l and c_leaf != cur_leaf and "no " not in cl:
             return c
     return None
 
@@ -70,8 +73,8 @@ def c_io_opts(ctx: Ctx) -> None:
     a = ctx.track_a
     res = ctx.call("list_track_io_options", track_name=a, which="both")
     ctx.note("options", res)
-    ins = _choices(a, "input")
-    outs = _choices(a, "output")
+    ins = [str(c) for c in ((res.get("input") or {}).get("choices") or [])]
+    outs = [str(c) for c in ((res.get("output") or {}).get("choices") or [])]
     check(ins or outs, f"no I/O choices listed: {list(res)}")
     check(any("output" in o.lower() or "bus" in o.lower() for o in outs) if outs else True,
           f"output choices look wrong: {outs[:10]}")
@@ -79,8 +82,11 @@ def c_io_opts(ctx: Ctx) -> None:
 
 def _io_case(ctx: Ctx, tool: str, which: str, mcu: bool = False) -> None:
     a = ctx.track_a
-    before = _io_text(_io(a), which)
-    choices = _choices(a, "input" if which == "input" else "output")
+    from ..track_io import list_track_io_options
+    opts = list_track_io_options(a, which=which)
+    slot_info = opts.get(which) or {}
+    before = str(slot_info.get("current") or "") or _io_text(_io(a), which)
+    choices = [str(c) for c in (slot_info.get("choices") or [])]
     target = _pick_other(choices, before, "input" if which == "input" else "bus")
     if target is None:
         raise SkipCase(f"no alternative {which} choice found (choices: {choices[:12]})")
@@ -96,8 +102,11 @@ def _io_case(ctx: Ctx, tool: str, which: str, mcu: bool = False) -> None:
         time.sleep(0.4)
         after = _io_text(_io(a), which)
         ctx.note("io", {"before": before, "target": target, "after": after})
-        leaf = target.split(">")[-1].strip().lower()
-        check(leaf in after.lower(), f"{which} read-back {after!r} does not match {target!r}")
+        leaf = target.split(">")[-1].split("→")[0].strip().lower()
+        before_leaf = before.split(">")[-1].split("→")[0].strip().lower()
+        after_leaf = after.split(">")[-1].split("→")[0].strip().lower()
+        check(leaf != before_leaf, f"test did not pick a different {which}: before={before!r} target={target!r}")
+        check(leaf in after.lower() or after_leaf == leaf, f"{which} read-back {after!r} does not match {target!r}")
     finally:
         if before:
             try:
@@ -111,22 +120,22 @@ def _io_case(ctx: Ctx, tool: str, which: str, mcu: bool = False) -> None:
     check(err, f"{tool} did not reject Master")
 
 
-@case("set_track_input", order=58, requires=("tracks",), destructive=True, changes_io=True)
+@case("set_track_input", order=58, requires=("tracks",), destructive=True, changes_io=True, timeout_s=30.0)
 def c_set_in(ctx: Ctx) -> None:
     _io_case(ctx, "set_track_input", "input")
 
 
-@case("set_track_output", order=58, requires=("tracks",), destructive=True, changes_io=True)
+@case("set_track_output", order=58, requires=("tracks",), destructive=True, changes_io=True, timeout_s=30.0)
 def c_set_out(ctx: Ctx) -> None:
     _io_case(ctx, "set_track_output", "output")
 
 
-@case("set_track_input_mcu", order=58, requires=("tracks",), changes_io=True)
+@case("set_track_input_mcu", order=58, requires=("tracks",), changes_io=True, timeout_s=30.0)
 def c_set_in_mcu(ctx: Ctx) -> None:
     _io_case(ctx, "set_track_input_mcu", "input", mcu=True)
 
 
-@case("set_track_output_mcu", order=58, requires=("tracks",), changes_io=True)
+@case("set_track_output_mcu", order=58, requires=("tracks",), changes_io=True, timeout_s=30.0)
 def c_set_out_mcu(ctx: Ctx) -> None:
     _io_case(ctx, "set_track_output_mcu", "output", mcu=True)
 

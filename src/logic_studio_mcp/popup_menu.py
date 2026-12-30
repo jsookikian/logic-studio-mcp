@@ -336,10 +336,10 @@ def close_menus(b: Any, menus: Iterable[Any] | None = None) -> int:
             return 0
         for m in ms:
             try:
-                b.perform(m, "AXCancel")
+                b.perform(m, "AXCancel", timeout=0.25)
             except Exception:
                 pass
-        b.sleep(0.15)
+        b.sleep(0.06)
     return len(find_open_menus(b))
 
 
@@ -425,22 +425,39 @@ def expand_submenu(b: Any, item: Any, timeout: float = 0.35, allow_hover: bool =
     return None
 
 def walk_menu(b: Any, menu: Any, prefix: Sequence[str] = (), max_depth: int = 4,
-              expand: bool = True, probe_submenus: bool = False) -> list[dict[str, Any]]:
+              expand: bool = True, probe_submenus: bool = False,
+              target_prefix: Sequence[str] | None = None,
+              only_checked_submenus: bool = False) -> list[dict[str, Any]]:
     """Walk a menu tree. Each entry: path, title, checked, enabled, has_submenu, depth, _el."""
     out: list[dict[str, Any]] = []
+    depth = len(prefix)
     for it in b.children(menu):
         if b.role(it) != "AXMenuItem":
             continue
         title = str(b.attr(it, "AXTitle") or "").strip()
         if not title:
             continue  # separator
-        sub = _submenu_of(b, it)
-        if (sub is None and expand and len(prefix) < max_depth
-                and (_looks_like_submenu(b, it) or (probe_submenus and not prefix))):
-            is_known_sub = _looks_like_submenu(b, it)
-            sub = expand_submenu(b, item=it, timeout=0.35 if is_known_sub else 0.18, allow_hover=is_known_sub or bool(b.attr(it, 'AXMenuItemMarkChar')))
-        path = list(prefix) + [title]
         mark = b.attr(it, "AXMenuItemMarkChar")
+        want_expand = expand and depth < max_depth
+        if want_expand and only_checked_submenus and not mark:
+            want_expand = False
+        if want_expand and target_prefix is not None:
+            if depth + 1 >= len(target_prefix):
+                want_expand = False
+            else:
+                tp = str(target_prefix[depth]).strip().lower()
+                tl = title.strip().lower()
+                want_expand = (tl == tp or tp in tl or tl in tp)
+        sub = _submenu_of(b, it) if want_expand else None
+        if (sub is None and want_expand
+                and (_looks_like_submenu(b, it) or (probe_submenus and not prefix) or target_prefix is not None)):
+            is_known_sub = _looks_like_submenu(b, it)
+            sub = expand_submenu(
+                b, item=it,
+                timeout=0.35 if is_known_sub else 0.18,
+                allow_hover=is_known_sub or bool(mark) or (target_prefix is not None),
+            )
+        path = list(prefix) + [title]
         enabled = b.attr(it, "AXEnabled")
         out.append({
             "path": path,
@@ -451,9 +468,13 @@ def walk_menu(b: Any, menu: Any, prefix: Sequence[str] = (), max_depth: int = 4,
             "has_submenu": sub is not None,
             "_el": it,
         })
-        if sub is not None and len(prefix) < max_depth:
-            kids = walk_menu(b, sub, path, max_depth, expand, probe_submenus=False)
-            # A submenu parent is checked when Logic marks the parent of the current choice.
+        if sub is not None and depth < max_depth:
+            kids = walk_menu(
+                b, sub, path, max_depth, expand,
+                probe_submenus=False,
+                target_prefix=target_prefix,
+                only_checked_submenus=only_checked_submenus,
+            )
             out.extend(kids)
     return out
 
@@ -473,11 +494,16 @@ def public_items(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 @_log.traced("menu", "menu.read_popup")
-def read_popup(b: Any, control: Any, expand: bool = True, probe_submenus: bool = False) -> dict[str, Any]:
+def read_popup(b: Any, control: Any, expand: bool = True, probe_submenus: bool = False,
+               target_prefix: Sequence[str] | None = None,
+               only_checked_submenus: bool = False) -> dict[str, Any]:
     """Open a control's menu, read all items and checked paths, then close it."""
     menu, method = open_popup(b, control)
     try:
-        items = walk_menu(b, menu, expand=expand, probe_submenus=probe_submenus)
+        items = walk_menu(
+            b, menu, expand=expand, probe_submenus=probe_submenus,
+            target_prefix=target_prefix, only_checked_submenus=only_checked_submenus,
+        )
     finally:
         remaining = close_menus(b, [menu])
     chk = deepest_checked_paths(items)
@@ -498,10 +524,19 @@ def select_popup_path(b: Any, control: Any, path: str | Sequence[str], verify: b
     menu, method = open_popup(b, control)
     before: list[list[str]] = []
     target: dict[str, Any] | None = None
+    pressed = False
     try:
-        items = walk_menu(b, menu, probe_submenus=probe_submenus)
+        items = walk_menu(b, menu, probe_submenus=probe_submenus, target_prefix=segs)
         before = checked_paths(items)
-        target = match_path(items, segs)
+        try:
+            target = match_path(items, segs)
+        except ValueError:
+            if len(segs) == 1:
+                items = walk_menu(b, menu, probe_submenus=probe_submenus)
+                before = checked_paths(items)
+                target = match_path(items, segs)
+            else:
+                raise
         if target.get("has_submenu"):
             raise ValueError(f"{path_str(target['path'])!r} is a submenu, not a selectable item")
         if not target.get("enabled", True):
@@ -510,10 +545,12 @@ def select_popup_path(b: Any, control: Any, path: str | Sequence[str], verify: b
         if already:
             close_menus(b, [menu])
         else:
-            b.perform(target["_el"], "AXPress")
-            b.sleep(0.35)
+            b.perform(target["_el"], "AXPress", timeout=0.35)
+            pressed = True
+            b.sleep(0.25)
     finally:
-        close_menus(b, [menu])
+        if not pressed:
+            close_menus(b, [menu])
     result: dict[str, Any] = {
         "opened_via": method,
         "requested": path_str(segs),
@@ -522,7 +559,7 @@ def select_popup_path(b: Any, control: Any, path: str | Sequence[str], verify: b
         "changed": not any(paths_equal(c, target["path"]) for c in before) if target else False,
     }
     if verify:
-        after = read_popup(b, control, probe_submenus=probe_submenus)
+        after = read_popup(b, control, probe_submenus=probe_submenus, target_prefix=target["path"] if target else segs)
         result["after_checked"] = after["checked_paths"]
         result["verified"] = any(leaf_matches(c, target["path"]) for c in after["checked_paths"]) if target else False
         result["menu_closed"] = after["menu_closed"]

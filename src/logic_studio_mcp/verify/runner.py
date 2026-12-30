@@ -156,6 +156,23 @@ def case_timeout_s(tool: str, case: Any, default_timeout: float) -> float:
     return min(float(default_timeout), 8.0)
 
 
+
+def _reconcile_unknown_state(reason: str) -> str | None:
+    """If outcome guard latched unknown_state after a timeout, perform a fresh AX read to reconcile."""
+    try:
+        from .. import outcome
+        if not outcome.guard_status().get("unknown"):
+            return None
+        from .. import mixer_read
+        snap = mixer_read.list_tracks_and_regions()
+        if isinstance(snap, dict) and isinstance(snap.get("tracks"), list) and len(snap["tracks"]) > 0:
+            outcome.clear_state_unknown(reason)
+            return f"reconciled_unknown_state({len(snap['tracks'])}_tracks)"
+    except Exception as exc:
+        return f"reconcile_failed:{type(exc).__name__}"
+    return None
+
+
 def _recover_after_timeout() -> list[str]:
     """Zero-keystroke AX cleanup after a case timeout: cancel menus/dialogs, close plugin & stray windows."""
     notes: list[str] = []
@@ -172,7 +189,7 @@ def _recover_after_timeout() -> list[str]:
             pass
         try:
             from .. import popup_menu as pm
-            pm.close_menus(pm.AxBackend())
+            pm.close_menus(pm.AXBackend(app_el))
             notes.append("closed_menus")
         except Exception:
             pass
@@ -214,6 +231,9 @@ def _recover_after_timeout() -> list[str]:
             notes.append("cleared_unknown_state_guard")
     except Exception:
         pass
+    rec = _reconcile_unknown_state("timeout_recovery")
+    if rec:
+        notes.append(rec)
     return notes
 
 
@@ -711,6 +731,7 @@ def _run_resources(run_dir: Path, scratch: Path, fixtures: dict, fixture_status:
 def _per_case_hygiene() -> None:
     """Scratch-only per-case hygiene: fresh state read (never silent latch clear) + dismiss scratch-only dialogs."""
     try:
+        _reconcile_unknown_state("per_case_hygiene")
         import AppKit, ApplicationServices as AS
         from .safety import only_scratch_open, handle_scratch_dialogs
         ws = AppKit.NSWorkspace.sharedWorkspace()

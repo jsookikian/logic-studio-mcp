@@ -134,12 +134,18 @@ def _channel_mode(buttons: list[dict[str, Any]]) -> str | None:
     return None
 
 
-def _read_slot(b: pm.AXBackend, slot: dict[str, Any] | None, *, probe_submenus: bool = False) -> dict[str, Any]:
+def _read_slot(b: pm.AXBackend, slot: dict[str, Any] | None, *, probe_submenus: bool = False,
+               target_prefix: Sequence[str] | None = None) -> dict[str, Any]:
     if slot is None:
         return {"found": False}
     info: dict[str, Any] = {"found": True, "slot_description": slot["desc"]}
     try:
-        r = pm.read_popup(b, slot["el"], probe_submenus=probe_submenus)
+        r = pm.read_popup(
+            b, slot["el"],
+            probe_submenus=probe_submenus,
+            target_prefix=target_prefix,
+            only_checked_submenus=(not probe_submenus and target_prefix is None),
+        )
         info.update({
             "path": r["checked_path"],
             "value": pm.path_str(r["checked_path"]),
@@ -196,7 +202,7 @@ def list_track_io_options(track_name: str, which: str = "both") -> dict[str, Any
     for key in ("input", "output"):
         if which in ("both", key):
             r = _read_slot(b, slots[key], probe_submenus=True)
-            res[key] = {"current": pm.path_str(r.get("path")), "choices": r.get("choices"), "error": r.get("menu_error")}
+            res[key] = {"current": pm.path_str(r.get("path")) or r.get("slot_description"), "choices": r.get("choices"), "error": r.get("menu_error")}
     return res
 
 
@@ -211,16 +217,16 @@ def _set_slot(track_name: str, path: str | Sequence[str] | None, which: str, con
     slot = slots[which]
     if slot is None:
         raise RuntimeError(f"{which.capitalize()} slot not found on the channel strip for {resolved!r}")
-    before = _read_slot(b, slot)
-    result: dict[str, Any] = {
-        "track": resolved,
-        "slot": which,
-        "requested": pm.path_str(segs),
-        "before": pm.path_str(before.get("path")) or before.get("slot_description"),
-        "method": "popup_menu",
-        "live_verified": LIVE_VERIFIED,
-    }
     if not confirm:
+        before = _read_slot(b, slot, target_prefix=segs)
+        result: dict[str, Any] = {
+            "track": resolved,
+            "slot": which,
+            "requested": pm.path_str(segs),
+            "before": pm.path_str(before.get("path")) or before.get("slot_description"),
+            "method": "popup_menu",
+            "live_verified": LIVE_VERIFIED,
+        }
         choices = before.get("choices") or []
         matched = None
         err = None
@@ -235,19 +241,48 @@ def _set_slot(track_name: str, path: str | Sequence[str] | None, which: str, con
             result["error"] = err
         result["note"] = "Dry run: nothing changed. Call again with confirm=True to apply."
         return result
-    sel = pm.select_popup_path(b, slot["el"], segs, verify=True, probe_submenus=True)
-    time.sleep(0.1)
-    after = _read_slot(b, slot)
-    result.update({
+    before_desc = b.attr(slot["el"], "AXDescription")
+    sel = pm.select_popup_path(b, slot["el"], segs, verify=False, probe_submenus=True)
+    before_checked = sel.get("before_checked") or []
+    matched_path = sel.get("matched_path") or []
+    # Poll fresh slot element briefly for Logic to finish applying I/O change (e.g. Bus -> Aux creation)
+    leaf_want = (matched_path[-1] if matched_path else segs[-1]).strip().lower()
+    fresh_slot = slot
+    deadline = time.monotonic() + 0.9
+    while time.monotonic() < deadline:
+        fresh_slots = pick_slots(_strip_buttons(b, strip))
+        fresh_slot = fresh_slots[which] or slot
+        cur_desc = str(fresh_slot.get("desc") or "").strip().lower()
+        if cur_desc and (leaf_want in cur_desc or (before_desc and cur_desc != str(before_desc).strip().lower())):
+            break
+        time.sleep(0.08)
+    after_r = _read_slot(b, fresh_slot, probe_submenus=False)
+    after_path = after_r.get("path")
+    if not after_path and (matched_path or segs):
+        after_r = _read_slot(b, fresh_slot, probe_submenus=True, target_prefix=matched_path or segs)
+        after_path = after_r.get("path")
+    after_desc = str(after_r.get("slot_description") or fresh_slot.get("desc") or "")
+    after_leaf = (after_path[-1] if after_path else after_desc).strip().lower()
+    verified = bool(
+        (after_path and matched_path and pm.leaf_matches(after_path, matched_path))
+        or (leaf_want and leaf_want in after_leaf)
+    )
+    result = {
+        "track": resolved,
+        "slot": which,
+        "requested": pm.path_str(segs),
+        "before": pm.path_str(before_checked[0]) if before_checked else before_desc,
+        "method": "popup_menu",
+        "live_verified": LIVE_VERIFIED,
         "dry_run": False,
-        "matched_target": pm.path_str(sel.get("matched_path")),
-        "after": pm.path_str(after.get("path")) or after.get("slot_description"),
-        "after_path": after.get("path"),
+        "matched_target": pm.path_str(matched_path),
+        "after": pm.path_str(after_path) if after_path else after_r.get("slot_description"),
+        "after_path": after_path,
         "changed": sel.get("changed"),
         "opened_via": sel.get("opened_via"),
-        "verified": bool(sel.get("verified")),
-        "menus_closed": bool(sel.get("menu_closed", True)) and bool(after.get("menu_closed", True)),
-    })
+        "verified": verified,
+        "menus_closed": bool(after_r.get("menu_closed", True)),
+    }
     return result
 
 

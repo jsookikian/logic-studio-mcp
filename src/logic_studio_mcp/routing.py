@@ -1241,8 +1241,8 @@ def _menu_items_flat(menu: Any, depth: int = 0) -> list[Any]:
 
 
 def _menu_press_item(item: Any) -> None:
-    _ax_thread(lambda: _press(item), 1.5)
-    time.sleep(0.25)
+    _ax_thread(lambda: _press(item), 0.35)
+    time.sleep(0.12)
 
 
 def _bus_label_matches(title: str, bus_name: str) -> bool:
