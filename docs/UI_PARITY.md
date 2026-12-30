@@ -147,7 +147,7 @@ Implementation routes:
 
 | Capability | Status | MCP tool(s) | Zero-keystroke route | Priority |
 | --- | --- | --- | --- | --- |
-| Read tempo | Covered (not yet live-verified) | `get_tempo` | Tempo List AX | P1 |
+| Read tempo | Covered (not yet live-verified) | `get_tempo`; `offline_read_project` and `logic://tempo` read saved tempo, time signature and key | Tempo List AX | P1 |
 | Set tempo | Covered (not yet live-verified) | `set_tempo` | Tempo List initial event AXValue | P1 |
 | Time signature read/set | Covered (not yet live-verified) | `get_time_signature`, `set_time_signature` | Signature List; Add Signature; Time Signature dialog | P1 |
 | Key signature | Covered (not yet live-verified) | `get_key_signature`, `set_key_signature` | Signature List; Key Signature dialog | P2 |
@@ -231,6 +231,7 @@ Implementation routes:
 | Export region / track as audio file | Missing |  | Menu bar File > Export > Region as Audio File / 1 Track as Audio File | P1 |
 | Import MIDI file | New (not yet live-verified) | `import_midi_file` | Menu bar File > Import > MIDI File, open panel | P2 |
 | Project Management (consolidate, clean up, rename) | Missing |  | Menu bar File > Project Management submenu | P2 |
+| Read a saved project offline (metadata, audio files, alternatives, backups) | New (not yet live-verified) | `offline_read_project` (read-only; binary ProjectData not parsed) | Read plists inside the .logicx package | P2 |
 | Revert to saved | Missing |  | Menu bar File > Revert to (destructive; confirm-gated) | P3 |
 | Share (Music app, AirDrop, Mail, Voice Memos) | Missing |  | Menu bar File > Share submenu, dialog AX | P3 |
 | Export project (AAF, Final Cut XML, Spatial Audio) | Missing |  | Menu bar File > Export submenu | P3 |
@@ -365,3 +366,11 @@ Added on branch `parity-tracks-project`. State-changing tools return a dry-run p
 
 - Tracks: `select_tracks`, `duplicate_track`, `delete_tracks`, `move_track`, `set_track_hidden`, `list_hidden_tracks`, `set_record_enable`, `set_input_monitoring`, `create_tracks`, `create_stack`, `flatten_stack`, `set_stack_collapsed`, `get_track_group`, `assign_tracks_to_group`.
 - Project files: `new_empty_project`, `new_from_template`, `save_project_as`, `save_copy_as`, `list_recent_projects`, `open_recent_project`, `close_project`, `get_project_settings`, `set_project_sample_rate`.
+
+## Outcome contract, resources and setup doctor (not yet live-verified)
+
+- `inspect_session`: tracks with stable `target_ref` values. Mutating track tools accept optional `target_ref` or `expected_name`.
+- Every state-changing tool adds an `outcome` block: `confirmed`, `unverified`, `failed`, `planned` (dry run) or `refused`, with `retry_safe`, `target`, `before`/`after`, `restored` and `warnings`.
+- Read-only MCP resources: `logic://health`, `logic://transport`, `logic://tracks`, `logic://mixer`, `logic://markers`, `logic://tempo`, `logic://project`, `logic://plugins/installed`, `logic://uad/dsp`, `logic://tools/catalog`, plus `logic://track/{name}` and `logic://strip/{name}/plugins`.
+- `doctor` and `python -m logic_studio_mcp doctor`: read-only setup checks with remediation.
+- `offline_read_project`: read-only inspection of a saved `.logicx` package.
