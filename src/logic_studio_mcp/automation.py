@@ -1,0 +1,582 @@
+"""Zero-keystroke Logic Pro 11.2.2 Track Automation Mode & Timed Fader Ride Engine."""
+from __future__ import annotations
+
+import plistlib
+import time
+from typing import Any
+
+import AppKit
+import ApplicationServices as AS
+import Quartz
+
+from .mcu import LogicMcu, Note
+from .plugins import _find_channel_strip, _find_layout_area, _get_logic_app, _get_main_window
+from .regions import set_playhead
+from .sessions import resolve_active_project_path
+
+VALID_MODES = {
+    "off": "Off",
+    "read": "Read",
+    "touch": "Touch",
+    "latch": "Latch",
+    "write": "Write",
+    "trim": "Trim",
+    "relative": "Relative",
+}
+
+
+def _attr(el: Any, name: str) -> Any:
+    err, val = AS.AXUIElementCopyAttributeValue(el, name, None)
+    return val if err == 0 else None
+
+
+def _children(el: Any) -> list[Any]:
+    return list(_attr(el, "AXChildren") or [])
+
+
+def _press(el: Any) -> int:
+    return int(AS.AXUIElementPerformAction(el, "AXPress"))
+
+
+def _get_rect(el: Any) -> tuple[float, float, float, float] | None:
+    pos_v = _attr(el, "AXPosition")
+    sz_v = _attr(el, "AXSize")
+    if pos_v is None or sz_v is None:
+        return None
+    ok1, pt = AS.AXValueGetValue(pos_v, AS.kAXValueCGPointType, None)
+    ok2, sz = AS.AXValueGetValue(sz_v, AS.kAXValueCGSizeType, None)
+    if ok1 and ok2:
+        return float(pt.x), float(pt.y), float(sz.width), float(sz.height)
+    return None
+
+
+def _find_auto_group(strip: Any) -> Any:
+    for ch in _children(strip):
+        desc = str(_attr(ch, "AXDescription") or "")
+        if "automation" in desc.lower():
+            return ch
+    raise RuntimeError(f"Automation group not found on strip {_attr(strip, 'AXDescription')!r}")
+
+
+def _parse_auto_desc(desc: str) -> tuple[str, bool]:
+    """Parse Logic's 'Read, automation enabled' / 'Touch, automation enabled' / 'Read, automation disabled'."""
+    parts = [p.strip() for p in desc.split(",")]
+    mode = parts[0] if parts else desc
+    enabled = "disabled" not in desc.lower() and "off" not in desc.lower()
+    if not enabled:
+        return "Off", False
+    return mode, True
+
+
+def _get_inspector_strip(app_el: Any, track_name: str) -> Any | None:
+    main_win = _get_main_window(app_el)
+    insp_grps = [
+        c for c in _children(main_win)
+        if _attr(c, "AXRole") == "AXGroup" and _attr(c, "AXDescription") == "Inspector"
+    ]
+    if not insp_grps:
+        return None
+    la = _find_layout_area(insp_grps[0])
+    if la is None:
+        return None
+    q = track_name.strip().lower()
+    for s in _children(la):
+        d = str(_attr(s, "AXDescription") or "").strip().lower()
+        if d == q or q in d:
+            return s
+    return None
+
+
+def _select_strip_for_inspector(app_el: Any, strip: Any, matched_name: str) -> Any:
+    """Ensure the target track is visible in the Inspector (or on-screen in Mixer) and return its visible strip."""
+    insp_s = _get_inspector_strip(app_el, matched_name)
+    if insp_s is not None:
+        return insp_s
+
+    # Check if Mixer strip's automation list button is directly hit-testable on screen
+    auto_grp = _find_auto_group(strip)
+    list_btn = next((k for k in _children(auto_grp) if _attr(k, "AXRole") == "AXButton" and _attr(k, "AXDescription") == "list"), None)
+    if list_btn is not None:
+        rect = _get_rect(list_btn)
+        if rect is not None:
+            cx, cy = rect[0] + rect[2] / 2.0, rect[1] + rect[3] / 2.0
+            err, hit = AS.AXUIElementCopyElementAtPosition(app_el, cx, cy, None)
+            if err == 0 and hit is not None and (_attr(hit, "AXDescription") or "") in ("list", "automation"):
+                return strip
+
+    # Try clicking the Mixer strip's name field via CGEvent to select it into the Inspector
+    name_el = next((k for k in _children(strip) if _attr(k, "AXDescription") == "name"), None)
+    if name_el is not None:
+        rect = _get_rect(name_el)
+        if rect is not None:
+            cx, cy = rect[0] + rect[2] / 2.0, rect[1] + rect[3] / 2.0
+            Quartz.CGEventPost(Quartz.kCGHIDEventTap, Quartz.CGEventCreateMouseEvent(None, Quartz.kCGEventLeftMouseDown, (cx, cy), Quartz.kCGMouseButtonLeft))
+            time.sleep(0.04)
+            Quartz.CGEventPost(Quartz.kCGHIDEventTap, Quartz.CGEventCreateMouseEvent(None, Quartz.kCGEventLeftMouseUp, (cx, cy), Quartz.kCGMouseButtonLeft))
+            time.sleep(0.25)
+            insp_s = _get_inspector_strip(app_el, matched_name)
+            if insp_s is not None:
+                return insp_s
+
+    return strip
+
+
+
+_MCU_MODE_NOTES = {
+    "Read": 0x4A,
+    "Off": 0x4A,
+    "Write": 0x4B,
+    "Trim": 0x4C,
+    "Touch": 0x4D,
+    "Latch": 0x4E,
+}
+_BOUND_MCU: Any = None
+
+
+def bind_mcu(mcu: Any) -> None:
+    global _BOUND_MCU
+    _BOUND_MCU = mcu
+
+
+def _inspector_automation() -> list[tuple[str, str]]:
+    """Return (strip name, automation description) for channel strips visible in the Inspector."""
+    _, app_el = _get_logic_app(activate=False)
+    win = _get_main_window(app_el)
+    insp = next((c for c in _children(win) if _attr(c, "AXDescription") == "Inspector"), None)
+    rows: list[tuple[str, str]] = []
+    if insp is None:
+        return rows
+    stack = [insp]
+    while stack:
+        el = stack.pop()
+        if _attr(el, "AXRole") == "AXLayoutItem":
+            name = str(_attr(el, "AXDescription") or "").strip()
+            for ch in _children(el):
+                d = str(_attr(ch, "AXDescription") or "")
+                if "automation" in d.lower() and "," in d:
+                    rows.append((name, d))
+                    break
+        for k in _children(el):
+            stack.append(k)
+    return rows
+
+
+def _inspector_mode_for(track_name: str) -> str | None:
+    q = track_name.strip().lower()
+    for name, desc in _inspector_automation():
+        if name.strip().lower() == q:
+            mode, _enabled = _parse_auto_desc(desc)
+            return desc
+    return None
+
+
+def _mixer_mode_raw(track_name: str) -> tuple[str, str]:
+    _, app_el = _get_logic_app(activate=False)
+    strip, matched = _find_channel_strip(app_el, track_name)
+    try:
+        raw = str(_attr(_find_auto_group(strip), "AXDescription") or "")
+    except Exception:
+        raw = ""
+    return matched, raw
+
+
+def get_automation_mode(track_name: str) -> dict[str, Any]:
+    """Read live automation mode. Prefer Inspector AX, which stays current when the Mixer pane is offscreen."""
+    matched, mixer_raw = _mixer_mode_raw(track_name)
+    insp = _inspector_mode_for(matched)
+    raw = insp if insp else mixer_raw
+    source = "inspector" if insp else "mixer"
+    mode, enabled = _parse_auto_desc(raw) if raw else ("unknown", False)
+    return {
+        "track": matched,
+        "mode": mode,
+        "enabled": enabled,
+        "raw_description": raw,
+        "source": source,
+        "mixer_raw_description": mixer_raw,
+    }
+
+
+def _select_mcu_track(mcu: LogicMcu, track_name: str) -> int:
+    from .routing import _locate_mcu_channel
+    ch, _moved = _locate_mcu_channel(mcu, track_name)
+    mcu._send_button(0x18 + (ch - 1))
+    time.sleep(0.35)
+    return ch
+
+
+def set_automation_mode(track_name: str, mode: str) -> dict[str, Any]:
+    """Set automation mode via Mackie Control automation buttons, verified by Inspector AX.
+
+    Logic 11.2.2 applies Read/Touch/Latch as soon as the automation button is pressed on the selected track.
+    The Mixer pane AX description can stay stale, so verification uses the Inspector.
+    Master is blocked. Write opens a Logic warning and is not forced.
+    """
+    if track_name.strip().lower() == "master":
+        raise ValueError("Master track automation/fader is strictly read-only")
+    key = mode.strip().lower()
+    if key not in VALID_MODES:
+        raise ValueError(f"Invalid automation mode {mode!r}. Valid: {list(VALID_MODES.values())}")
+    target_mode = VALID_MODES[key]
+
+    matched, _ = _mixer_mode_raw(track_name)
+    if matched.strip().lower() == "master":
+        raise ValueError("Master track automation/fader is strictly read-only")
+
+    own = False
+    mcu = _BOUND_MCU
+    if mcu is None:
+        mcu = LogicMcu("LogicMCP")
+        own = True
+    before = None
+    after_raw = None
+    note = None
+    error = None
+    try:
+        mcu.connect()
+        ch = _select_mcu_track(mcu, matched)
+        before_desc = _inspector_mode_for(matched) or _mixer_mode_raw(matched)[1]
+        before, _ = _parse_auto_desc(before_desc) if before_desc else ("unknown", False)
+        if before.lower() == target_mode.lower():
+            after_raw = before_desc
+        elif target_mode == "Write":
+            error = "Write opens a Logic warning dialog on MCU 0x4B and was not applied"
+            after_raw = before_desc
+        elif target_mode not in _MCU_MODE_NOTES:
+            error = f"No verified MCU automation button for {target_mode}"
+            after_raw = before_desc
+        else:
+            note = _MCU_MODE_NOTES[target_mode]
+            mcu._send_button(note)
+            time.sleep(0.45)
+            after_raw = _inspector_mode_for(matched) or _mixer_mode_raw(matched)[1]
+            # Off: READ/OFF toggles Read and Off only when no automation mode is active.
+            if target_mode == "Off":
+                after_mode, _ = _parse_auto_desc(after_raw or "")
+                if after_mode.lower() != "off":
+                    mcu._send_button(0x4A)
+                    time.sleep(0.4)
+                    after_raw = _inspector_mode_for(matched) or after_raw
+    except Exception as exc:
+        error = str(exc)
+    finally:
+        try:
+            mcu._send_button(0x2A)
+            time.sleep(0.25)
+        except Exception:
+            pass
+        if own:
+            try:
+                mcu.close()
+            except Exception:
+                pass
+
+    after_mode, _ = _parse_auto_desc(after_raw or "")
+    out = {
+        "track": matched,
+        "before": before,
+        "after": after_mode,
+        "raw_after": after_raw,
+        "requested": target_mode,
+        "mcu_note": None if note is None else hex(note),
+        "method": "mcu_automation_button",
+        "verified": after_mode.lower() == target_mode.lower(),
+    }
+    if error:
+        out["error"] = error
+        out["verified"] = False
+    return out
+
+
+def _find_mcu_channel(mcu: LogicMcu, track_name: str, max_banks: int = 5) -> int:
+    """Bank Mackie Control to locate track_name (matching 6-char LCD abbreviation or prefix) and return 1-based channel 1..8."""
+    q = "".join(c for c in track_name.lower() if c.isalnum())
+    for direction in (None, "left", "right"):
+        if direction is None:
+            st = mcu.get_mixer_state(wait_s=1.5)
+            for ch in st["channels"]:
+                nm = "".join(c for c in ch["name"].lower() if c.isalnum())
+                if nm and (nm == q or q.startswith(nm) or nm in q):
+                    return int(ch["channel"])
+            continue
+        for _ in range(max_banks):
+            st = mcu.bank_channels(direction, step=8)
+            for ch in st["channels"]:
+                nm = "".join(c for c in ch["name"].lower() if c.isalnum())
+                if nm and (nm == q or q.startswith(nm) or nm in q):
+                    return int(ch["channel"])
+    raise ValueError(f"Track {track_name!r} not found across Mackie Control banks")
+
+
+def write_fader_ride(
+    mcu: LogicMcu,
+    track_name: str,
+    start_bar: int,
+    end_bar: int,
+    points: list[dict[str, float]],
+    mode: str = "Touch",
+    restore_mode: str = "Read",
+) -> dict[str, Any]:
+    """Write a smooth timed fader automation ride via MCU during playback, always restoring track to restore_mode."""
+    if track_name.strip().lower() == "master":
+        raise ValueError("Master fader is strictly read-only; cannot write automation on Master")
+    if end_bar <= start_bar:
+        raise ValueError("end_bar must be strictly greater than start_bar")
+    if not points:
+        raise ValueError("points must contain at least one {bar, db} dict")
+    if mode.strip().lower() not in ("touch", "latch", "write"):
+        raise ValueError("mode must be 'Touch', 'Latch', or 'Write'")
+
+    sorted_pts = sorted([(float(p["bar"]), float(p["db"])) for p in points], key=lambda x: x[0])
+    for b, db in sorted_pts:
+        if db > 6.0:
+            raise ValueError(f"Point db={db} exceeds Logic Pro +6.0 dB ceiling")
+        if b < start_bar - 0.01 or b > end_bar + 0.01:
+            raise ValueError(f"Point bar={b} outside [{start_bar}, {end_bar}]")
+
+    # Read BPM & time signature from MetaData.plist
+    bpm = 120.0
+    sig_num = 4
+    try:
+        proj = resolve_active_project_path(None)
+        mp = proj / "Alternatives" / "000" / "MetaData.plist"
+        if mp.is_file():
+            meta = plistlib.loads(mp.read_bytes())
+            if meta.get("BeatsPerMinute"):
+                bpm = float(meta["BeatsPerMinute"])
+            if meta.get("SongSignatureNumerator"):
+                sig_num = int(meta["SongSignatureNumerator"])
+    except Exception:
+        pass
+
+    sec_per_bar = (60.0 / bpm) * sig_num
+    total_dur = (end_bar - start_bar) * sec_per_bar
+
+    # Locate channel on MCU before arming automation
+    ch_num = _find_mcu_channel(mcu, track_name)
+    idx = ch_num - 1
+
+    # Position playhead and arm automation mode
+    set_playhead(start_bar, 1)
+    set_automation_mode(track_name, mode)
+
+    updates_sent = 0
+    touch_note = Note.FADER_TOUCH + idx
+    try:
+        mcu.transport("play")
+        t0 = time.monotonic()
+        mcu._send(bytes([0x90, touch_note, 0x7F]))
+        while True:
+            elapsed = time.monotonic() - t0
+            if elapsed >= total_dur:
+                break
+            cur_bar = start_bar + elapsed / sec_per_bar
+            # Linear interpolation across sorted_pts
+            if cur_bar <= sorted_pts[0][0]:
+                db = sorted_pts[0][1]
+            elif cur_bar >= sorted_pts[-1][0]:
+                db = sorted_pts[-1][1]
+            else:
+                db = sorted_pts[-1][1]
+                for (b0, d0), (b1, d1) in zip(sorted_pts, sorted_pts[1:]):
+                    if b0 <= cur_bar <= b1:
+                        frac = (cur_bar - b0) / (b1 - b0) if b1 > b0 else 0.0
+                        db = d0 + (d1 - d0) * frac
+                        break
+            raw = mcu.fader_table.db_to_raw(db)
+            mcu._send(bytes([0xE0 | idx, raw & 0x7F, (raw >> 7) & 0x7F]))
+            updates_sent += 1
+            time.sleep(0.033)
+    finally:
+        try:
+            mcu._send(bytes([0x90, touch_note, 0x00]))
+        except Exception:
+            pass
+        try:
+            mcu.transport("stop")
+        except Exception:
+            pass
+        restored = set_automation_mode(track_name, restore_mode)
+
+    return {
+        "track": track_name,
+        "mcu_channel": ch_num,
+        "start_bar": start_bar,
+        "end_bar": end_bar,
+        "bpm": bpm,
+        "duration_s": round(total_dur, 2),
+        "points_count": len(sorted_pts),
+        "updates_sent": updates_sent,
+        "write_mode": mode,
+        "restored_mode": restored["after"],
+        "restore_verified": restored["verified"],
+    }
+
+
+
+def write_send_ride(
+    track_name: str,
+    slot: int,
+    points: list[dict[str, float]],
+    start_bar: int | None = None,
+    restore_read: bool = True,
+) -> dict[str, Any]:
+    """Write a timed send-level automation ride via MCU Send view + Flip + fader touch during playback.
+
+    points: [{"bar": float, "db": float}, ...]; the ride runs from start_bar (default: first point)
+    to the last point's bar, linearly interpolating. slot must be 1 for now unless the MCU send
+    slot page is already on that slot (slots 2-8 paging is not relied on). Always releases touch,
+    stops playback, restores Read (when restore_read) and returns MCU to Pan view.
+    """
+    from . import routing as R
+    from .history import get_undo_status
+
+    if track_name.strip().lower() == "master":
+        raise ValueError("Master is strictly read-only")
+    slot = int(slot)
+    if not 1 <= slot <= 8:
+        raise ValueError("slot must be 1..8")
+    if not points:
+        raise ValueError("points must contain at least one {bar, db} dict")
+    pts = sorted([(float(p["bar"]), float(p["db"])) for p in points], key=lambda x: x[0])
+    for b, db in pts:
+        if db > 6.0:
+            raise ValueError(f"Point db={db} exceeds +6.0 dB ceiling")
+    start = float(start_bar) if start_bar is not None else pts[0][0]
+    end = max(pts[-1][0], start + 0.25)
+    if pts[0][0] < start - 0.01:
+        raise ValueError("points must not start before start_bar")
+
+    nm, sends = R._assigned_sends(track_name)
+    if slot > len(sends):
+        raise ValueError(f"{nm} has no send in slot {slot} (sends: {sends})")
+
+    bpm, sig_num = 120.0, 4
+    try:
+        proj = resolve_active_project_path(None)
+        mp = proj / "Alternatives" / "000" / "MetaData.plist"
+        if mp.is_file():
+            meta = plistlib.loads(mp.read_bytes())
+            bpm = float(meta.get("BeatsPerMinute") or bpm)
+            sig_num = int(meta.get("SongSignatureNumerator") or sig_num)
+    except Exception:
+        pass
+    sec_per_bar = (60.0 / bpm) * sig_num
+
+    def interp(bar: float) -> float:
+        if bar <= pts[0][0]:
+            return pts[0][1]
+        if bar >= pts[-1][0]:
+            return pts[-1][1]
+        for (b0, d0), (b1, d1) in zip(pts, pts[1:]):
+            if b0 <= bar <= b1:
+                f = (bar - b0) / (b1 - b0) if b1 > b0 else 0.0
+                return d0 + (d1 - d0) * f
+        return pts[-1][1]
+
+    own = False
+    mcu = _BOUND_MCU
+    if mcu is None:
+        mcu = LogicMcu("LogicMCP")
+        own = True
+    undo_before = get_undo_status()
+    before_level = None
+    try:
+        before_level = R._read_send(nm, slot)[1]["level_display"]
+    except Exception:
+        pass
+    error = None
+    updates = 0
+    ch_num = None
+    mode_set = None
+    restore = None
+    restored_mode = None
+    idx = None
+    try:
+        mcu.connect()
+        ch, _ = R._locate_mcu_channel(mcu, nm)
+        ch_num = ch
+        idx = ch - 1
+        mcu._send_button(0x18 + idx)
+        time.sleep(0.3)
+        R._goto_send_level_page(mcu)
+        if slot != 1:
+            raise RuntimeError("write_send_ride is verified for send slot 1 only")
+        mcu._send_button(0x32)  # FLIP
+        time.sleep(0.5)
+        with mcu._lock:
+            if not bool(mcu.state.leds.get(0x32, False)):
+                raise RuntimeError("MCU Flip did not engage in Send view")
+        set_playhead(int(start), 1)
+        mode_set = set_automation_mode(nm, "Touch")
+        touch = Note.FADER_TOUCH + idx
+        mcu.transport("play")
+        t0 = time.monotonic()
+        mcu._send(bytes([0x90, touch, 0x7F]))
+        total = (end - start) * sec_per_bar
+        try:
+            while True:
+                el = time.monotonic() - t0
+                if el >= total:
+                    break
+                db = interp(start + el / sec_per_bar)
+                raw = 0 if db <= -60 else int(mcu.fader_table.db_to_raw(db))
+                mcu._send(bytes([0xE0 | idx, raw & 0x7F, (raw >> 7) & 0x7F]))
+                updates += 1
+                time.sleep(0.033)
+        finally:
+            mcu._send(bytes([0x90, touch, 0x00]))
+            time.sleep(0.2)
+            mcu.transport("stop")
+            time.sleep(0.3)
+    except Exception as exc:
+        error = str(exc)
+    finally:
+        try:
+            if idx is not None:
+                mcu._send(bytes([0x90, Note.FADER_TOUCH + idx, 0x00]))
+            mcu.transport("stop")
+        except Exception:
+            pass
+        if restore_read:
+            try:
+                restored_mode = set_automation_mode(nm, "Read")
+            except Exception as exc:
+                restored_mode = {"error": str(exc)}
+        try:
+            mcu._send_button(0x28)
+            time.sleep(0.2)
+            restore = R._restore_mcu_view(mcu, 0)
+        except Exception as exc:
+            restore = {"restore_error": str(exc)}
+        if own:
+            try:
+                mcu.close()
+            except Exception:
+                pass
+    after_level = None
+    try:
+        after_level = R._read_send(nm, slot)[1]["level_display"]
+    except Exception:
+        pass
+    out = {
+        "track": nm,
+        "slot": slot,
+        "start_bar": start,
+        "end_bar": end,
+        "bpm": bpm,
+        "points": [{"bar": b, "db": d} for b, d in pts],
+        "updates_sent": updates,
+        "send_level_before": before_level,
+        "send_level_after": after_level,
+        "touch_mode": None if mode_set is None else mode_set.get("after"),
+        "restored_mode": None if restored_mode is None else restored_mode.get("after"),
+        "mcu_restore": restore,
+        "undo_before": undo_before,
+        "undo_after": get_undo_status(),
+        "method": "mcu_send_flip_fader_touch_during_playback",
+        "verified": error is None and updates > 0,
+    }
+    if error:
+        out["error"] = error
+    return out

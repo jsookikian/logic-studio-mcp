@@ -1,0 +1,501 @@
+"""Zero-keystroke Logic Pro 11.2.2 Bounce engine using macOS Accessibility (PyObjC)."""
+from __future__ import annotations
+
+import shutil
+import time
+import wave
+from pathlib import Path
+from typing import Any
+
+import AppKit
+import ApplicationServices as AS
+from Foundation import NSNumber
+
+
+DEFAULT_BOUNCE_DIRS = [
+    Path.home() / "Music" / "Logic" / "Bounces",
+]
+
+
+def _attr(el: Any, name: str) -> Any:
+    err, val = AS.AXUIElementCopyAttributeValue(el, name, None)
+    return val if err == 0 else None
+
+
+def _children(el: Any) -> list[Any]:
+    return list(_attr(el, "AXChildren") or [])
+
+
+def _press(el: Any) -> int:
+    return int(AS.AXUIElementPerformAction(el, "AXPress"))
+
+
+def _set_attr(el: Any, name: str, value: Any) -> int:
+    return int(AS.AXUIElementSetAttributeValue(el, name, value))
+
+
+def _find_descendant(el: Any, predicate: Any, max_depth: int = 6, _depth: int = 0) -> Any | None:
+    if predicate(el):
+        return el
+    if _depth >= max_depth:
+        return None
+    for ch in _children(el):
+        found = _find_descendant(ch, predicate, max_depth, _depth + 1)
+        if found is not None:
+            return found
+    return None
+
+
+def _get_logic_app() -> tuple[Any, Any]:
+    apps = AppKit.NSRunningApplication.runningApplicationsWithBundleIdentifier_("com.apple.logic10")
+    if not apps:
+        raise RuntimeError("Logic Pro is not running")
+    app = apps[0]
+    app.activateWithOptions_(AppKit.NSApplicationActivateIgnoringOtherApps)
+    time.sleep(0.2)
+    return app, AS.AXUIElementCreateApplication(app.processIdentifier())
+
+
+def _find_bounce_window(app_el: Any) -> Any | None:
+    for w in list(_attr(app_el, "AXWindows") or []):
+        title = _attr(w, "AXTitle") or ""
+        ident = _attr(w, "AXIdentifier") or ""
+        if "Bounce" in title and ident != "save-panel":
+            return w
+    return None
+
+
+def _find_save_panel(app_el: Any) -> Any | None:
+    for w in list(_attr(app_el, "AXWindows") or []):
+        if (_attr(w, "AXIdentifier") or "") == "save-panel":
+            return w
+    return None
+
+
+def _find_progress_window(app_el: Any) -> Any | None:
+    for w in list(_attr(app_el, "AXWindows") or []):
+        subrole = _attr(w, "AXSubrole") or ""
+        title = (_attr(w, "AXTitle") or "").lower()
+        if subrole == "AXDialog" and ("bounc" in title or "export" in title or "progress" in title):
+            return w
+        for ch in _children(w):
+            if _attr(ch, "AXRole") == "AXProgressIndicator":
+                return w
+    return None
+
+
+def _cancel_any_modal(app_el: Any) -> None:
+    """Safely dismiss any open Bounce or Save dialog via AXPress Cancel (zero keystrokes)."""
+    for finder in (_find_save_panel, _find_bounce_window):
+        win = finder(app_el)
+        if win is not None:
+            btn = _find_descendant(
+                win,
+                lambda e: _attr(e, "AXRole") == "AXButton"
+                and ((_attr(e, "AXTitle") or "") == "Cancel" or (_attr(e, "AXIdentifier") or "") == "CancelButton"),
+                max_depth=3,
+            )
+            if btn is not None:
+                _press(btn)
+                time.sleep(0.25)
+
+
+def _select_popup(pb: Any, target: str) -> str:
+    """Select an item from an AXPopUpButton using AXPress / AXShowMenu (zero keystrokes)."""
+    cur = _attr(pb, "AXValue")
+    if cur == target:
+        return str(cur)
+
+    for action in ("AXPress", "AXShowMenu"):
+        AS.AXUIElementPerformAction(pb, action)
+        time.sleep(0.18)
+        menus = [c for c in _children(pb) if _attr(c, "AXRole") == "AXMenu"]
+        if not menus:
+            continue
+        items = _children(menus[0])
+        matched = None
+        for mi in items:
+            if (_attr(mi, "AXTitle") or "") == target:
+                matched = mi
+                break
+        if matched is not None:
+            _press(matched)
+            time.sleep(0.15)
+            new_val = _attr(pb, "AXValue")
+            if new_val == target:
+                return str(new_val)
+            # Some Logic popups need a second press if the menu just focused
+            AS.AXUIElementPerformAction(pb, action)
+            time.sleep(0.18)
+            menus2 = [c for c in _children(pb) if _attr(c, "AXRole") == "AXMenu"]
+            if menus2:
+                for mi in _children(menus2[0]):
+                    if (_attr(mi, "AXTitle") or "") == target:
+                        _press(mi)
+                        time.sleep(0.15)
+                        break
+            new_val = _attr(pb, "AXValue")
+            if new_val == target:
+                return str(new_val)
+        else:
+            # Close menu without changing value
+            for mi in items:
+                if (_attr(mi, "AXTitle") or "") == cur:
+                    _press(mi)
+                    time.sleep(0.1)
+                    break
+            avail = [_attr(mi, "AXTitle") for mi in items]
+            raise ValueError(f"Popup item {target!r} not found; available: {avail}")
+
+    raise RuntimeError(f"Failed to set popup to {target!r} (still {_attr(pb, 'AXValue')!r})")
+
+
+def _parse_time_group(grp: Any) -> tuple[int, int, int, int]:
+    val = str(_attr(grp, "AXValue") or "")
+    parts = [int(p) for p in val.strip().split("	") if p.strip().lstrip("-").isdigit()][:4]
+    if len(parts) != 4:
+        raise RuntimeError(f"Unexpected Logic time group format: {val!r}")
+    return parts[0], parts[1], parts[2], parts[3]
+
+
+def _set_time_group(grp: Any, target_bar: int, target_beat: int = 1) -> tuple[int, int, int, int]:
+    """Set a Logic Pro Start/End segmented AXGroup to exact (target_bar, target_beat, 1, 1) with zero keystrokes.
+
+    Logic Pro 11.2.2's segmented AXSlider behaves as:
+      - AXIncrement / AXDecrement on seg0 = +/-10 bars per call (~0.3 ms each)
+      - AXUIElementSetAttributeValue(segN, 'AXValue', cur +/- 1) = +/-1 unit per call
+    """
+    sliders = _children(grp)
+    if len(sliders) < 4:
+        raise RuntimeError(f"Expected 4 segment sliders, found {len(sliders)}")
+    seg0, seg1, seg2, seg3 = sliders[0], sliders[1], sliders[2], sliders[3]
+
+    # 1. Coarse bar movement (+/-10 bars via AXIncrement / AXDecrement)
+    for _ in range(1000):
+        cur_bar, _, _, _ = _parse_time_group(grp)
+        diff = target_bar - cur_bar
+        if abs(diff) < 10:
+            break
+        steps = abs(diff) // 10
+        action = "AXIncrement" if diff > 0 else "AXDecrement"
+        prev_bar = cur_bar
+        for _ in range(min(steps, 100)):
+            AS.AXUIElementPerformAction(seg0, action)
+        new_bar, _, _, _ = _parse_time_group(grp)
+        if new_bar == prev_bar:
+            break  # clamped
+
+    # 2. Fine bar movement (+/-1 bar via AXValue = cur +/- 1 bar in Logic ticks)
+    PER_BEAT = 4123168604160  # 960 << 32
+    PER_BAR = PER_BEAT * 4
+    for _ in range(40):
+        cur_bar, _, _, _ = _parse_time_group(grp)
+        diff = target_bar - cur_bar
+        if diff == 0:
+            break
+        cur_raw = int(_attr(seg0, "AXValue"))
+        _set_attr(seg0, "AXValue", NSNumber.numberWithLongLong_(cur_raw + (PER_BAR if diff > 0 else -PER_BAR)))
+        new_bar, _, _, _ = _parse_time_group(grp)
+        if new_bar == cur_bar:
+            break  # clamped
+
+    # 3. Beat, division, tick alignment to (target_beat, 1, 1)
+    step_map = {1: PER_BEAT, 2: PER_BEAT // 4, 3: 1 << 32}
+    for seg, idx, want in ((seg1, 1, target_beat), (seg2, 2, 1), (seg3, 3, 1)):
+        step_val = step_map[idx]
+        for _ in range(30):
+            cur_tuple = _parse_time_group(grp)
+            diff = want - cur_tuple[idx]
+            if diff == 0:
+                break
+            cur_raw = int(_attr(seg, "AXValue"))
+            _set_attr(seg, "AXValue", NSNumber.numberWithLongLong_(cur_raw + (step_val if diff > 0 else -step_val)))
+            if _parse_time_group(grp)[idx] == cur_tuple[idx]:
+                break
+
+    return _parse_time_group(grp)
+
+
+def _snapshot_files(dirs: list[Path]) -> dict[Path, tuple[float, int]]:
+    snap: dict[Path, tuple[float, int]] = {}
+    for d in dirs:
+        if d.is_dir():
+            for p in d.iterdir():
+                if p.is_file():
+                    st = p.stat()
+                    snap[p] = (st.st_mtime, st.st_size)
+    return snap
+
+
+def _wait_for_new_bounce(
+    dirs: list[Path],
+    before: dict[Path, tuple[float, int]],
+    expected_stem: str,
+    ext: str,
+    timeout_s: float = 120.0,
+) -> Path:
+    deadline = time.time() + timeout_s
+    candidate: Path | None = None
+    last_size = -1
+    stable_since = 0.0
+
+    while time.time() < deadline:
+        # Check exact expected filename first, then any newly created/updated file with matching ext
+        for d in dirs:
+            if not d.is_dir():
+                continue
+            exact = d / f"{expected_stem}{ext}"
+            if exact.is_file():
+                st = exact.stat()
+                prev = before.get(exact)
+                if prev is None or st.st_mtime > prev[0]:
+                    candidate = exact
+                    break
+            for p in d.iterdir():
+                if p.is_file() and p.suffix.lower() == ext.lower():
+                    st = p.stat()
+                    prev = before.get(p)
+                    if prev is None or st.st_mtime > prev[0]:
+                        candidate = p
+                        break
+            if candidate is not None:
+                break
+
+        if candidate is not None and candidate.is_file():
+            size = candidate.stat().st_size
+            if size > 0 and size == last_size:
+                if time.time() - stable_since >= 0.5:
+                    return candidate
+            else:
+                last_size = size
+                stable_since = time.time()
+        time.sleep(0.2)
+
+    raise TimeoutError(f"Timed out waiting for bounced {ext} file in {[str(d) for d in dirs]}")
+
+
+def _read_wav_meta(path: Path) -> dict[str, Any]:
+    with wave.open(str(path), "rb") as wf:
+        sr = wf.getframerate()
+        ch = wf.getnchannels()
+        sw = wf.getsampwidth()
+        frames = wf.getnframes()
+        return {
+            "sample_rate": sr,
+            "channels": ch,
+            "bit_depth": sw * 8,
+            "duration_s": round(frames / sr, 3) if sr else 0.0,
+        }
+
+
+def bounce_section(
+    start_bar: int,
+    end_bar: int,
+    output_path: str | None = None,
+    file_format: str = "wav",
+    mode: str = "Offline",
+    normalize: str = "Off",
+    include_audio_tail: bool = False,
+    start_beat: int = 1,
+    end_beat: int = 1,
+    bit_depth: str | None = None,
+    sample_rate: str | None = None,
+    timeout_s: float = 120.0,
+) -> dict[str, Any]:
+    """Bounce a bar range from the open Logic Pro 11.2.2 project with zero keystrokes."""
+    if end_bar < start_bar or (end_bar == start_bar and end_beat <= start_beat):
+        raise ValueError("end_bar/end_beat must be after start_bar/start_beat")
+
+    fmt = file_format.lower().lstrip(".")
+    if fmt not in ("wav", "aiff", "caf", "mp3"):
+        raise ValueError("file_format must be one of: wav, aiff, caf, mp3")
+
+    ext_map = {"wav": ".wav", "aiff": ".aif", "caf": ".caf", "mp3": ".mp3"}
+    file_type_map = {"wav": "WAVE", "aiff": "AIFF", "caf": "CAF"}
+    ext = ext_map[fmt]
+
+    if output_path:
+        dest_path = Path(output_path).expanduser()
+        if dest_path.suffix.lower() != ext:
+            dest_path = dest_path.with_suffix(ext)
+        filename_stem = dest_path.stem
+    else:
+        dest_path = None
+        filename_stem = f"bounce_{start_bar}_{end_bar}_{int(time.time())}"
+
+    t_start = time.time()
+    _, app_el = _get_logic_app()
+
+    # Open File > Bounce > Project or Section… via AXPress
+    menu_bar = _attr(app_el, "AXMenuBar")
+    file_mbi = [m for m in _children(menu_bar) if _attr(m, "AXTitle") == "File"][0]
+    bounce_mi = [m for m in _children(_children(file_mbi)[0]) if _attr(m, "AXTitle") == "Bounce"][0]
+    proj_mi = [
+        m for m in _children(_children(bounce_mi)[0])
+        if (_attr(m, "AXTitle") or "").startswith("Project or Section")
+    ][0]
+    _press(proj_mi)
+
+    # Wait for Bounce dialog
+    bw = None
+    for _ in range(30):
+        bw = _find_bounce_window(app_el)
+        if bw is not None:
+            break
+        time.sleep(0.1)
+    if bw is None:
+        raise RuntimeError("Logic Pro Bounce dialog did not open")
+
+    try:
+        # 1. Configure Destination checkboxes
+        table = _find_descendant(bw, lambda e: _attr(e, "AXRole") == "AXTable", max_depth=3)
+        if table is None:
+            raise RuntimeError("Destination table not found in Bounce dialog")
+
+        want_uncomp = fmt in ("wav", "aiff", "caf")
+        want_mp3 = fmt == "mp3"
+        for row in _children(table):
+            if _attr(row, "AXRole") != "AXRow":
+                continue
+            cb = _find_descendant(row, lambda e: _attr(e, "AXRole") == "AXCheckBox", max_depth=2)
+            if cb is None:
+                continue
+            desc = _attr(cb, "AXDescription") or ""
+            cur = bool(_attr(cb, "AXValue"))
+            if desc == "Uncompressed" and cur != want_uncomp:
+                _press(cb)
+                time.sleep(0.12)
+            elif desc == "MP3" and cur != want_mp3:
+                _press(cb)
+                time.sleep(0.12)
+            elif desc in ("M4A", "Burn to CD / DVD") and cur:
+                _press(cb)
+                time.sleep(0.12)
+
+        # 2. Configure Uncompressed File Type / Bit Depth / Sample Rate
+        if want_uncomp:
+            opts_grp = [
+                c for c in _children(bw)
+                if _attr(c, "AXRole") == "AXGroup" and not isinstance(_attr(c, "AXValue"), str)
+            ][0]
+            for ch in _children(opts_grp):
+                if _attr(ch, "AXRole") != "AXPopUpButton":
+                    continue
+                ident = _attr(ch, "AXIdentifier") or ""
+                if ident == "_NS:773":  # File Type:
+                    _select_popup(ch, file_type_map[fmt])
+                elif ident == "_NS:810" and bit_depth:  # Bit Depth:
+                    _select_popup(ch, bit_depth)
+                elif ident == "_NS:835" and sample_rate:  # Sample Rate:
+                    _select_popup(ch, sample_rate)
+
+        # 3. Set Start and End bar/beat
+        time_groups = [
+            c for c in _children(bw)
+            if _attr(c, "AXRole") == "AXGroup"
+            and isinstance(_attr(c, "AXValue"), str)
+            and _attr(c, "AXValue").startswith("\t")
+        ]
+        if len(time_groups) < 2:
+            raise RuntimeError(f"Expected 2 time groups (Start/End), found {len(time_groups)}")
+        start_grp, end_grp = time_groups[0], time_groups[1]
+
+        _, _, _, _ = _parse_time_group(start_grp)
+        cur_end_bar, _, _, _ = _parse_time_group(end_grp)
+
+        # Order Start/End so neither clamps the other
+        if end_bar > cur_end_bar:
+            actual_end = _set_time_group(end_grp, end_bar, end_beat)
+            actual_start = _set_time_group(start_grp, start_bar, start_beat)
+        else:
+            actual_start = _set_time_group(start_grp, start_bar, start_beat)
+            actual_end = _set_time_group(end_grp, end_bar, end_beat)
+
+        # 4. Set Mode, Normalize, and Include Audio Tail
+        for ch in _children(bw):
+            role = _attr(ch, "AXRole")
+            ident = _attr(ch, "AXIdentifier") or ""
+            title = _attr(ch, "AXTitle") or ""
+            if role == "AXPopUpButton":
+                if ident == "_NS:295":  # Mode:
+                    _select_popup(ch, mode)
+                elif ident == "_NS:710":  # Normalize:
+                    _select_popup(ch, normalize)
+            elif role == "AXCheckBox" and title == "Include Audio Tail":
+                if bool(_attr(ch, "AXValue")) != include_audio_tail:
+                    _press(ch)
+                    time.sleep(0.08)
+
+        # 5. Click OK to open Save panel
+        ok_btn = [c for c in _children(bw) if _attr(c, "AXRole") == "AXButton" and _attr(c, "AXTitle") == "OK"][0]
+        _press(ok_btn)
+
+        save_panel = None
+        for _ in range(30):
+            save_panel = _find_save_panel(app_el)
+            if save_panel is not None:
+                break
+            time.sleep(0.1)
+        if save_panel is None:
+            raise RuntimeError("Logic Pro Save panel did not open after clicking OK")
+
+        # Snapshot default bounce directories before clicking Bounce
+        watch_dirs = list(DEFAULT_BOUNCE_DIRS)
+        before_snap = _snapshot_files(watch_dirs)
+
+        # Set filename in saveAsNameTextField via AXValue (zero keystrokes)
+        name_field = _find_descendant(
+            save_panel,
+            lambda e: _attr(e, "AXRole") == "AXTextField"
+            and (_attr(e, "AXIdentifier") or "") == "saveAsNameTextField",
+            max_depth=4,
+        )
+        if name_field is None:
+            raise RuntimeError("saveAsNameTextField not found in Save panel")
+        _set_attr(name_field, "AXValue", filename_stem)
+        time.sleep(0.1)
+
+        bounce_btn = _find_descendant(
+            save_panel,
+            lambda e: _attr(e, "AXRole") == "AXButton"
+            and ((_attr(e, "AXIdentifier") or "") == "OKButton" or (_attr(e, "AXTitle") or "") == "Bounce"),
+            max_depth=4,
+        )
+        if bounce_btn is None:
+            raise RuntimeError("Bounce button not found in Save panel")
+        _press(bounce_btn)
+
+        # Wait for save panel & progress dialog to close
+        deadline = time.time() + timeout_s
+        time.sleep(0.3)
+        while time.time() < deadline:
+            if _find_save_panel(app_el) is None and _find_progress_window(app_el) is None:
+                break
+            time.sleep(0.2)
+
+        bounced_file = _wait_for_new_bounce(watch_dirs, before_snap, filename_stem, ext, timeout_s=max(10.0, deadline - time.time()))
+
+        final_path = bounced_file
+        if dest_path is not None and dest_path.resolve() != bounced_file.resolve():
+            dest_path.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(bounced_file), str(dest_path))
+            final_path = dest_path
+
+        bounce_time_s = round(time.time() - t_start, 2)
+        result: dict[str, Any] = {
+            "path": str(final_path),
+            "size_bytes": final_path.stat().st_size,
+            "format": fmt,
+            "mode": mode,
+            "normalize": normalize,
+            "start": f"{actual_start[0]} {actual_start[1]} {actual_start[2]} {actual_start[3]}",
+            "end": f"{actual_end[0]} {actual_end[1]} {actual_end[2]} {actual_end[3]}",
+            "bounce_time_s": bounce_time_s,
+        }
+        if fmt == "wav":
+            result.update(_read_wav_meta(final_path))
+        return result
+    except Exception:
+        _cancel_any_modal(app_el)
+        raise
+

@@ -1,0 +1,448 @@
+"""Clean Mackie Control Universal (MCU) MIDI engine for Logic Pro 11.2.2."""
+from __future__ import annotations
+
+import json
+import math
+import threading
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import rtmidi
+
+DEVICE_ID = 0x14
+SYSEX_HEADER = bytes([0xF0, 0x00, 0x00, 0x66])
+SERIAL = b"LGCMCP1"
+CHALLENGE = bytes([0x01, 0x02, 0x03, 0x04])
+VERSION = b"V1.00"
+LCD_WIDTH = 56
+MAX_FADER_RAW = 14845  # +6.0 dB in Logic Pro
+MAX_DB = 6.0
+
+
+class Note:
+    REC = 0x00
+    SOLO = 0x08
+    MUTE = 0x10
+    SELECT = 0x18
+    VPOT_PUSH = 0x20
+    PAN = 0x2A
+    BANK_LEFT = 0x2E
+    BANK_RIGHT = 0x2F
+    CHANNEL_LEFT = 0x30
+    CHANNEL_RIGHT = 0x31
+    CYCLE = 0x56
+    STOP = 0x5D
+    PLAY = 0x5E
+    RECORD = 0x5F
+    FADER_TOUCH = 0x68  # + 0..7 (8 = Master, NEVER written)
+
+
+class FaderTable:
+    """Calibrated 14-bit MCU fader raw value <-> Logic Pro dB."""
+
+    def __init__(self, points: list[tuple[int, float]]) -> None:
+        self.points = sorted(points, key=lambda x: x[0])
+        self._finite = [(r, d) for r, d in self.points if not math.isinf(d)]
+
+    @classmethod
+    def load(cls, path: Path | None = None) -> "FaderTable":
+        p = path or Path(__file__).with_name("fader_db.json")
+        data = json.loads(p.read_text())
+        pts = [(int(r), -math.inf if d is None else float(d)) for r, d in data["points"]]
+        return cls(pts)
+
+    def raw_to_db(self, raw: int) -> float | None:
+        if raw <= 0:
+            return None  # -inf
+        pts = self._finite
+        if raw <= pts[0][0]:
+            return round(pts[0][1], 1)
+        if raw >= pts[-1][0]:
+            return round(pts[-1][1], 1)
+        for (r0, d0), (r1, d1) in zip(pts, pts[1:]):
+            if r0 <= raw <= r1:
+                if r1 == r0:
+                    return round(d0, 1)
+                return round(d0 + (d1 - d0) * (raw - r0) / (r1 - r0), 1)
+        return round(pts[-1][1], 1)
+
+    def db_to_raw(self, db: float) -> int:
+        if math.isnan(db):
+            raise ValueError("db cannot be NaN")
+        if math.isinf(db) and db < 0:
+            return 0
+        if db >= MAX_DB:
+            return MAX_FADER_RAW
+        pts = self._finite
+        if db <= pts[0][1]:
+            return pts[0][0]
+        for (r0, d0), (r1, d1) in zip(pts, pts[1:]):
+            if d0 <= db <= d1:
+                if d1 == d0:
+                    return r0
+                return round(r0 + (r1 - r0) * (db - d0) / (d1 - d0))
+        return pts[-1][0]
+
+
+def _seg_char(v: int) -> tuple[str, bool]:
+    c = v & 0x3F
+    ch = chr(c + 0x40) if c < 0x20 else chr(c)
+    return ch, bool(v & 0x40)
+
+
+@dataclass
+class McuState:
+    lcd: bytearray = field(default_factory=lambda: bytearray(b" " * (LCD_WIDTH * 2)))
+    faders: list[int] = field(default_factory=lambda: [0] * 9)  # 0..7 channels, 8 master
+    vpot_pos: list[int] = field(default_factory=lambda: [6] * 8)
+    leds: dict[int, bool] = field(default_factory=dict)
+    time_digits: list[str] = field(default_factory=lambda: [" "] * 10)
+    time_dots: list[bool] = field(default_factory=lambda: [False] * 10)
+    rx_count: int = 0
+    last_rx_time: float = 0.0
+    handshake_seen: bool = False
+
+    def lcd_rows(self) -> tuple[str, str]:
+        row1 = self.lcd[:LCD_WIDTH].decode("ascii", errors="replace")
+        row2 = self.lcd[LCD_WIDTH:].decode("ascii", errors="replace")
+        return row1, row2
+
+    def time_display(self) -> str:
+        out: list[str] = []
+        for ch, dot in zip(self.time_digits, self.time_dots):
+            out.append(ch)
+            if dot:
+                out.append(".")
+        return "".join(out).strip()
+
+
+def _count_logic_tracks(timeout_s: float = 1.5) -> int | None:
+    """Fast read-only count of Logic Pro Mixer channel strips via AX (returns None if unavailable)."""
+    try:
+        import AppKit
+        import ApplicationServices as AS
+        from .plugins import _get_mixer_layout_area
+
+        apps = AppKit.NSRunningApplication.runningApplicationsWithBundleIdentifier_("com.apple.logic10")
+        if not apps:
+            return None
+        app_el = AS.AXUIElementCreateApplication(apps[0].processIdentifier())
+        try:
+            AS.AXUIElementSetMessagingTimeout(app_el, float(timeout_s))
+        except Exception:
+            pass
+        la = _get_mixer_layout_area(app_el)
+        err, kids = AS.AXUIElementCopyAttributeValue(la, "AXChildren", None)
+        if err != 0 or kids is None:
+            return None
+        return len(list(kids))
+    except Exception:
+        return None
+
+
+class LogicMcu:
+    """Thread-safe virtual Mackie Control connection to Logic Pro over 'LogicMCP'."""
+
+    def __init__(self, port_name: str = "LogicMCP") -> None:
+        self.port_name = port_name
+        self.fader_table = FaderTable.load()
+        self.state = McuState()
+        self._lock = threading.Lock()
+        self._midi_in: rtmidi.MidiIn | None = None
+        self._midi_out: rtmidi.MidiOut | None = None
+        self._connected = False
+
+    def connect(self) -> None:
+        with self._lock:
+            if self._connected:
+                return
+            midi_in = rtmidi.MidiIn()
+            midi_in.ignore_types(sysex=False, timing=True, active_sense=True)
+            midi_in.open_virtual_port(self.port_name)
+            midi_out = rtmidi.MidiOut()
+            midi_out.open_virtual_port(self.port_name)
+            midi_in.set_callback(self._on_midi)
+            self._midi_in = midi_in
+            self._midi_out = midi_out
+            self._connected = True
+
+    def close(self) -> None:
+        with self._lock:
+            if self._midi_in is not None:
+                try:
+                    self._midi_in.cancel_callback()
+                    self._midi_in.close_port()
+                except Exception:
+                    pass
+                self._midi_in = None
+            if self._midi_out is not None:
+                try:
+                    self._midi_out.close_port()
+                except Exception:
+                    pass
+                self._midi_out = None
+            self._connected = False
+
+    def _send(self, data: bytes) -> None:
+        if self._midi_out is not None:
+            self._midi_out.send_message(list(data))
+
+    def _send_button(self, note: int, hold_s: float = 0.03) -> None:
+        self._send(bytes([0x90, note, 0x7F]))
+        time.sleep(hold_s)
+        self._send(bytes([0x90, note, 0x00]))
+
+    def _on_midi(self, event: tuple[list[int], float], _data: Any = None) -> None:
+        msg, _delta = event
+        if not msg:
+            return
+        raw = bytes(msg)
+        st = raw[0]
+        reply: bytes | None = None
+
+        with self._lock:
+            self.state.rx_count += 1
+            self.state.last_rx_time = time.time()
+
+            if st == 0xF0 and len(raw) >= 7 and raw[:4] == SYSEX_HEADER and raw[-1] == 0xF7:
+                dev, cmd, payload = raw[4], raw[5], raw[6:-1]
+                if cmd == 0x00 and dev == DEVICE_ID:
+                    self.state.handshake_seen = True
+                    reply = SYSEX_HEADER + bytes([DEVICE_ID, 0x01]) + SERIAL + CHALLENGE + b"\xF7"
+                elif cmd == 0x13 and dev == DEVICE_ID:
+                    self.state.handshake_seen = True
+                    reply = SYSEX_HEADER + bytes([DEVICE_ID, 0x14]) + VERSION + b"\xF7"
+                elif cmd == 0x12 and len(payload) >= 1:
+                    offset = payload[0]
+                    text = payload[1:]
+                    end = min(offset + len(text), LCD_WIDTH * 2)
+                    if offset < LCD_WIDTH * 2:
+                        self.state.lcd[offset:end] = text[: end - offset]
+            else:
+                kind = st & 0xF0
+                if kind == 0x90 and len(raw) == 3:
+                    self.state.leds[raw[1]] = raw[2] != 0
+                elif kind == 0xE0 and len(raw) == 3:
+                    ch = st & 0x0F
+                    if 0 <= ch <= 8:
+                        self.state.faders[ch] = raw[1] | (raw[2] << 7)
+                elif kind == 0xB0 and len(raw) == 3:
+                    cc, v = raw[1], raw[2]
+                    if 0x40 <= cc <= 0x49:
+                        ch, dot = _seg_char(v)
+                        idx = 0x49 - cc
+                        self.state.time_digits[idx] = ch
+                        self.state.time_dots[idx] = dot
+                    elif 0x30 <= cc <= 0x37:
+                        self.state.vpot_pos[cc - 0x30] = v & 0x0F
+
+        if reply is not None:
+            self._send(reply)
+
+    def ensure_synced(self, timeout_s: float = 2.0) -> None:
+        self.connect()
+        deadline = time.time() + timeout_s
+        while time.time() < deadline:
+            with self._lock:
+                r1, _ = self.state.lcd_rows()
+                if r1.strip() and (time.time() - self.state.last_rx_time) > 0.12:
+                    return
+            time.sleep(0.05)
+
+    def get_mixer_state(self, wait_s: float = 1.8) -> dict[str, Any]:
+        self.ensure_synced(timeout_s=wait_s)
+        with self._lock:
+            row1, row2 = self.state.lcd_rows()
+            strips = []
+            for i in range(8):
+                name = row1[i * 7 : (i + 1) * 7].strip()
+                val_text = row2[i * 7 : (i + 1) * 7].strip()
+                fader_raw = self.state.faders[i]
+                fader_db = self.fader_table.raw_to_db(fader_raw)
+                pan_val: int | None = None
+                try:
+                    pan_val = int(val_text)
+                except ValueError:
+                    pan_val = None
+                strips.append(
+                    {
+                        "channel": i + 1,
+                        "name": name,
+                        "row2": val_text,
+                        "fader_db": fader_db,
+                        "fader_raw": fader_raw,
+                        "pan": pan_val,
+                        "vpot_ring": self.state.vpot_pos[i],
+                        "mute": bool(self.state.leds.get(Note.MUTE + i, False)),
+                        "solo": bool(self.state.leds.get(Note.SOLO + i, False)),
+                        "rec": bool(self.state.leds.get(Note.REC + i, False)),
+                        "selected": bool(self.state.leds.get(Note.SELECT + i, False)),
+                    }
+                )
+            master_raw = self.state.faders[8]
+            return {
+                "connected": self._connected,
+                "port": self.port_name,
+                "rx_messages": self.state.rx_count,
+                "lcd_row1": row1,
+                "lcd_row2": row2,
+                "time_display": self.state.time_display(),
+                "transport": {
+                    "playing": bool(self.state.leds.get(Note.PLAY, False)),
+                    "stopped": bool(self.state.leds.get(Note.STOP, False)),
+                    "recording": bool(self.state.leds.get(Note.RECORD, False)),
+                    "cycle": bool(self.state.leds.get(Note.CYCLE, False)),
+                },
+                "master_readonly": {
+                    "fader_db": self.fader_table.raw_to_db(master_raw),
+                    "fader_raw": master_raw,
+                },
+                "channels": strips,
+            }
+
+    def _validate_channel(self, channel: int) -> int:
+        if not 1 <= channel <= 8:
+            raise ValueError("channel must be 1..8 (Master fader is strictly read-only)")
+        return channel - 1
+
+    def _assert_assigned_channel(self, idx: int, st: dict[str, Any]) -> str:
+        name = str(st["channels"][idx].get("name") or "").strip()
+        if not name:
+            raise ValueError(
+                f"MCU channel {idx + 1} is empty/unassigned on the current bank; refusing to write "
+                f"(writing to an empty MCU slot can create an unwanted Empty track in Logic)."
+            )
+        if name.lower() == "master":
+            raise ValueError("Master fader is strictly read-only")
+        return name
+
+    def set_fader_db(self, channel: int, db: float) -> dict[str, Any]:
+        idx = self._validate_channel(channel)
+        self.ensure_synced()
+        pre_st = self.get_mixer_state(wait_s=0.3)
+        self._assert_assigned_channel(idx, pre_st)
+        count_before = _count_logic_tracks()
+        raw = self.fader_table.db_to_raw(db)
+        touch = Note.FADER_TOUCH + idx
+        self._send(bytes([0x90, touch, 0x7F]))
+        time.sleep(0.02)
+        self._send(bytes([0xE0 | idx, raw & 0x7F, (raw >> 7) & 0x7F]))
+        time.sleep(0.03)
+        self._send(bytes([0x90, touch, 0x00]))
+        time.sleep(0.12)
+        st = self.get_mixer_state(wait_s=0.3)
+        count_after = _count_logic_tracks()
+        unexpected = (
+            count_before is not None
+            and count_after is not None
+            and count_after != count_before
+        )
+        out: dict[str, Any] = {
+            "channel": channel,
+            "requested_db": db,
+            "sent_raw": raw,
+            "strip": st["channels"][idx],
+            "track_count_before": count_before,
+            "track_count_after": count_after,
+            "track_count_unchanged": not unexpected,
+            "verified": not unexpected,
+        }
+        if unexpected:
+            out["unexpected_track_created"] = count_after > count_before
+            out["warning"] = f"Mixer strip count changed during set_fader_db: {count_before} -> {count_after}"
+        return out
+
+    def set_pan(self, channel: int, pan: int) -> dict[str, Any]:
+        """Set pan (-64..+63) for visible channel 1..8 via V-Pot ticks."""
+        idx = self._validate_channel(channel)
+        if not -64 <= pan <= 63:
+            raise ValueError("pan must be in -64..63")
+        self.ensure_synced()
+        pre_st = self.get_mixer_state(wait_s=0.25)
+        self._assert_assigned_channel(idx, pre_st)
+        # Ensure Pan mode is active
+        self._send_button(Note.PAN)
+        time.sleep(0.12)
+        for _ in range(10):
+            st = self.get_mixer_state(wait_s=0.2)
+            cur = st["channels"][idx]["pan"]
+            if cur is None:
+                break
+            diff = pan - cur
+            if diff == 0:
+                break
+            step = max(-32, min(32, diff))
+            val = abs(step) if step > 0 else (0x40 | abs(step))
+            self._send(bytes([0xB0, 0x10 + idx, val]))
+            time.sleep(0.08)
+        st = self.get_mixer_state(wait_s=0.25)
+        return {"channel": channel, "requested_pan": pan, "strip": st["channels"][idx]}
+
+    def set_mute(self, channel: int, mute: bool) -> dict[str, Any]:
+        idx = self._validate_channel(channel)
+        self.ensure_synced()
+        with self._lock:
+            cur = bool(self.state.leds.get(Note.MUTE + idx, False))
+        if cur != mute:
+            self._send_button(Note.MUTE + idx)
+            time.sleep(0.12)
+        st = self.get_mixer_state(wait_s=0.2)
+        return {"channel": channel, "mute": st["channels"][idx]["mute"], "strip": st["channels"][idx]}
+
+    def set_solo(self, channel: int, solo: bool) -> dict[str, Any]:
+        idx = self._validate_channel(channel)
+        self.ensure_synced()
+        with self._lock:
+            cur = bool(self.state.leds.get(Note.SOLO + idx, False))
+        if cur != solo:
+            self._send_button(Note.SOLO + idx)
+            time.sleep(0.12)
+        st = self.get_mixer_state(wait_s=0.2)
+        return {"channel": channel, "solo": st["channels"][idx]["solo"], "strip": st["channels"][idx]}
+
+    def bank_channels(self, direction: str, step: int = 8) -> dict[str, Any]:
+        self.ensure_synced()
+        d = direction.lower()
+        if d not in ("left", "right"):
+            raise ValueError("direction must be 'left' or 'right'")
+        if step not in (1, 8):
+            raise ValueError("step must be 1 or 8")
+        count_before = _count_logic_tracks()
+        if step == 8:
+            note = Note.BANK_LEFT if d == "left" else Note.BANK_RIGHT
+        else:
+            note = Note.CHANNEL_LEFT if d == "left" else Note.CHANNEL_RIGHT
+        self._send_button(note)
+        time.sleep(0.25)
+        st = self.get_mixer_state(wait_s=0.4)
+        count_after = _count_logic_tracks()
+        unexpected = (
+            count_before is not None
+            and count_after is not None
+            and count_after != count_before
+        )
+        st["track_count_before"] = count_before
+        st["track_count_after"] = count_after
+        st["track_count_unchanged"] = not unexpected
+        if unexpected:
+            st["unexpected_track_created"] = count_after > count_before
+        return st
+
+    def transport(self, action: str) -> dict[str, Any]:
+        self.ensure_synced()
+        mapping = {
+            "play": Note.PLAY,
+            "stop": Note.STOP,
+            "cycle": Note.CYCLE,
+            "record": Note.RECORD,
+        }
+        key = action.lower()
+        if key not in mapping:
+            raise ValueError(f"action must be one of {list(mapping)}")
+        self._send_button(mapping[key])
+        time.sleep(0.15)
+        st = self.get_mixer_state(wait_s=0.25)
+        return {"action": key, "transport": st["transport"], "time_display": st["time_display"]}
+

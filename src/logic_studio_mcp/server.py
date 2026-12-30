@@ -1,0 +1,852 @@
+"""MCP stdio server for Logic Pro 11.2.2 (Phases 1-4: 38 tools — MCU, Bounce, Mix Analysis, Plugins, Sessions, Save, Automation, Regions, Routing, Markers, History)."""
+from __future__ import annotations
+
+import atexit
+from typing import Any
+
+from mcp.server.mcpserver import MCPServer
+
+from .analyze import analyze_mix as _analyze_mix
+from .automation import (bind_mcu as _bind_auto_mcu,
+    get_automation_mode as _get_automation_mode,
+    set_automation_mode as _set_automation_mode,
+    write_fader_ride as _write_fader_ride,
+)
+from .bounce import bounce_section as _bounce_section
+from .history import get_undo_status as _get_undo_status, redo as _redo, undo as _undo
+from .markers import (
+    create_marker_at_playhead as _create_marker_at_playhead,
+    jump_to_marker as _jump_to_marker,
+    list_markers as _list_markers,
+)
+from .mcu import LogicMcu
+from .plugins import (
+    bind_mcu as _bind_plugins_mcu,
+    insert_plugin as _insert_plugin,
+    remove_plugin as _remove_plugin,
+    close_plugin_windows as _close_plugin_windows,
+    get_plugin_params as _get_plugin_params,
+    list_track_plugins as _list_track_plugins,
+    open_plugin as _open_plugin,
+    set_plugin_param as _set_plugin_param,
+    toggle_plugin_bypass as _toggle_plugin_bypass,
+)
+from .regions import (
+    get_playhead as _get_playhead,
+    get_region_inspector as _get_region_inspector,
+    list_tracks_and_regions as _list_tracks_and_regions,
+    set_cycle_range as _set_cycle_range,
+    set_playhead as _set_playhead,
+    split_at_playhead as _split_at_playhead,
+    toggle_region_mute as _toggle_region_mute,
+)
+from .routing import (bind_mcu as _bind_mcu, set_track_output as _set_track_output, set_track_input as _set_track_input, rename_track as _rename_track, add_track_send as _add_track_send, remove_track_send as _remove_track_send,
+    get_track_io as _get_track_io,
+    list_track_sends as _list_track_sends,
+    set_send_level as _set_send_level,
+    toggle_send_bypass as _toggle_send_bypass,
+)
+from .save import (
+    DEFAULT_TEMPLATE_PATH,
+    close_project_without_saving as _close_project_without_saving,
+    get_open_project as _get_open_project,
+    open_project as _open_project,
+    save_project as _save_project,
+)
+from .track_mapping import track_mapping as _track_mapping
+from .sessions import batch_bounce as _batch_bounce, detect_tunes as _detect_tunes
+from .appearance import (
+    list_track_colors as _list_track_colors,
+    set_track_color as _set_track_color,
+    list_track_icons as _list_track_icons,
+    set_track_icon as _set_track_icon,
+    read_track_appearance as _read_track_appearance,
+    _header_names as _appearance_header_names_fn,
+)
+from .automation import write_send_ride as _write_send_ride
+from .routing import set_send_position as _set_send_position, get_send_position as _get_send_position
+from .phase import check_phase_alignment as _check_phase_alignment
+from .mono_ref import mono_check as _mono_check, ab_reference as _ab_reference
+from .uad_dsp import analyze_uad_dsp_inventory as _analyze_uad_dsp_inventory, suggest_native_swap as _suggest_native_swap
+from .uad_console import get_apollo_status as _get_apollo_status, get_apollo_monitor_state as _get_apollo_monitor_state
+from .architecture import (
+    set_channel_format as _set_channel_format,
+    set_track_group as _set_track_group,
+    create_audio_track as _create_audio_track,
+    delete_track as _delete_track,
+    create_track_stack as _create_track_stack,
+    flatten_track_stack as _flatten_track_stack,
+    create_aux_track as _create_aux_track,
+)
+from .advanced import (
+    copy_channel_strip_setting as _copy_channel_strip_setting,
+    reorder_plugin as _reorder_plugin,
+    set_plugin_sidechain as _set_plugin_sidechain,
+    set_track_freeze as _set_track_freeze,
+    set_track_power as _set_track_power,
+    write_plugin_param_ride as _write_plugin_param_ride,
+)
+
+
+def _appearance_header_names() -> list[str]:
+    from .appearance import _get_logic_app
+    _, app = _get_logic_app(activate=False)
+    return _appearance_header_names_fn(app)
+
+mcp = MCPServer("logic-studio-mcp")
+_mcu = LogicMcu(port_name="LogicMCP")
+_bind_mcu(_mcu)
+_bind_auto_mcu(_mcu)
+_bind_plugins_mcu(_mcu)
+atexit.register(_mcu.close)
+
+
+# --- Phase 1: Mackie Control Mixer (7) ---
+
+@mcp.tool()
+def get_mixer_state(wait_s: float = 1.8) -> dict[str, Any]:
+    """Read live Logic Pro 11.2.2 mixer state over Mackie Control (port 'LogicMCP')."""
+    return _mcu.get_mixer_state(wait_s=wait_s)
+
+
+@mcp.tool()
+def set_fader_db(channel: int, db: float) -> dict[str, Any]:
+    """Set fader level in dB (-inf to +6.0) for visible channel 1..8 (Master fader is read-only)."""
+    return _mcu.set_fader_db(channel=channel, db=db)
+
+
+@mcp.tool()
+def set_pan(channel: int, pan: int) -> dict[str, Any]:
+    """Set pan (-64..+63) for visible channel 1..8 via Mackie Control V-Pot."""
+    return _mcu.set_pan(channel=channel, pan=pan)
+
+
+@mcp.tool()
+def set_mute(channel: int, mute: bool) -> dict[str, Any]:
+    """Set mute state (true/false) for visible channel 1..8."""
+    return _mcu.set_mute(channel=channel, mute=mute)
+
+
+@mcp.tool()
+def set_solo(channel: int, solo: bool) -> dict[str, Any]:
+    """Set solo state (true/false) for visible channel 1..8."""
+    return _mcu.set_solo(channel=channel, solo=solo)
+
+
+@mcp.tool()
+def bank_channels(direction: str, step: int = 8) -> dict[str, Any]:
+    """Bank visible mixer channels left or right by 1 or 8 channels."""
+    return _mcu.bank_channels(direction=direction, step=step)
+
+
+@mcp.tool()
+def transport(action: str) -> dict[str, Any]:
+    """Control Logic Pro transport: 'play', 'stop', 'cycle', or 'record'."""
+    return _mcu.transport(action=action)
+
+
+# --- Phase 1: Bounce & Live-Band Mix Analysis (2) ---
+
+@mcp.tool()
+def bounce_section(
+    start_bar: int,
+    end_bar: int,
+    output_path: str | None = None,
+    file_format: str = "wav",
+    mode: str = "Offline",
+    normalize: str = "Off",
+    include_audio_tail: bool = False,
+    start_beat: int = 1,
+    end_beat: int = 1,
+    bit_depth: str | None = None,
+    sample_rate: str | None = None,
+    timeout_s: float = 120.0,
+) -> dict[str, Any]:
+    """Bounce a bar section of the open Logic Pro 11.2.2 project with zero keystrokes."""
+    return _bounce_section(
+        start_bar=start_bar,
+        end_bar=end_bar,
+        output_path=output_path,
+        file_format=file_format,
+        mode=mode,
+        normalize=normalize,
+        include_audio_tail=include_audio_tail,
+        start_beat=start_beat,
+        end_beat=end_beat,
+        bit_depth=bit_depth,
+        sample_rate=sample_rate,
+        timeout_s=timeout_s,
+    )
+
+
+@mcp.tool()
+def analyze_mix(path: str, compare_to: str | None = None) -> dict[str, Any]:
+    """Analyze a bounced WAV mix: BS.1770-4 LUFS, 4x true peak, crest factor, stereo image, 7-band tonal balance, live-band mix diagnostics, and optional A/B diff."""
+    return _analyze_mix(path=path, compare_to=compare_to)
+
+
+# --- Phase 2: Full Plugin Control (6) ---
+
+@mcp.tool()
+def list_track_plugins(track_name: str) -> dict[str, Any]:
+    """List all Audio FX insert plugins (slot, name, bypassed) on a Logic Pro channel strip (including Stereo Out & Auxes)."""
+    return _list_track_plugins(track_name=track_name)
+
+
+@mcp.tool()
+def open_plugin(track_name: str, slot_or_name: str | int, controls_view: bool = True) -> dict[str, Any]:
+    """Open a plugin window via Mixer AX (zero keystrokes) and optionally switch it to Controls view."""
+    return _open_plugin(track_name=track_name, slot_or_name=slot_or_name, controls_view=controls_view)
+
+
+@mcp.tool()
+def get_plugin_params(track_name: str | None = None, slot_or_name: str | int | None = None) -> dict[str, Any]:
+    """Read all live parameters (name, role, value, value_description, min/max) of a plugin in Controls view."""
+    return _get_plugin_params(track_name=track_name, slot_or_name=slot_or_name)
+
+
+@mcp.tool()
+def set_plugin_param(
+    param_name: str,
+    value: str | float | bool | None = None,
+    track_name: str | None = None,
+    slot_or_name: str | int | None = None,
+    value_display: str | float | None = None,
+) -> dict[str, Any]:
+    """Set a plugin parameter in Controls view via native AX (zero keystrokes) and return verified before/after readback.
+
+    Supports raw numeric value, value_display (e.g. '3.5', '-18.2 dB', '8 kHz' for 0-10000 UAD sliders),
+    and AXPopUpButton menu parameters (e.g. SSL G Bus Attack '10 ms', Pultec Low Freq '60 Hz').
+    """
+    return _set_plugin_param(
+        param_name=param_name,
+        value=value,
+        track_name=track_name,
+        slot_or_name=slot_or_name,
+        value_display=value_display,
+    )
+
+
+@mcp.tool()
+def toggle_plugin_bypass(track_name: str, slot_or_name: str | int, bypassed: bool | None = None) -> dict[str, Any]:
+    """Set or toggle bypass on a track's Audio FX insert slot via Mixer AX (zero keystrokes)."""
+    return _toggle_plugin_bypass(track_name=track_name, slot_or_name=slot_or_name, bypassed=bypassed)
+
+
+@mcp.tool()
+def close_plugin_windows() -> dict[str, Any]:
+    """Close all open floating Logic Pro plugin windows cleanly via AXCloseButton."""
+    return _close_plugin_windows()
+
+
+# --- Phase 2: Multi-Tune Detection & Batch Bounce (2) ---
+
+@mcp.tool()
+def detect_tunes(
+    project_path: str | None = None,
+    silence_thresh_db: float = -45.0,
+    min_silence_sec: float = 8.0,
+    min_tune_sec: float = 45.0,
+    bpm: float | None = None,
+) -> dict[str, Any]:
+    """Detect distinct tunes/takes separated by silence in a Logic Pro .logicx rehearsal project."""
+    return _detect_tunes(
+        project_path=project_path,
+        silence_thresh_db=silence_thresh_db,
+        min_silence_sec=min_silence_sec,
+        min_tune_sec=min_tune_sec,
+        bpm=bpm,
+    )
+
+
+@mcp.tool()
+def batch_bounce(
+    tunes: list[dict[str, Any]],
+    output_dir: str,
+    format: str = "wav",
+    mp3: bool = False,
+    normalize: str = "off",
+    include_tail: bool = False,
+    analyze: bool = True,
+) -> dict[str, Any]:
+    """Sequentially bounce multiple bar ranges and optionally run post-FX mix analysis + side-by-side live-band comparison."""
+    return _batch_bounce(
+        tunes=tunes,
+        output_dir=output_dir,
+        format=format,
+        mp3=mp3,
+        normalize=normalize,
+        include_tail=include_tail,
+        analyze=analyze,
+    )
+
+
+# --- Phase 2: Safe Project & Template Save (1) ---
+
+@mcp.tool()
+def save_project(
+    sync_template: bool = False,
+    template_path: str | None = None,
+) -> dict[str, Any]:
+    """Save the open Logic Pro project via File > Save (zero keystrokes) and optionally rsync a template copy without Audio Files. template_path defaults to the configured default template (LOGIC_MCP_DEFAULT_TEMPLATE, ~/.config/logic-studio-mcp/config.toml, or 'Rehearsal Mix.logicx')."""
+    return _save_project(sync_template=sync_template, template_path=template_path)
+
+
+# --- Phase 3: Track Automation Mode & Timed Fader Rides (3) ---
+
+@mcp.tool()
+def get_automation_mode(track_name: str) -> dict[str, Any]:
+    """Read live automation mode (Off, Read, Touch, Latch, Write, etc.) for any track or Aux."""
+    return _get_automation_mode(track_name=track_name)
+
+
+@mcp.tool()
+def set_automation_mode(track_name: str, mode: str) -> dict[str, Any]:
+    """Set automation mode (Off, Read, Touch, Latch, Write, Trim, Relative) via native AX (Master is read-only)."""
+    return _set_automation_mode(track_name=track_name, mode=mode)
+
+
+@mcp.tool()
+def write_fader_ride(
+    track_name: str,
+    start_bar: int,
+    end_bar: int,
+    points: list[dict[str, float]],
+    mode: str = "Touch",
+    restore_mode: str = "Read",
+) -> dict[str, Any]:
+    """Write a smooth interpolated fader ride via MCU during playback (Master blocked; always stops & restores restore_mode)."""
+    return _write_fader_ride(
+        mcu=_mcu,
+        track_name=track_name,
+        start_bar=start_bar,
+        end_bar=end_bar,
+        points=points,
+        mode=mode,
+        restore_mode=restore_mode,
+    )
+
+
+# --- Phase 3: Playhead, Cycle Locators, Tracks & Regions (7) ---
+
+@mcp.tool()
+def get_playhead() -> dict[str, Any]:
+    """Read live playhead bar/beat/div/tick from Logic Pro's Control Bar LCD via AX (zero keystrokes)."""
+    return _get_playhead()
+
+
+@mcp.tool()
+def set_playhead(bar: int, beat: int = 1) -> dict[str, Any]:
+    """Move playhead to exact bar & beat via Navigate > Go To > Position... (zero keystrokes)."""
+    return _set_playhead(bar=bar, beat=beat)
+
+
+@mcp.tool()
+def set_cycle_range(start_bar: int, end_bar: int, enabled: bool = True) -> dict[str, Any]:
+    """Set Cycle Left/Right locators and Cycle ON/OFF cleanly via Custom LCD AX, restoring LCD display mode."""
+    return _set_cycle_range(start_bar=start_bar, end_bar=end_bar, enabled=enabled, mcu=_mcu)
+
+
+@mcp.tool()
+def list_tracks_and_regions() -> dict[str, Any]:
+    """List all Mixer tracks (levels, mute/solo, automation mode, plugins) plus active project metadata & playhead."""
+    return _list_tracks_and_regions()
+
+
+@mcp.tool()
+def get_region_inspector() -> dict[str, Any]:
+    """Read currently selected region(s) and exposed parameters from Logic Pro's Region Inspector via AX."""
+    return _get_region_inspector()
+
+
+@mcp.tool()
+def toggle_region_mute(muted: bool | None = None) -> dict[str, Any]:
+    """Toggle or set Mute on selected region(s) via Region Inspector Mute checkbox (zero keystrokes)."""
+    return _toggle_region_mute(muted=muted)
+
+
+@mcp.tool()
+def split_at_playhead() -> dict[str, Any]:
+    """Split selected region(s) at playhead via Edit > Split > Regions at Playhead menu bar AX (zero keystrokes)."""
+    return _split_at_playhead()
+
+
+# --- Phase 4: Sends & Bus Routing (4) ---
+
+@mcp.tool()
+def list_track_sends(track_name: str) -> dict[str, Any]:
+    """List all active send slots on a track (index, bus target, level in dB, raw value, bypassed state)."""
+    return _list_track_sends(track_name=track_name)
+
+
+@mcp.tool()
+def set_send_level(track_name: str, send_index_or_bus: int | str, db: float) -> dict[str, Any]:
+    """Set a track send level in dB via MCU Send view plus Flip faders (about 0.1 dB), verified by AX readback. Always restores MCU out of Flip/Send mode."""
+    return _set_send_level(track_name=track_name, send_index_or_bus=send_index_or_bus, db=db)
+
+
+@mcp.tool()
+def toggle_send_bypass(track_name: str, send_index_or_bus: int | str, bypassed: bool | None = None) -> dict[str, Any]:
+    """Toggle or set bypass on a track's send slot via Mixer AX (zero keystrokes) and verify readback."""
+    return _toggle_send_bypass(track_name=track_name, send_index_or_bus=send_index_or_bus, bypassed=bypassed)
+
+
+@mcp.tool()
+def get_track_io(track_name: str) -> dict[str, Any]:
+    """Read a track's Input, Output, and channel mode (Mono/Stereo) from its Mixer channel strip."""
+    return _get_track_io(track_name=track_name)
+
+
+# --- Phase 4: Multi-Tune Rehearsal Markers (3) ---
+
+@mcp.tool()
+def list_markers() -> dict[str, Any]:
+    """List all markers in the project (index, name, bar/beat/div/tick position, length) via Marker List AX."""
+    return _list_markers()
+
+
+@mcp.tool()
+def create_marker_at_playhead(name: str | None = None) -> dict[str, Any]:
+    """Create a marker at the current playhead via Navigate > Create Marker (zero keystrokes)."""
+    return _create_marker_at_playhead(name=name)
+
+
+@mcp.tool()
+def jump_to_marker(index_or_name: int | str) -> dict[str, Any]:
+    """Jump playhead directly to a marker's exact bar/beat position by 1-based index or name."""
+    return _jump_to_marker(index_or_name=index_or_name)
+
+
+# --- Phase 4: Zero-Keystroke Undo / Redo (3) ---
+
+@mcp.tool()
+def get_undo_status() -> dict[str, Any]:
+    """Read live Edit > Undo and Edit > Redo menu item titles and enabled states via menu bar AX."""
+    return _get_undo_status()
+
+
+@mcp.tool()
+def undo() -> dict[str, Any]:
+    """Trigger Edit > Undo via menu bar AX (zero keystrokes) and return what was undone + updated stack."""
+    return _undo()
+
+
+@mcp.tool()
+def redo() -> dict[str, Any]:
+    """Trigger Edit > Redo via menu bar AX (zero keystrokes) and return what was redone + updated stack."""
+    return _redo()
+
+
+
+# --- Phase 7: Track Appearance, Rename, Multi-Send Slots, Send Position & Send Rides ---
+
+@mcp.tool()
+def list_track_colors() -> dict[str, Any]:
+    """List named track colors and the Logic track Color palette grid layout (4 rows x 24 columns)."""
+    return _list_track_colors()
+
+
+@mcp.tool()
+def set_track_color(track_name: str, color: str, row: int | None = None, col: int | None = None) -> dict[str, Any]:
+    """Set a track color via Track > Assign Track Color and a mouse click on the AX-located swatch; closes the Color window."""
+    return _set_track_color(track_name, color, row=row, col=col)
+
+
+@mcp.tool()
+def list_track_icons(category: str | None = None) -> dict[str, Any]:
+    """Open the Track > Assign Track Icon popover, list categories and icon names, then close it."""
+    return _list_track_icons(category=category)
+
+
+@mcp.tool()
+def set_track_icon(track_name: str, icon: str, category: str | None = None) -> dict[str, Any]:
+    """Set a track icon via Track > Assign Track Icon (category AXSelected + double mouse click on the icon cell)."""
+    return _set_track_icon(track_name, icon, category=category)
+
+
+@mcp.tool()
+def read_track_appearance(track_name: str) -> dict[str, Any]:
+    """Read a track header color-bar and icon colors from a screenshot (verification helper)."""
+    return _read_track_appearance(track_name)
+
+
+@mcp.tool()
+def set_send_position(track_name: str, slot: int, position: str) -> dict[str, Any]:
+    """Set a send slot (1..8) position to pre_fader, post_fader, or post_pan via the Inspector send menu; verified by checkmark."""
+    return _set_send_position(track_name, slot, position)
+
+
+@mcp.tool()
+def get_send_position(track_name: str, slot: int = 1) -> dict[str, Any]:
+    """Read a send slot position (pre_fader / post_fader / post_pan) from its Inspector send menu checkmark."""
+    return _get_send_position(track_name, slot)
+
+
+@mcp.tool()
+def write_send_ride(
+    track_name: str,
+    slot: int,
+    points: list[dict[str, float]],
+    start_bar: int | None = None,
+    restore_read: bool = True,
+) -> dict[str, Any]:
+    """Write a timed send-level automation ride via MCU Send + Flip + fader touch during playback; restores Read and Pan view. Undo afterwards if unwanted."""
+    return _write_send_ride(track_name, slot, points, start_bar=start_bar, restore_read=restore_read)
+
+
+# --- Phase 8/9 offline analysis: phase, mono, reference A/B, UAD DSP inventory ---
+
+@mcp.tool()
+def check_phase_alignment(
+    file_a: str,
+    file_b: str,
+    max_delay_ms: float = 25.0,
+    start_sec: float | None = None,
+    end_sec: float | None = None,
+    lowpass_hz: float | None = None,
+) -> dict[str, Any]:
+    """Check polarity and time alignment between two audio files via cross-correlation (offline)."""
+    return _check_phase_alignment(file_a, file_b, max_delay_ms=max_delay_ms, start_sec=start_sec, end_sec=end_sec, lowpass_hz=lowpass_hz)
+
+
+@mcp.tool()
+def mono_check(audio_path: str, start_sec: float | None = None, end_sec: float | None = None) -> dict[str, Any]:
+    """Analyze mono compatibility of a stereo file across 7 bands (offline)."""
+    return _mono_check(audio_path, start_sec=start_sec, end_sec=end_sec)
+
+
+@mcp.tool()
+def ab_reference(
+    mix_path: str,
+    reference_path: str,
+    match_lufs: bool = True,
+    mix_start_sec: float | None = None,
+    mix_end_sec: float | None = None,
+    ref_start_sec: float | None = None,
+    ref_end_sec: float | None = None,
+) -> dict[str, Any]:
+    """Compare a mix bounce against a reference track, optionally LUFS-matched (offline)."""
+    return _ab_reference(mix_path, reference_path, match_lufs=match_lufs, mix_start_sec=mix_start_sec, mix_end_sec=mix_end_sec, ref_start_sec=ref_start_sec, ref_end_sec=ref_end_sec)
+
+
+@mcp.tool()
+def list_uad_dsp_usage(
+    tracks_plugins: dict[str, Any] | None = None,
+    sharc_cores: int = 6,
+    master_tracks: list[str] | None = None,
+    stereo_tracks: list[str] | None = None,
+) -> dict[str, Any]:
+    """Estimate UAD-2 DSP load per track. Pass tracks_plugins ({track: [plugins]}), or omit it to scan every track live via list_track_plugins."""
+    scanned = None
+    if tracks_plugins is None:
+        tracks_plugins = {}
+        scanned = []
+        try:
+            names = [n for n in _appearance_header_names()]
+        except Exception:
+            names = []
+        for n in names:
+            try:
+                tracks_plugins[n] = _list_track_plugins(n)
+                scanned.append(n)
+            except Exception as exc:
+                tracks_plugins[n] = {"error": str(exc)}
+    out = _analyze_uad_dsp_inventory(tracks_plugins, sharc_cores=sharc_cores, master_tracks=master_tracks, stereo_tracks=stereo_tracks)
+    if scanned is not None and isinstance(out, dict):
+        out["live_scanned_tracks"] = scanned
+    return out
+
+
+@mcp.tool()
+def suggest_native_swap(
+    plugin_name: str,
+    track_name: str | None = None,
+    is_master_bus: bool = False,
+    is_stereo: bool | None = None,
+) -> dict[str, Any]:
+    """Suggest whether a UAD-2 DSP plug-in should move to Logic stock or UADx Native."""
+    return _suggest_native_swap(plugin_name, track_name=track_name, is_master_bus=is_master_bus, is_stereo=is_stereo)
+
+
+# --- Phase 9: read-only Apollo / UA Mixer Engine telemetry ---
+
+@mcp.tool()
+def get_apollo_status() -> dict[str, Any]:
+    """Read-only snapshot of UA Mixer Engine and connected Apollo interfaces (SHARC DSP load, clock, sample rate)."""
+    return _get_apollo_status()
+
+
+@mcp.tool()
+def get_apollo_monitor_state(device: int = 0) -> dict[str, Any]:
+    """Read-only Apollo control-room monitor state (level, mono, dim, mute)."""
+    return _get_apollo_monitor_state(device=device)
+
+
+
+
+
+@mcp.tool()
+def add_track_send(track_name: str, bus: str, db: float | None = None, slot: int | None = None) -> dict[str, Any]:
+    """Add a bus send on a track (slot 1..8, default next free slot) via the Inspector send-slot menu, zero keystrokes."""
+    return _add_track_send(track_name=track_name, bus=bus, db=db, slot=slot)
+
+
+@mcp.tool()
+def remove_track_send(track_name: str, send_index_or_bus: int | str = 1) -> dict[str, Any]:
+    """Remove a track send by confirming MCU destination '--' with V-Pot push."""
+    return _remove_track_send(track_name=track_name, send_index_or_bus=send_index_or_bus)
+
+
+@mcp.tool()
+def insert_plugin(
+    track_name: str,
+    plugin_name: str,
+    slot: int | None = None,
+    channel_format: str | None = None,
+) -> dict[str, Any]:
+    """Insert an Audio FX plugin (including vendor submenu paths like 'Audio Units > Universal Audio > UAD Pultec EQP-1A > Mono') with robust AX menu opening, Inspector fallback, and plugin-count verification (zero keystrokes; rejects Master)."""
+    return _insert_plugin(track_name=track_name, plugin_name=plugin_name, slot=slot, channel_format=channel_format)
+
+
+@mcp.tool()
+def remove_plugin(track_name: str, slot_or_name: str | int) -> dict[str, Any]:
+    """Remove a plugin by confirming no-plugin on its MCU insert slot, verified by Inspector AX."""
+    return _remove_plugin(track_name=track_name, slot_or_name=slot_or_name)
+
+
+@mcp.tool()
+def set_track_output(track_name: str, output: str) -> dict[str, Any]:
+    """Set a track output via MCU Track shortcut and V-Pot push, verified by Inspector AX."""
+    return _set_track_output(track_name=track_name, output=output)
+
+
+@mcp.tool()
+def set_track_input(track_name: str, input_source: str) -> dict[str, Any]:
+    """Set a track input via MCU Track shortcut and V-Pot push, verified by Inspector AX."""
+    return _set_track_input(track_name=track_name, input_source=input_source)
+
+
+@mcp.tool()
+def rename_track(track_name: str, new_name: str) -> dict[str, Any]:
+    """Rename a track with zero keystrokes: Track > Rename Track, set the focused name field AXValue, then AXConfirm."""
+    return _rename_track(track_name=track_name, new_name=new_name)
+
+
+from .polarity import set_polarity as _set_polarity, toggle_mono_out as _toggle_mono_out
+from .regions import (
+    set_region_gain as _set_region_gain,
+    set_region_fades as _set_region_fades,
+    set_region_delay as _set_region_delay,
+)
+
+
+@mcp.tool()
+def set_region_gain(gain_db: float, track: str | None = None, region_index: int | None = None) -> dict[str, Any]:
+    """Set Region Inspector Gain (-30.0..+30.0 dB) on one region (optionally select track + 0-based region_index first), zero keystrokes, verified by read-back."""
+    return _set_region_gain(gain_db=gain_db, track=track, region_index=region_index)
+
+
+@mcp.tool()
+def set_region_fades(
+    fade_in_ms: int | None = None,
+    fade_out_ms: int | None = None,
+    fade_out_type: str | None = None,
+    fade_in_curve: int | None = None,
+    fade_out_curve: int | None = None,
+    track: str | None = None,
+    region_index: int | None = None,
+) -> dict[str, Any]:
+    """Set Region Inspector Fade In/Out (ms), curves (-99..99), and fade-out mode/type ('Fade Out', 'Slow Down', 'Out', 'X', 'EqP', 'X S'), zero keystrokes, verified."""
+    return _set_region_fades(
+        fade_in_ms=fade_in_ms,
+        fade_out_ms=fade_out_ms,
+        fade_out_type=fade_out_type,
+        fade_in_curve=fade_in_curve,
+        fade_out_curve=fade_out_curve,
+        track=track,
+        region_index=region_index,
+    )
+
+
+@mcp.tool()
+def set_region_delay(delay_value: str | float, track: str | None = None, region_index: int | None = None) -> dict[str, Any]:
+    """Set Region Inspector Delay in ticks (e.g. -50, '+120 ticks'), zero keystrokes, verified by read-back."""
+    return _set_region_delay(delay_value=delay_value, track=track, region_index=region_index)
+
+
+@mcp.tool()
+def set_polarity(track: str, inverted: bool, channel: str = "both", remove_if_neutral: bool = False) -> dict[str, Any]:
+    """Invert/restore track polarity using the stock Gain plugin phase controls (channel: both/left/right). Master rejected."""
+    return _set_polarity(track=track, inverted=inverted, channel=channel, remove_if_neutral=remove_if_neutral)
+
+
+@mcp.tool()
+def toggle_mono_out(enabled: bool, remove_when_off: bool = False) -> dict[str, Any]:
+    """Mono-check the mix: stock Gain on Stereo Out with 'Make Mono' on/off (never Master)."""
+    return _toggle_mono_out(enabled=enabled, remove_when_off=remove_when_off)
+
+
+# --- Phase 10: Track & Mixer Architecture (7) ---
+
+@mcp.tool()
+def set_channel_format(track: str, channel_format: str) -> dict[str, Any]:
+    """Switch a track's channel format ('Mono', 'Stereo', 'Left', 'Right', 'Surround') via AX, zero keystrokes, verified. Master rejected."""
+    return _set_channel_format(track=track, channel_format=channel_format)
+
+
+@mcp.tool()
+def set_track_group(track: str, group: str | int | None) -> dict[str, Any]:
+    """Assign a track to a Mixer Group (1..32 or name) or clear group (None/0/'off') via AX, zero keystrokes, verified. Master rejected."""
+    return _set_track_group(track=track, group=group)
+
+
+@mcp.tool()
+def create_audio_track(name: str | None = None, channel_format: str | None = None) -> dict[str, Any]:
+    """Create a new audio track via Track > New Audio Track (zero dialog, zero keystrokes), with optional rename and channel format."""
+    return _create_audio_track(name=name, channel_format=channel_format)
+
+
+@mcp.tool()
+def delete_track(track: str, force: bool = False) -> dict[str, Any]:
+    """Delete an arrange track or Mixer-only Aux strip. Rejects Master and Stereo Out; refuses tracks with regions unless force=True."""
+    return _delete_track(track=track, force=force)
+
+
+@mcp.tool()
+def create_track_stack(
+    tracks: list[str],
+    stack_type: str = "summing",
+    name: str | None = None,
+) -> dict[str, Any]:
+    """Create a Summing or Folder Track Stack from >=2 tracks using zero-keystroke AX multi-track selection."""
+    return _create_track_stack(tracks=tracks, stack_type=stack_type, name=name)
+
+
+@mcp.tool()
+def flatten_track_stack(stack_track: str) -> dict[str, Any]:
+    """Flatten an existing Track Stack via Track > Flatten Stack (zero keystrokes)."""
+    return _flatten_track_stack(stack_track=stack_track)
+
+
+@mcp.tool()
+def create_aux_track(
+    bus: int | str,
+    name: str | None = None,
+    output: str | None = None,
+) -> dict[str, Any]:
+    """Create a new Auxiliary channel strip in the Mixer, assign its Bus input, and optionally set output & zero-keystroke rename."""
+    return _create_aux_track(bus=bus, name=name, output=output)
+
+
+
+# --- Phase 11: Advanced Mix Tools (6) ---
+
+@mcp.tool()
+def set_plugin_sidechain(track: str, slot_or_name: str | int, source: str) -> dict[str, Any]:
+    """Route a plugin's Side Chain source (e.g. 'None'/'Internal', 'Bus 3', 'Kick', 'Audio > Kick') via AX, zero keystrokes. Master rejected."""
+    return _set_plugin_sidechain(track=track, slot_or_name=slot_or_name, source=source)
+
+
+@mcp.tool()
+def copy_channel_strip_setting(from_track: str, to_track: str) -> dict[str, Any]:
+    """Copy Channel Strip Setting from from_track to to_track via AX 'setting' menu (zero keystrokes). Rejects Master and Stereo Out destination."""
+    return _copy_channel_strip_setting(from_track=from_track, to_track=to_track)
+
+
+@mcp.tool()
+def set_track_power(track: str, enabled: bool, restore_header_config: bool = False) -> dict[str, Any]:
+    """Toggle Track Power (On/Off) on the Arrange Track Header via AX (zero keystrokes). Rejects Master and Stereo Out."""
+    return _set_track_power(track=track, enabled=enabled, restore_header_config=restore_header_config)
+
+
+@mcp.tool()
+def set_track_freeze(track: str, frozen: bool, restore_header_config: bool = False) -> dict[str, Any]:
+    """Toggle Track Freeze on the Arrange Track Header via AX (zero keystrokes). Rejects Master and Stereo Out."""
+    return _set_track_freeze(track=track, frozen=frozen, restore_header_config=restore_header_config)
+
+
+@mcp.tool()
+def write_plugin_param_ride(
+    track: str,
+    slot_or_name: str | int,
+    param_name: str,
+    start_bar: int,
+    end_bar: int,
+    start_value: float,
+    end_value: float,
+    steps: int = 24,
+) -> dict[str, Any]:
+    """Write a smooth Latch-mode plugin parameter automation ride in Controls view during playback (zero keystrokes). Master rejected."""
+    return _write_plugin_param_ride(
+        track=track,
+        slot_or_name=slot_or_name,
+        param_name=param_name,
+        start_bar=start_bar,
+        end_bar=end_bar,
+        start_value=start_value,
+        end_value=end_value,
+        steps=steps,
+    )
+
+
+@mcp.tool()
+def reorder_plugin(track: str, from_slot: int, to_slot: int) -> dict[str, Any]:
+    """Reorder/swap Audio FX insert slots on a track via Quartz drag (1-based slots, zero keystrokes). Master rejected."""
+    return _reorder_plugin(track=track, from_slot=from_slot, to_slot=to_slot)
+
+
+
+@mcp.tool()
+def get_open_project(timeout_s: float = 3.0) -> dict[str, Any]:
+    """Safely query the currently open Logic Pro project via AX with a hard timeout (never hangs, never uses osascript)."""
+    return _get_open_project(timeout_s=timeout_s)
+
+
+@mcp.tool()
+def close_project_without_saving(timeout_s: float = 10.0) -> dict[str, Any]:
+    """Close the currently open Logic Pro project via File > Close Project and click 'Don't Save' via AX (zero keystrokes)."""
+    return _close_project_without_saving(timeout_s=timeout_s)
+
+
+@mcp.tool()
+def open_project(
+    project_path: str,
+    close_current_without_saving: bool = False,
+    timeout_s: float = 25.0,
+) -> dict[str, Any]:
+    """Open a .logicx project bundle in Logic Pro, optionally closing the current project without saving first."""
+    return _open_project(
+        project_path=project_path,
+        close_current_without_saving=close_current_without_saving,
+        timeout_s=timeout_s,
+    )
+
+
+@mcp.tool()
+def track_mapping(
+    project_path: str | None = None,
+    reference_track: str | None = None,
+    bpm: float | None = None,
+    active_thresh_db: float = -36.0,
+    min_active_sec: float = 8.0,
+    drum_low_margin_db: float = 12.0,
+    create_markers: bool = False,
+) -> dict[str, Any]:
+    """Fast track-mapping for live-band Logic Pro sessions: maps takes from one reference track, detects active musical start/end via 10 Hz strided WAV RMS, reports per-instrument RMS, drum_low flag, and nearby markers (create_markers defaults to False)."""
+    return _track_mapping(
+        project_path=project_path,
+        reference_track=reference_track,
+        bpm=bpm,
+        active_thresh_db=active_thresh_db,
+        min_active_sec=min_active_sec,
+        drum_low_margin_db=drum_low_margin_db,
+        create_markers=create_markers,
+    )
+
+
+def main() -> None:
+    mcp.run(transport="stdio")
+
+
+if __name__ == "__main__":
+    main()
