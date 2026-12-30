@@ -285,6 +285,9 @@ class RtMidiKeyCmdTransport:
             out = rtmidi.MidiOut()
             out.open_virtual_port(self.port_name)
             self._midi_out = out
+            # Give CoreMIDI time to attach Logic Pro to the newly created virtual port
+            # before transmitting the very first CC message.
+            time.sleep(0.35)
 
     @_log.traced("keycmd", "keycmd.send", args=(0, 1), method=True, preferred=True)
     def send_cc(self, cc: int, value: int = 127, release: bool = True) -> list[list[int]]:
@@ -525,6 +528,30 @@ def _find_keycmd_controls(win: Any) -> dict[str, Any]:
     }
 
 
+def _is_midi_assignment(text: str | None) -> bool:
+    """Return True only if assignment text represents a MIDI assignment (not a keyboard shortcut like '⌃⌘E')."""
+    if not text or not isinstance(text, str):
+        return False
+    t = text.strip()
+    if not t:
+        return False
+    low = t.lower()
+    if any(tok in low for tok in ("cc ", "cc	", "midi", "ch.", "ch ", "control", "note ", "pitch", "sysex", "logicmcp")):
+        return True
+    if low.startswith("cc") and len(low) > 2 and low[2:].strip().isdigit():
+        return True
+    # Raw hex status bytes e.g. 'BF 14' or 'B0 14'
+    parts = low.split()
+    if len(parts) >= 2 and len(parts[0]) == 2 and parts[0][0] in ("8", "9", "a", "b", "c", "d", "e"):
+        try:
+            int(parts[0], 16)
+            int(parts[1], 16)
+            return True
+        except ValueError:
+            pass
+    return False
+
+
 def _find_command_row_in_outline(outline: Any, logic_name: str) -> tuple[Any | None, str | None]:
     """Search rows in the Key Commands AXOutline/AXTable for logic_name and read its assignment text."""
     from .plugins import _attr, _children
@@ -546,7 +573,9 @@ def _find_command_row_in_outline(outline: Any, logic_name: str) -> tuple[Any | N
                     texts.append(sv.strip())
                     break
         if any(t.lower() == want or t.rstrip("…. *").lower() == want_alt for t in texts):
-            assign = next((t for t in reversed(texts) if t.lower() != want and t.rstrip("….").lower() != want_alt), None)
+            others = [t for t in texts if t.lower() != want and t.rstrip("…. *").lower() != want_alt]
+            midi_assign = next((t for t in reversed(others) if _is_midi_assignment(t)), None)
+            assign = midi_assign if midi_assign is not None else (others[-1] if others else None)
             return row, assign
     return None, None
 
@@ -583,15 +612,20 @@ def _learn_binding_in_logic(
     _set_attr(row, "AXSelected", True)
     time.sleep(0.15)
 
-    _press(ctrls["learn_button"])
-    time.sleep(0.25)
-    sent = transport.send_cc(cc, value=127, release=True)
-    time.sleep(0.35)
-    _press(ctrls["learn_button"])
-    time.sleep(0.25)
-
-    _row_after, after_assign = _find_command_row_in_outline(ctrls["outline"], logic_name)
-    verified = bool(after_assign)
+    sent: list[list[int]] = []
+    after_assign = before_assign
+    verified = False
+    for attempt in range(2):
+        _press(ctrls["learn_button"])
+        time.sleep(0.3 if attempt == 0 else 0.45)
+        sent = transport.send_cc(cc, value=127, release=True)
+        time.sleep(0.35)
+        _press(ctrls["learn_button"])
+        time.sleep(0.25)
+        _row_after, after_assign = _find_command_row_in_outline(ctrls["outline"], logic_name)
+        verified = _is_midi_assignment(after_assign)
+        if verified:
+            break
     return {
         "command": logic_name,
         "cc": cc,
@@ -619,7 +653,7 @@ def verify_binding_ax(command: str) -> dict[str, Any]:
         "command": logic_name,
         "row_found": row is not None,
         "ax_assignment": assign,
-        "verified": row is not None and bool(assign),
+        "verified": row is not None and _is_midi_assignment(assign),
     }
 
 
@@ -825,7 +859,9 @@ def run_key_command(
         "channel": binding.get("channel", MIDI_CHANNEL),
         "port": binding.get("port", cat.port_name),
         "bound": True,
-        "binding_verified": bool(binding.get("verified")),
+        "binding_verified": bool(binding.get("verified")) and (
+            binding.get("ax_assignment") is None or _is_midi_assignment(binding.get("ax_assignment"))
+        ),
     }
     if not confirm:
         return plan
