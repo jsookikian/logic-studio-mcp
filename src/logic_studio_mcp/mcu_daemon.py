@@ -418,7 +418,6 @@ class McuDaemonServer:
         if e is None:
             return None
         return {
-            "address": e.address,
             "arguments": list(e.arguments),
             "received_at": float(e.received_at),
             "sequence": int(e.sequence),

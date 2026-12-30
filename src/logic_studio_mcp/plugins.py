@@ -448,8 +448,8 @@ def _get_strip_plugins(strip: Any) -> list[dict[str, Any]]:
                     _pos_y(ch),
                     {
                         "name": name,
-                        # Mixer Audio FX bypass checkbox is the blue power button: AXValue=1 means ACTIVE (not bypassed)
-                        "bypassed": not bool(_attr(bypass_cb, "AXValue")),
+                        # Mixer Audio FX bypass checkbox: AXValue=True means BYPASSED, False means ACTIVE
+                        "bypassed": bool(_attr(bypass_cb, "AXValue")),
                         "_group": ch,
                         "_open_btn": open_btn,
                         "_bypass_cb": bypass_cb,
@@ -1227,15 +1227,12 @@ def inspector_track_plugins(track_name: str) -> list[dict] | None:
 
 
 def _restore_pan(mcu) -> dict:
+    from .routing import _ensure_mcu_mixer_names
     try:
         mcu._send(bytes([0x90, 0x28, 0x00]))
     except Exception:
         pass
-    mcu._send_button(0x28)
-    time.sleep(0.22)
-    mcu._send_button(0x2A)
-    time.sleep(0.3)
-    st = mcu.get_mixer_state(wait_s=0.35)
+    st = _ensure_mcu_mixer_names(mcu, wait_s=0.4)
     with mcu._lock:
         plugin_led = bool(mcu.state.leds.get(0x2B, False))
     return {"plugin_mode": plugin_led, "lcd_row1": st["lcd_row1"], "lcd_row2": st["lcd_row2"], "master": st["master_readonly"]}
@@ -1359,27 +1356,36 @@ def _expand_submenu(item: Any) -> Any | None:
     if m is not None:
         return m
 
-    r = _rect(item)
-    if r is not None and r[2] > 0 and r[3] > 0:
-        _quartz_move(r[0] + r[2] * 0.5, r[1] + r[3] * 0.5)
+    # Pure AX first (zero mouse movement): AXSelected + AXPress
     try:
         _set_attr(item, "AXSelected", True)
     except Exception:
         pass
-    deadline = time.monotonic() + 0.7
+    deadline = time.monotonic() + 0.35
     while time.monotonic() < deadline:
         m = child_menu()
         if m is not None:
             return m
-        time.sleep(0.05)
+        time.sleep(0.04)
 
     threading.Thread(target=lambda: _press(item), daemon=True).start()
-    deadline = time.monotonic() + 0.6
+    deadline = time.monotonic() + 0.45
     while time.monotonic() < deadline:
         m = child_menu()
         if m is not None:
             return m
-        time.sleep(0.05)
+        time.sleep(0.04)
+
+    # Last-resort hover fallback only if pure AX failed to open the submenu
+    r = _rect(item)
+    if r is not None and r[2] > 0 and r[3] > 0:
+        _quartz_move(r[0] + r[2] * 0.5, r[1] + r[3] * 0.5)
+        deadline = time.monotonic() + 0.5
+        while time.monotonic() < deadline:
+            m = child_menu()
+            if m is not None:
+                return m
+            time.sleep(0.05)
     return None
 
 
@@ -1696,10 +1702,63 @@ def insert_plugin(
         out["verified"] = False
     return out
 
+def _remove_plugin_via_ax(track_name: str, slot_or_name: str | int) -> dict[str, Any]:
+    """Remove a plugin via pure AXPress on the slot's list button -> 'No Plug-in' (zero mouse movement)."""
+    _, app_el = _get_logic_app(activate=True)
+    strip, matched = _find_channel_strip(app_el, track_name, strict=True)
+    before_slots = _get_strip_plugins(strip)
+    before = [{"slot": s["slot"], "name": s["name"], "bypassed": s["bypassed"]} for s in before_slots]
+    if not before_slots:
+        return {"track": matched, "removed_target": slot_or_name, "before": before, "after": before, "removed": False, "verified": False, "method": "ax_mixer_menu", "error": f"No plugins on {matched}"}
+    target = _match_plugin_slot(before_slots, slot_or_name, strict=True)
+    grp = target["_group"]
+    list_btn = next((k for k in _children(grp) if _attr(k, "AXRole") == "AXButton" and _attr(k, "AXDescription") == _L("list")), None)
+    if list_btn is None:
+        return {"track": matched, "removed_target": slot_or_name, "before": before, "after": before, "removed": False, "verified": False, "method": "ax_mixer_menu", "error": "Slot list button not found"}
+    menu = _open_insert_slot_menu(app_el, list_btn, _rect(list_btn))
+    if menu is None:
+        return {"track": matched, "removed_target": slot_or_name, "before": before, "after": before, "removed": False, "verified": False, "method": "ax_mixer_menu", "error": "Slot popup menu did not open"}
+    try:
+        items = [c for c in _children(menu) if _attr(c, "AXRole") == "AXMenuItem"]
+        no_plug = next((it for it in items if str(_attr(it, "AXTitle") or "").strip().lower() in ("no plug-in", "no plugin")), None)
+        if no_plug is None:
+            return {"track": matched, "removed_target": slot_or_name, "before": before, "after": before, "removed": False, "verified": False, "method": "ax_mixer_menu", "error": "'No Plug-in' item not found in slot menu"}
+        _press(no_plug)
+    finally:
+        _close_open_menus(app_el)
+    deadline = time.monotonic() + 1.2
+    after_slots = before_slots
+    while time.monotonic() < deadline:
+        time.sleep(0.12)
+        strip_after, _ = _find_channel_strip(app_el, matched, strict=True)
+        after_slots = _get_strip_plugins(strip_after)
+        if len(after_slots) < len(before_slots):
+            break
+    after = [{"slot": s["slot"], "name": s["name"], "bypassed": s["bypassed"]} for s in after_slots]
+    removed = len(after) < len(before)
+    return {
+        "track": matched,
+        "removed_target": slot_or_name,
+        "slot": target["slot"],
+        "removed_plugin": target["name"],
+        "method": "ax_mixer_menu",
+        "before": before,
+        "after": after,
+        "removed": removed,
+        "verified": removed,
+    }
+
+
 def remove_plugin(track_name: str, slot_or_name: str | int) -> dict:
-    """Remove a plugin by selecting '--' on that insert in MCU Plug-In channel view and pressing the V-Pot."""
+    """Remove a plugin via pure AX slot menu ('No Plug-in'), with MCU Plug-In channel view fallback."""
     if track_name.strip().lower() == "master":
         raise ValueError("Master is strictly read-only")
+    try:
+        ax_res = _remove_plugin_via_ax(track_name, slot_or_name)
+        if ax_res.get("verified"):
+            return ax_res
+    except Exception:
+        pass
     from .routing import _locate_mcu_channel
     before = inspector_track_plugins(track_name) or []
     own = False

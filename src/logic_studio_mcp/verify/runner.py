@@ -456,7 +456,7 @@ def run_case_inproc(
                     if case.changes_io and io_snap:
                         ctx.note("io_restore", _restore_io(ctx, io_snap))
     except _CaseTimeout as exc:
-        result.update(status="fail", timed_out=True, error=f"timed out after {timeout_s}s")
+        result.update(status="fail", timed_out=True, error=f"timed out after {timeout_s}s", traceback=exc.stack or "")
     except SkipCase as exc:
         result.update(status="skip", reason=str(exc))
     except BaseException as exc:
@@ -489,6 +489,7 @@ def run_resource_inproc(
     fixtures: dict[str, Any],
     fixture_status: dict[str, Any],
     timeout_s: float,
+    on_step: Callable[[str], None] | None = None,
 ) -> dict[str, Any]:
     result: dict[str, Any] = {"resource": uri, "status": "fail"}
     t0 = time.monotonic()
@@ -508,8 +509,8 @@ def run_resource_inproc(
         else:
             rc["run"](ctx)
             result["status"] = "pass"
-    except _CaseTimeout:
-        result.update(status="fail", timed_out=True, error=f"timed out after {timeout_s}s")
+    except _CaseTimeout as exc:
+        result.update(status="fail", timed_out=True, error=f"timed out after {timeout_s}s", traceback=exc.stack or "")
     except SkipCase as exc:
         result.update(status="skip", reason=str(exc))
     except BaseException as exc:

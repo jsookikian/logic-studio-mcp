@@ -1547,10 +1547,9 @@ class DaemonOSCSurfaceProxy:
         if not d:
             return None
         return OSCEcho(
-            address=str(d["address"]),
+            sequence=int(d.get("sequence", 0)),
             arguments=tuple(d.get("arguments") or ()),
             received_at=float(d.get("received_at", 0.0)),
-            sequence=int(d.get("sequence", 0)),
         )
 
     def start(self, *, advertise: bool = True) -> dict[str, Any]:

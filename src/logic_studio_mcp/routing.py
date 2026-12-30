@@ -1,5 +1,6 @@
 """Zero-keystroke Logic Pro 11.2.2 Sends & Bus Routing (I/O, Send Levels in dB, Send Bypass) via PyObjC AX."""
 from __future__ import annotations
+import threading
 
 from .locale_strings import ui as _L, read_ax as _locale_ax
 
@@ -195,6 +196,33 @@ def _name_match(lcd: str, track: str) -> bool:
     return len(lcd) >= 4 and lcd[0] == track[0] and _subseq(lcd, track)
 
 
+def _is_mcu_mixer_names(st: dict[str, Any]) -> bool:
+    """Return True when MCU LCD is in normal 8-channel mixer track-name view (not single-channel Pan/Plug/Send)."""
+    row1 = str(st.get("lcd_row1") or "")
+    names = [str(ch.get("name") or "").strip() for ch in st.get("channels", [])]
+    if any(tok in row1 for tok in ("Destination", "Plug", "Ins1", "parameter:", "Pan/Sur")):
+        return False
+    if len(names) >= 2 and names[0] == "Pan" and names[1] in ("-", ""):
+        return False
+    real = [n for n in names if n and n not in ("-", "--")]
+    return len(real) >= 2
+
+
+def _ensure_mcu_mixer_names(mcu: Any, wait_s: float = 0.5) -> dict[str, Any]:
+    """Return MCU to normal multi-channel mixer track-name view without blindly toggling Pan."""
+    st = mcu.get_mixer_state(wait_s=wait_s)
+    if _is_mcu_mixer_names(st):
+        return st
+    # If stuck in single-channel Pan ('Pan', '-', ...), pressing Pan (0x2A) once toggles back to multi-channel.
+    for btn in (0x2A, 0x2A, 0x28, 0x2A):
+        mcu._send_button(btn)
+        time.sleep(0.32)
+        st = mcu.get_mixer_state(wait_s=0.55)
+        if _is_mcu_mixer_names(st):
+            return st
+    return st
+
+
 def _locate_mcu_channel(mcu: Any, track_name: str) -> tuple[int, int]:
     """Return (1-based visible channel, banks moved right) for track_name. Banks right if needed."""
     q = _norm(track_name)
@@ -207,17 +235,8 @@ def _locate_mcu_channel(mcu: Any, track_name: str) -> tuple[int, int]:
                 return int(ch["channel"])
         return None
 
-    # Make sure the LCD is showing mixer channel names, not a channel-view assignment page.
-    mcu._send_button(0x2A)  # PAN
-    time.sleep(0.35)
-    st = mcu.get_mixer_state(wait_s=1.6)
-    names = " ".join(ch["name"] for ch in st["channels"])
-    if not any(ch["name"].strip() for ch in st["channels"]) or "Destination" in st["lcd_row1"] or "Plug" in st["lcd_row1"]:
-        mcu._send_button(0x28)  # TRACK mixer view
-        time.sleep(0.3)
-        mcu._send_button(0x2A)
-        time.sleep(0.3)
-        st = mcu.get_mixer_state(wait_s=0.6)
+    # Ensure LCD is showing multi-channel mixer track names without blindly toggling Pan out of multi-channel mode.
+    st = _ensure_mcu_mixer_names(mcu)
     hit = match(st)
     if hit:
         return hit, 0
@@ -312,9 +331,11 @@ def _set_send_level_via_ax(
     send_index_or_bus: int | str,
     db: float,
 ) -> tuple[bool, dict[str, Any]]:
-    """Set a track send level directly via AXSlider(desc='send knob') bisection (works for any send slot 1..8)."""
-    from .plugins import _solve_slider_raw_for_display
+    """Set a track send level directly via AXSlider(desc='send knob') stepping (zero mouse, all slots 1..8).
 
+    In Logic Pro 11.2.2, setting AXValue on a send knob steps by +/-1.0 dB per call (~1.4ms/step)
+    in the direction of the written value (toward AXMaxValue for +, toward AXMinValue for -).
+    """
     _, app_el = _get_logic_app(activate=False)
     strip, matched = _find_channel_strip(app_el, track_name)
     sends = _get_strip_sends(strip)
@@ -324,40 +345,68 @@ def _set_send_level_via_ax(
     mx = _attr(knob, "AXMaxValue")
     if mn is None or mx is None:
         return False, {"error": "Send knob missing AXMinValue/AXMaxValue"}
+    mn_f, mx_f = float(mn), float(mx)
 
-    def _read_desc() -> str | None:
+    def _cur_db() -> tuple[float | None, str | None]:
         vd = _attr(knob, "AXValueDescription")
-        return str(vd) if vd is not None else None
+        s = str(vd) if vd is not None else None
+        return _parse_db(s), s
 
-    def _write_raw(r: float) -> None:
-        _set_attr(knob, "AXValue", float(r))
-        time.sleep(0.035)
+    want_inf = math.isinf(db) and db < 0
+    steps = 0
+    cur_db, cur_disp = _cur_db()
 
-    target_disp = "-inf" if (math.isinf(db) and db < 0) else f"{db:.2f}"
-    cur_raw = _attr(knob, "AXValue")
-    solver = _solve_slider_raw_for_display(
-        get_desc_fn=_read_desc,
-        set_raw_fn=_write_raw,
-        min_val=float(mn),
-        max_val=float(mx),
-        target_display=target_disp,
-        current_raw=float(cur_raw) if cur_raw is not None else None,
-        max_iters=22,
-        tolerance=0.12,
-    )
-    time.sleep(0.08)
+    if want_inf:
+        for _ in range(120):
+            if cur_db is None or (math.isinf(cur_db) and cur_db < 0):
+                break
+            _set_attr(knob, "AXValue", mn_f)
+            steps += 1
+            if steps % 8 == 0 or (cur_db is not None and cur_db < -80.0):
+                cur_db, cur_disp = _cur_db()
+        cur_db, cur_disp = _cur_db()
+    else:
+        target_db = max(-95.0, min(6.0, float(db)))
+        # If starting at -inf, one step up lands at -95.0 dB
+        if cur_db is None or (math.isinf(cur_db) and cur_db < 0):
+            _set_attr(knob, "AXValue", mx_f)
+            steps += 1
+            cur_db, cur_disp = _cur_db()
+        # Coarse burst + fine convergence (each AXValue write steps ~1.0 dB)
+        for _round in range(6):
+            if cur_db is None or math.isinf(cur_db):
+                _set_attr(knob, "AXValue", mx_f)
+                steps += 1
+                cur_db, cur_disp = _cur_db()
+                continue
+            diff = target_db - cur_db
+            if abs(diff) <= 0.6:
+                break
+            n = max(1, min(110, int(round(abs(diff)))))
+            val_to_write = mx_f if diff > 0 else mn_f
+            for _ in range(n):
+                _set_attr(knob, "AXValue", val_to_write)
+                steps += 1
+            cur_db, cur_disp = _cur_db()
+
+    time.sleep(0.05)
     _, now = _read_send(matched, send_index_or_bus)
     after_db = now["level_db"]
+    after_disp = now["level_display"]
     ok = (
-        (math.isinf(db) and db < 0 and (after_db is None or math.isinf(after_db)))
+        (want_inf and (after_db is None or math.isinf(after_db)))
         or (
-            after_db is not None
+            not want_inf
+            and after_db is not None
             and not math.isinf(after_db)
-            and not math.isinf(db)
-            and abs(after_db - db) <= 0.25
+            and abs(after_db - db) <= 0.65
         )
     )
-    return ok, {"solver": solver, "after_db": after_db, "after_display": now["level_display"]}
+    return ok, {
+        "after_db": after_db,
+        "after_display": after_disp,
+        "solver": {"method": "ax_send_knob_step", "steps": steps, "display_after": after_disp},
+    }
 
 
 def set_send_level(track_name: str, send_index_or_bus: int | str, db: float) -> dict[str, Any]:
@@ -694,10 +743,10 @@ def _open_add_send_menu(app: Any, track: str) -> Any:
         if nxt is None:
             raise RuntimeError("No send slot control found")
         hdr = nxt["button"]
-    _ax_thread(lambda: _press(hdr), 6)
+    threading.Thread(target=lambda: _press(hdr), daemon=True).start()
     menu = None
-    for _ in range(30):
-        time.sleep(0.15)
+    for _ in range(35):
+        time.sleep(0.05)
         menu = _find_send_menu(app)
         if menu is not None:
             break
@@ -1162,10 +1211,10 @@ def _open_slot_menu(app: Any, track: str, slot: int) -> tuple[Any, dict[str, Any
         raise ValueError(f"Send slot {slot} out of range (1..{min(8, len(rows))})")
     row = rows[slot - 1]
     btn = row["button"]
-    _ax_thread(lambda: _press(btn), 6)
+    threading.Thread(target=lambda: _press(btn), daemon=True).start()
     menu = None
-    for _ in range(30):
-        time.sleep(0.15)
+    for _ in range(35):
+        time.sleep(0.05)
         menu = _find_send_menu(app)
         if menu is not None:
             break
@@ -1186,8 +1235,8 @@ def _menu_items_flat(menu: Any, depth: int = 0) -> list[Any]:
 
 
 def _menu_press_item(item: Any) -> None:
-    _ax_thread(lambda: _press(item), 6)
-    time.sleep(0.6)
+    _ax_thread(lambda: _press(item), 1.5)
+    time.sleep(0.25)
 
 
 def _bus_label_matches(title: str, bus_name: str) -> bool:
