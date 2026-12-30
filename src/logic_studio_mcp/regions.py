@@ -828,7 +828,12 @@ def _ensure_more(app_el: Any, expanded: bool) -> bool | None:
         return None
     if state != expanded:
         _press(disc)
-        time.sleep(0.4)
+        deadline = time.monotonic() + 0.5
+        while time.monotonic() < deadline:
+            time.sleep(0.04)
+            cur = _more_state(app_el)[1]
+            if cur == expanded:
+                return cur
     return _more_state(app_el)[1]
 
 

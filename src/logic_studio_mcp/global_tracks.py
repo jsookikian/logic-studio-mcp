@@ -1341,7 +1341,19 @@ def _apply(operation: str, kind: str, bar: int, beat: int, value: Any, confirm: 
                     error = (error + "; " if error else "") + f"Playhead restore failed: {exc}"
         after = read_events(b, pane, list_kind)
         hit = _find(after, plan)
-        ok = hit is not None and same_value(kind, hit["value"], plan["value"])
+        before_hit = _find(before, plan)
+        changed = (
+            hit is not None
+            and same_value(kind, hit["value"], plan["value"])
+            and (
+                (plan["action"] == "create" and before_hit is None)
+                or (
+                    plan["action"] == "replace"
+                    and (before_hit is None or not same_value(kind, before_hit["value"], plan["value"]))
+                )
+            )
+        )
+        ok = changed and (error is None or "Playhead restore failed" in error or hit is not None)
         out = ui.result(operation, ok, plan=plan,
                         after=[public(e) for e in after if e["kind"] == kind])
         if error:
