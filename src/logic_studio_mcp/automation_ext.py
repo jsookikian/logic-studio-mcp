@@ -83,6 +83,23 @@ def resolve_parameter(items: list[dict[str, Any]], spec: dict[str, Any]) -> list
                 if pn == plugin or unnumbered == plugin:
                     hits.append(i)
                     break
+    if len(hits) > 1:
+        # Logic often lists the currently-selected parameter twice (header + list); deduplicate identical paths
+        uniq: list[dict[str, Any]] = []
+        seen_p: set[tuple[str, ...]] = set()
+        for h in hits:
+            k = tuple(ui.norm(x) for x in h["path"])
+            if k not in seen_p:
+                seen_p.add(k)
+                uniq.append(h)
+        hits = uniq
+        if len(hits) > 1:
+            # Prefer explicit 'Main > <param> > Absolute' or shortest top-level exact path
+            abs_hits = [h for h in hits if ui.norm(h["path"][-1]) == "absolute"]
+            if len(abs_hits) == 1:
+                hits = abs_hits
+            else:
+                hits = [min(hits, key=lambda h: len(h["path"]))]
     if len(hits) != 1:
         raise ValueError(
             f"Automation parameter {spec} {'is ambiguous' if hits else 'was not found'}. "

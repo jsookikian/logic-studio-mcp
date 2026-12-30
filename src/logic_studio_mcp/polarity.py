@@ -43,7 +43,8 @@ def _inspector_strip(app: Any, track: str) -> tuple[Any, str]:
 
     walk(insp, 0)
     q = track.strip().lower()
-    hit = next((s for s in strips if str(R._attr(s, "AXDescription") or "").strip().lower() == q), None)
+    aliases = {q} | ({"output", "stereo out", "stereo output"} if q in ("stereo out", "stereo output") else set())
+    hit = next((s for s in strips if str(R._attr(s, "AXDescription") or "").strip().lower() in aliases), None)
     if hit is None:
         mixer = next((c for c in R._children(win) if R._attr(c, "AXDescription") == "Mixer"), None)
         if mixer is not None:
@@ -56,7 +57,7 @@ def _inspector_strip(app: Any, track: str) -> tuple[Any, str]:
                     for k in R._children(e):
                         walk_m(k, d + 1)
             walk_m(mixer, 0)
-            hit = next((s for s in mstrips if str(R._attr(s, "AXDescription") or "").strip().lower() == q), None)
+            hit = next((s for s in mstrips if str(R._attr(s, "AXDescription") or "").strip().lower() in aliases), None)
     if hit is None:
         raise ValueError(f"Track {track!r} not found in Inspector strips: {[R._attr(s, 'AXDescription') for s in strips]}")
     return hit, str(R._attr(hit, "AXDescription")).strip()
@@ -76,7 +77,10 @@ def _strip_plugin_groups(strip: Any) -> list[tuple[str, Any]]:
 
 
 def _plugins(track: str) -> list[dict[str, Any]]:
-    return P.inspector_track_plugins(track) or []
+    res = P.inspector_track_plugins(track) or []
+    if not res and track.strip().lower() in ("stereo out", "stereo output"):
+        res = P.inspector_track_plugins("Output") or []
+    return res
 
 
 def _find_gain(track: str) -> int | None:

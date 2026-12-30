@@ -683,7 +683,7 @@ def create_tracks(track_type: str, count: int = 1, channel_format: str | None = 
     applied: dict[str, Any] = {}
     try:
         ctrls = _dialog_controls(b, dlg)
-        type_words = {"audio": ("audio",), "software_instrument": ("software instrument", "midi"),
+        type_words = {"audio": ("audio", "mic or line", "guitar or bass"), "software_instrument": ("software instrument", "midi"),
                       "external_midi": ("external midi", "midi")}[t]
         btn = next((c for c in ctrls if c["role"] in ("AXButton", "AXRadioButton")
                     and any(w == _label(c) for w in type_words)), None)
@@ -817,13 +817,36 @@ def set_stack_collapsed(stack_track: str, collapsed: bool = True, confirm: bool 
     if tri is None:
         raise RuntimeError(f"No disclosure triangle on {resolved!r}; is it a track stack?")
     before_names = _names(app)
+    def _find_tri() -> Any:
+        hh, _ = _find_header(app, resolved)
+        tr = next((c for c in _children(hh) if _attr(c, "AXRole") in ("AXDisclosureTriangle", "AXButton")
+                   and "disclos" in norm(f"{_attr(c, 'AXDescription') or ''} {_attr(c, 'AXSubrole') or ''}")), None)
+        if tr is None:
+            tr = next((c for c in _children(hh) if _attr(c, "AXRole") == "AXDisclosureTriangle"), None)
+        return tr
+
     expanded = bool(_attr(tri, "AXValue"))
     if expanded == bool(collapsed):
-        from .appearance import _press
+        from .appearance import _press, _rect, _click
+        import ApplicationServices as _AS
         _press(tri)
         time.sleep(0.3)
+        tri2 = _find_tri() or tri
+        if bool(_attr(tri2, "AXValue")) == bool(collapsed):
+            try:
+                _AS.AXUIElementSetAttributeValue(tri2, "AXValue", 0 if collapsed else 1)
+                time.sleep(0.3)
+            except Exception:
+                pass
+        tri2 = _find_tri() or tri2
+        if bool(_attr(tri2, "AXValue")) == bool(collapsed):
+            r = _rect(tri2)
+            if r is not None:
+                _click(r[0] + r[2] / 2.0, r[1] + r[3] / 2.0)
+                time.sleep(0.35)
     after_names = _names(app)
-    tri_after = bool(_attr(tri, "AXValue"))
+    tri_final = _find_tri() or tri
+    tri_after = bool(_attr(tri_final, "AXValue"))
     ok = tri_after != bool(collapsed)
     return {"ok": ok, "dry_run": False, "plan": plan, "expanded_before": expanded, "expanded_after": tri_after,
             "tracks_before": before_names, "tracks_after": after_names, "verified": ok, "live_verified": LIVE_VERIFIED}
