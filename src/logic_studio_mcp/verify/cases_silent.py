@@ -97,19 +97,29 @@ def c_set_eq(ctx: Ctx) -> None:
     _ensure_eq(ctx)
     before = ctx.call("get_channel_eq_band", track_name=ctx.track_a, band="peak1")
     try:
-        res = ctx.call("set_channel_eq_band", track_name=ctx.track_a, band="peak1", parameter="gain", value=3.0)
+        res = ctx.call("set_channel_eq_band", track_name=ctx.track_a, band="peak1", parameter="gain", value_display="+3.0 dB")
         time.sleep(0.4)
         after = ctx.call("get_channel_eq_band", track_name=ctx.track_a, band="peak1")
         ctx.note("eq", {"before": before, "after": after, "route": res.get("route") if isinstance(res, dict) else None})
-        # Proxy: re-read the band through get_channel_eq_band (OSC echo or AX Controls view).
-        txt = str(after)
-        ok = "3" in txt
+        # Re-read the band and check only its displayed gain (OSC echo or AX Controls view).
+        from ..osc_surface import parse_display_number
+        params = after.get("parameters") if isinstance(after, dict) else None
+        gain = None
+        if isinstance(params, dict):
+            gain = (params.get("gain") or {}).get("display")
+        elif isinstance(params, list):
+            for p_ in params:
+                if "gain" in str(p_.get("name", "")).lower():
+                    gain = p_.get("value_description")
+                    break
+        number = parse_display_number(str(gain))[0] if gain is not None else None
+        ok = number is not None and abs(number - 3.0) <= 0.3
         cs.expect_write(res, "set_channel_eq_band", ok, noop_ok=True)
         check(isinstance(res, dict) and res.get("ok") is not False, f"set_channel_eq_band failed: {res}")
         check(ok, f"Peak 1 gain read-back does not show +3 dB: {after}")
     finally:
         try:
-            ctx.call("set_channel_eq_band", track_name=ctx.track_a, band="peak1", parameter="gain", value=0.0)
+            ctx.call("set_channel_eq_band", track_name=ctx.track_a, band="peak1", parameter="gain", value_display="0.0 dB")
         except Exception:
             pass
         try:

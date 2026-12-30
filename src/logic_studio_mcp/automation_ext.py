@@ -93,13 +93,12 @@ def resolve_parameter(items: list[dict[str, Any]], spec: dict[str, Any]) -> list
                 seen_p.add(k)
                 uniq.append(h)
         hits = uniq
-        if len(hits) > 1:
-            # Prefer explicit 'Main > <param> > Absolute' or shortest top-level exact path
-            abs_hits = [h for h in hits if ui.norm(h["path"][-1]) == "absolute"]
-            if len(abs_hits) == 1:
-                hits = abs_hits
-            else:
-                hits = [min(hits, key=lambda h: len(h["path"]))]
+        if len(hits) > 1 and kind in ("volume", "pan"):
+            # Volume and Pan have synonym aliases; prefer the canonical name at the same menu level.
+            canonical = [h for h in hits if ui.norm(h["title"]) == kind]
+            levels = {tuple(ui.norm(x) for x in h["path"][:-1]) for h in hits}
+            if len(canonical) == 1 and len(levels) == 1:
+                hits = canonical
     if len(hits) != 1:
         raise ValueError(
             f"Automation parameter {spec} {'is ambiguous' if hits else 'was not found'}. "
@@ -335,6 +334,16 @@ def _show_lane(b: Any, track: str) -> tuple[Any, str, Any]:
         b.sleep(0.2)
     h, name = _header(b, track)
     c = _parameter_control(b, h)
+    if c is None and not vis:
+        # Logic can take longer than the initial wait to rebuild track headers after showing automation.
+        import time
+        deadline = time.monotonic() + 2.0
+        while c is None and time.monotonic() < deadline:
+            b.sleep(0.2)
+            h, name = _header(b, track)
+            nodes = ui.walk(b, h, depth=4, budget=150)
+            c = ui.find_control(b, nodes, ("Automation Parameter", "Displayed Parameter", "Automation Param",
+                                           "Displayed Par.", "Automation parameter menu"))
     if c is None:
         raise RuntimeError(f"Automation Parameter popup not found in track header {name!r}")
     return h, name, c
@@ -343,7 +352,11 @@ def _show_lane(b: Any, track: str) -> tuple[Any, str, Any]:
 def _checked(b: Any, c: Any) -> list[str] | None:
     data = pm.read_popup(b, c)
     ch = data.get("checked_paths") or []
-    return list(ch[0]) if len(ch) == 1 else None
+    unique: list[list[str]] = []
+    for p in ch:
+        if not any([ui.norm(x) for x in p] == [ui.norm(x) for x in q] for q in unique):
+            unique.append(list(p))
+    return unique[0] if len(unique) == 1 else None
 
 
 def _set_lane(b: Any, track: str, spec: dict[str, Any]) -> dict[str, Any]:
@@ -353,8 +366,19 @@ def _set_lane(b: Any, track: str, spec: dict[str, Any]) -> dict[str, Any]:
     ui.press_popup_item(b, c, path)
     _, _, c2 = _show_lane(b, name)
     after = _checked(b, c2)
+    verified = pm.paths_equal(after, path)
+    if after is None:
+        # Logic exposes the displayed parameter directly on the popup. Use it only when no single
+        # checked menu path was found; relative automation must never verify as absolute.
+        displayed = ui.norm(b.attr(c2, "AXValue"))
+        equivalents = {" > ".join(ui.norm(x) for x in path)}
+        if spec["kind"] in ("volume", "pan"):
+            equivalents.add(ui.norm(spec["name"]))
+        if displayed and displayed in equivalents:
+            after = [str(b.attr(c2, "AXValue"))]
+            verified = True
     return {"track": name, "requested_path": path, "shown": after,
-            "verified": pm.paths_equal(after, path)}
+            "verified": verified}
 
 
 def show_automation_lane(track_name: str, parameter: str = "volume", plugin: str | None = None,
