@@ -1,0 +1,316 @@
+"""Verification cases: project, mixer/MCU, transport, tracks, markers, history, reload."""
+from __future__ import annotations
+
+import time
+from pathlib import Path
+from typing import Any
+
+from . import observe as obs
+from .model import Case, Ctx, SkipCase, check
+
+CASES: list[Case] = []
+
+
+def case(tool: str, **kw: Any):
+    def deco(fn):
+        CASES.append(Case(tool=tool, run=fn, module=kw.pop("module", fn.__module__.rsplit(".", 1)[-1]), **kw))
+        return fn
+    return deco
+
+
+def _close(a: Any, b: float, tol: float) -> bool:
+    try:
+        return abs(float(a) - b) <= tol
+    except Exception:
+        return False
+
+
+def _parse_db(text: Any) -> float | None:
+    s = str(text or "").replace("dB", "").strip()
+    if s in ("-inf", "-∞", "−∞"):
+        return -144.0
+    try:
+        return float(s.replace("−", "-").replace("+", ""))
+    except Exception:
+        return None
+
+
+# ---------------------------------------------------------------- project / session
+@case("get_open_project", order=1)
+def c_get_open_project(ctx: Ctx) -> None:
+    res = ctx.call("get_open_project")
+    st = obs.open_project_state()
+    check(isinstance(res, dict), "result is not a dict")
+    check(res.get("running") is True, f"Logic not reported running: {res}")
+    check(res.get("open") is True, f"no project reported open: {res}")
+    check(st.get("open") is True, "independent AX read says no project open")
+    title = str(res.get("title") or "")
+    check(title, "empty window title")
+    check("_lsm_verify_scratch" in (title + str(res.get("project_path") or "")).replace("/", ":"),
+          f"open project is not the scratch project: {title!r}")
+    ctx.note("title", title)
+
+
+@case("save_project", order=90)
+def c_save_project(ctx: Ctx) -> None:
+    st = obs.open_project_state()
+    check("_lsm_verify_scratch" in str(st.get("project_path") or st.get("title")), "not on scratch; refusing to save")
+    before = obs.project_data_mtime(ctx.scratch)
+    # make the scratch dirty in a harmless way
+    ctx.call("set_playhead", bar=3)
+    res = ctx.call("save_project", sync_template=False)
+    after = obs.project_data_mtime(ctx.scratch)
+    ctx.note("save_result", res)
+    ctx.note("mtime", {"before": before, "after": after})
+    check(isinstance(res, dict), "save_project did not return a dict")
+    check(after >= before and after > 0, "ProjectData file missing after save")
+    dirty = obs.open_project_state().get("dirty")
+    check(dirty in (False, None), f"File > Save still enabled after save (dirty={dirty})")
+    check(res.get("template_synced") in (False, None), "template was synced although sync_template=False")
+
+
+@case("open_project", order=91)
+def c_open_project(ctx: Ctx) -> None:
+    res = ctx.call("open_project", project_path=str(ctx.scratch))
+    st = obs.open_project_state()
+    ctx.note("open_result", res)
+    check(st.get("open") is True, "no project open after open_project")
+    check("_lsm_verify_scratch" in (str(st.get("title")) + str(st.get("project_path"))),
+          f"scratch not frontmost after open_project: {st}")
+    err = ctx.call_expect_error("open_project", project_path=str(ctx.run_dir / "does_not_exist.logicx"))
+    check(err, "open_project accepted a missing project path")
+
+
+@case("close_project_without_saving", order=95)
+def c_close_project(ctx: Ctx) -> None:
+    st = obs.open_project_state()
+    check("_lsm_verify_scratch" in (str(st.get("title")) + str(st.get("project_path"))), "not on scratch; refusing to close")
+    res = ctx.call("close_project_without_saving")
+    time.sleep(0.5)
+    after = obs.open_project_state()
+    ctx.note("close_result", res)
+    check(after.get("open") is False, f"project still open after close: {after}")
+    from ..save import open_project
+    r = open_project(str(ctx.scratch), timeout_s=40.0)
+    check(r.get("ok"), f"could not reopen scratch after close test: {r.get('error')}")
+    time.sleep(1.0)
+    obs_st = obs.open_project_state()
+    check(obs_st.get("open"), "scratch not open after reopen")
+
+
+@case("reload_server", order=2)
+def c_reload(ctx: Ctx) -> None:
+    before = sorted(ctx.tools)
+    res = ctx.call("reload_server")
+    ctx.note("reload", res)
+    check(isinstance(res, dict), "reload_server did not return a dict")
+    check(res.get("ok") is True, f"reload failed: {res.get('errors')}")
+    import logic_studio_mcp.server as srv
+    after = sorted(srv.mcp._tool_manager._tools)
+    check(set(before) <= set(after), f"tools disappeared after reload: {sorted(set(before) - set(after))}")
+    ctx.tools.update(srv.mcp._tool_manager._tools)
+
+
+# ---------------------------------------------------------------- MCU mixer
+def _chan(ctx: Ctx) -> int:
+    ch = obs.mcu_channel_for(ctx.track_a)
+    if ch is None:
+        raise SkipCase(f"fixture track {ctx.track_a!r} is not visible on the current MCU bank")
+    return ch
+
+
+@case("get_mixer_state", order=5)
+def c_get_mixer_state(ctx: Ctx) -> None:
+    res = ctx.call("get_mixer_state")
+    check(isinstance(res, dict), "not a dict")
+    chans = res.get("channels")
+    check(isinstance(chans, list) and len(chans) == 8, "channels is not a list of 8")
+    for c in chans:
+        check(isinstance(c, dict) and "name" in c and "fader_raw" in c, f"bad channel entry {c}")
+        check(isinstance(c.get("mute"), bool) and isinstance(c.get("solo"), bool), "mute/solo not bool")
+    m = res.get("master_readonly")
+    check(isinstance(m, dict) and isinstance(m.get("fader_raw"), int), "master_readonly missing")
+    strips = [s["name"] for s in obs.mixer_strips()]
+    names = [str(c.get("name") or "") for c in chans if c.get("name")]
+    ctx.note("mcu_names", names)
+    ctx.note("ax_strips", strips)
+    check(names, "MCU LCD shows no channel names")
+    check(isinstance(res.get("transport"), dict), "transport missing")
+
+
+@case("set_fader_db", order=20, requires=("tracks",))
+def c_set_fader(ctx: Ctx) -> None:
+    ch = _chan(ctx)
+    strip0 = obs.mixer_strip(ctx.track_a) or {}
+    orig = _parse_db(strip0.get("volume"))
+    try:
+        for target in (-6.0, -2.5):
+            ctx.call("set_fader_db", channel=ch, db=target)
+            time.sleep(0.3)
+            vol = (obs.mixer_strip(ctx.track_a) or {}).get("volume")
+            got = _parse_db(vol)
+            ctx.note(f"fader_{target}", vol)
+            check(got is not None and abs(got - target) <= 0.3, f"AX volume {vol!r} != requested {target} dB")
+        err = ctx.call_expect_error("set_fader_db", channel=9, db=0.0)
+        check(err, "set_fader_db accepted channel 9 (Master)")
+    finally:
+        if orig is not None and orig > -100:
+            ctx.call("set_fader_db", channel=ch, db=orig)
+
+
+@case("set_pan", order=21, requires=("tracks",))
+def c_set_pan(ctx: Ctx) -> None:
+    ch = _chan(ctx)
+    try:
+        for target in (-20, 25, 0):
+            ctx.call("set_pan", channel=ch, pan=target)
+            time.sleep(0.3)
+            st = obs.mcu_state()
+            got = st["channels"][ch - 1].get("pan")
+            ctx.note(f"pan_{target}", got)
+            check(got is not None and abs(int(got) - target) <= 2, f"pan read-back {got} != {target}")
+    finally:
+        ctx.call("set_pan", channel=ch, pan=0)
+
+
+@case("set_mute", order=22, requires=("tracks",))
+def c_set_mute(ctx: Ctx) -> None:
+    ch = _chan(ctx)
+    try:
+        for want in (True, False):
+            ctx.call("set_mute", channel=ch, mute=want)
+            time.sleep(0.3)
+            got = (obs.mixer_strip(ctx.track_a) or {}).get("mute")
+            ctx.note(f"mute_{want}", got)
+            check(got is want, f"AX mute {got} != {want}")
+    finally:
+        ctx.call("set_mute", channel=ch, mute=False)
+
+
+@case("set_solo", order=23, requires=("tracks",))
+def c_set_solo(ctx: Ctx) -> None:
+    ch = _chan(ctx)
+    try:
+        for want in (True, False):
+            ctx.call("set_solo", channel=ch, solo=want)
+            time.sleep(0.3)
+            got = (obs.mixer_strip(ctx.track_a) or {}).get("solo")
+            ctx.note(f"solo_{want}", got)
+            check(got is want, f"AX solo {got} != {want}")
+    finally:
+        ctx.call("set_solo", channel=ch, solo=False)
+
+
+@case("bank_channels", order=24)
+def c_bank(ctx: Ctx) -> None:
+    before = [c.get("name") for c in obs.mcu_state().get("channels", [])]
+    n_before = len(obs.track_names())
+    ctx.call("bank_channels", direction="right", step=1)
+    time.sleep(0.4)
+    mid = [c.get("name") for c in obs.mcu_state().get("channels", [])]
+    ctx.call("bank_channels", direction="left", step=1)
+    time.sleep(0.4)
+    back = [c.get("name") for c in obs.mcu_state().get("channels", [])]
+    ctx.note("bank", {"before": before, "right1": mid, "back": back})
+    check(len(obs.track_names()) == n_before, "track count changed while banking")
+    total = len([s for s in obs.mixer_strips() if s["name"].lower() not in ("master", "stereo out", "output 1-2")])
+    if total > 8:
+        check(mid != before, "banking right did not change the visible MCU channels")
+    check(back == before, f"banking left did not restore the bank: {back} != {before}")
+
+
+@case("transport", order=25)
+def c_transport(ctx: Ctx) -> None:
+    try:
+        ctx.call("transport", action="play")
+        time.sleep(0.6)
+        st = obs.mcu_state()
+        ctx.note("playing", st.get("transport"))
+        check(st["transport"].get("playing") is True, "MCU PLAY LED not lit after play")
+        ctx.call("transport", action="stop")
+        time.sleep(0.5)
+        st = obs.mcu_state()
+        check(st["transport"].get("playing") is False, "still playing after stop")
+        cyc0 = bool(st["transport"].get("cycle"))
+        ctx.call("transport", action="cycle")
+        time.sleep(0.4)
+        cyc1 = bool(obs.mcu_state()["transport"].get("cycle"))
+        check(cyc1 != cyc0, "cycle LED did not toggle")
+        ctx.call("transport", action="cycle")
+        time.sleep(0.4)
+        check(bool(obs.mcu_state()["transport"].get("cycle")) == cyc0, "cycle not restored")
+        err = ctx.call_expect_error("transport", action="fly")
+        check(err, "invalid transport action was accepted")
+    finally:
+        ctx.call("transport", action="stop")
+
+
+# ---------------------------------------------------------------- playhead / cycle
+@case("get_playhead", order=6)
+def c_get_playhead(ctx: Ctx) -> None:
+    res = ctx.call("get_playhead")
+    ind = obs.playhead()
+    check(isinstance(res, dict) and all(isinstance(res.get(k), int) for k in ("bar", "beat")), f"bad playhead {res}")
+    check(res["bar"] == ind["bar"] and res["beat"] == ind["beat"], f"playhead mismatch {res} vs {ind}")
+
+
+@case("set_playhead", order=10)
+def c_set_playhead(ctx: Ctx) -> None:
+    orig = obs.playhead()
+    try:
+        for bar in (5, 9):
+            ctx.call("set_playhead", bar=bar, beat=1)
+            time.sleep(0.3)
+            ph = obs.playhead()
+            ctx.note(f"playhead_{bar}", ph)
+            check(ph["bar"] == bar and ph["beat"] == 1, f"playhead {ph} != bar {bar}")
+    finally:
+        ctx.call("set_playhead", bar=max(1, int(orig.get("bar") or 1)), beat=1)
+
+
+def _cycle_locators() -> dict[str, Any]:
+    from ..plugins import _attr, _children
+    r = obs._regions_mod()
+    _, lcd = r._get_control_bar_and_lcd(obs.logic_app())
+    out: dict[str, Any] = {}
+    try:
+        left, right = r._find_cycle_locators(lcd)
+    except Exception as exc:
+        return {"error": str(exc)}
+    for label, grp in (("left", left), ("right", right)):
+        vals = {}
+        for k in _children(grp):
+            d = str(_attr(k, "AXDescription") or "")
+            v = _attr(k, "AXValue")
+            if d and v is not None:
+                try:
+                    vals[d] = int(round(float(v)))
+                except Exception:
+                    pass
+        out[label] = vals
+    return out
+
+
+@case("set_cycle_range", order=11)
+def c_cycle(ctx: Ctx) -> None:
+    before = _cycle_locators()
+    cyc0 = bool(obs.mcu_state()["transport"].get("cycle"))
+    try:
+        ctx.call("set_cycle_range", start_bar=3, end_bar=7, enabled=True)
+        time.sleep(0.4)
+        loc = _cycle_locators()
+        ctx.note("locators", {"before": before, "after": loc})
+        check(loc.get("left", {}).get("bar") == 3, f"left locator {loc.get('left')} != bar 3")
+        check(loc.get("right", {}).get("bar") == 7, f"right locator {loc.get('right')} != bar 7")
+        check(bool(obs.mcu_state()["transport"].get("cycle")) is True, "cycle not enabled")
+        ctx.call("set_cycle_range", start_bar=3, end_bar=7, enabled=False)
+        time.sleep(0.3)
+        check(bool(obs.mcu_state()["transport"].get("cycle")) is False, "cycle not disabled")
+    finally:
+        lb = before.get("left", {}).get("bar")
+        rb = before.get("right", {}).get("bar")
+        if lb and rb and rb > lb:
+            try:
+                ctx.call("set_cycle_range", start_bar=lb, end_bar=rb, enabled=cyc0)
+            except Exception:
+                pass
