@@ -139,7 +139,22 @@ def list_track_sends(track_name: str) -> dict[str, Any]:
         ctrl = _osc_controller_or_none()
         if ctrl is None:
             return RouteResult(route="osc", status="not_applicable", sent=False, detail="OSC surface inactive")
-        return ctrl.list_sends(track_name)
+        res = ctrl.list_sends(track_name)
+        sends = (res.data or {}).get("sends") if isinstance(res.data, dict) else None
+        if sends and any(s.get("bypassed") is None for s in sends if isinstance(s, dict)):
+            try:
+                _, app_el = _get_logic_app(activate=False)
+                strip, _ = _find_channel_strip(app_el, track_name)
+                ax_sends = _get_strip_sends(strip)
+                by_idx = {int(s["index"]): bool(s["bypassed"]) for s in ax_sends if "index" in s}
+                for s in sends:
+                    if isinstance(s, dict) and s.get("bypassed") is None:
+                        idx = s.get("index") or s.get("slot")
+                        if idx is not None and int(idx) in by_idx:
+                            s["bypassed"] = by_idx[int(idx)]
+            except Exception:
+                pass
+        return res
 
     def _via_ax() -> RouteResult:
         _, app_el = _get_logic_app(activate=False)
@@ -372,22 +387,30 @@ def _set_send_level_via_ax(
             _set_attr(knob, "AXValue", mx_f)
             steps += 1
             cur_db, cur_disp = _cur_db()
-        # Coarse burst + fine convergence (each AXValue write steps ~1.0 dB)
-        for _round in range(6):
+        # Dampened burst + 1-step fine convergence (Logic send knob dB/step is non-linear)
+        for _round in range(28):
             if cur_db is None or math.isinf(cur_db):
                 _set_attr(knob, "AXValue", mx_f)
                 steps += 1
                 cur_db, cur_disp = _cur_db()
                 continue
             diff = target_db - cur_db
-            if abs(diff) <= 0.6:
+            if abs(diff) <= 0.55:
                 break
-            n = max(1, min(110, int(round(abs(diff)))))
+            if abs(diff) > 12.0:
+                n = max(1, min(16, int(abs(diff) // 3)))
+            elif abs(diff) > 3.0:
+                n = max(1, min(6, int(abs(diff) // 2)))
+            else:
+                n = 1
             val_to_write = mx_f if diff > 0 else mn_f
+            prev_db = cur_db
             for _ in range(n):
                 _set_attr(knob, "AXValue", val_to_write)
                 steps += 1
             cur_db, cur_disp = _cur_db()
+            if cur_db == prev_db:
+                break
 
     time.sleep(0.05)
     _, now = _read_send(matched, send_index_or_bus)
@@ -419,7 +442,11 @@ def set_send_level(track_name: str, send_index_or_bus: int | str, db: float) -> 
         ctrl = _osc_controller_or_none()
         if ctrl is None:
             return RouteResult(route="osc", status="not_applicable", sent=False, detail="OSC surface inactive")
-        return ctrl.set_send_level(track_name, send_index_or_bus, db)
+        res = ctrl.set_send_level(track_name, send_index_or_bus, db)
+        if res.status == "unverified" and isinstance(res.data, dict):
+            if not res.data.get("verified") and res.data.get("after_display") == res.data.get("before_display"):
+                return RouteResult(route="osc", status="not_applicable", sent=False, detail=res.detail or "OSC send echo missing; falling back to ax_mcu")
+        return res
 
     def _via_ax_mcu() -> RouteResult:
         data = _set_send_level_ax_mcu(track_name, send_index_or_bus, db)
@@ -745,8 +772,8 @@ def _open_add_send_menu(app: Any, track: str) -> Any:
         hdr = nxt["button"]
     threading.Thread(target=lambda: _press(hdr), daemon=True).start()
     menu = None
-    for _ in range(35):
-        time.sleep(0.05)
+    for _ in range(60):
+        time.sleep(0.025)
         menu = _find_send_menu(app)
         if menu is not None:
             break
@@ -776,6 +803,7 @@ def add_track_send(track_name: str, bus: str | int, db: float | None = None, slo
     if not 1 <= slot <= 8:
         raise ValueError("slot must be 1..8")
     error = None
+    app = None
     try:
         if slot <= len(before):
             raise RuntimeError(f"Send slot {slot} on {nm} is already assigned to {before[slot-1]['bus']}")
@@ -799,8 +827,8 @@ def add_track_send(track_name: str, bus: str | int, db: float | None = None, slo
         error = str(exc)
     finally:
         try:
-            app, _, _ = _inspector_strip(nm)
-            _close_send_menus(app)
+            if app is not None:
+                _close_send_menus(app)
         except Exception:
             pass
     _, after = _assigned_sends(nm)
@@ -1107,16 +1135,29 @@ def _inspector_strip(track_name: str, *, _select_fn=None) -> tuple[Any, Any, str
     if hit is not None:
         return app, hit[0], hit[1]
 
-    # Inspector currently shows a different track: select target track first and re-scan.
-    selector = _select_fn
-    if selector is None:
-        from .regions import select_track
-        selector = select_track
-    try:
-        selector(track_name)
-        time.sleep(0.25)
-    except Exception:
-        pass
+    # Inspector currently shows a different track: try fast native AX track header select first (avoids 2.5s OSC wait).
+    if _select_fn is not None:
+        try:
+            _select_fn(track_name)
+            time.sleep(0.15)
+        except Exception:
+            pass
+    else:
+        selected_ax = False
+        try:
+            from .architecture import _select_headers
+            _select_headers(app, [track_name])
+            time.sleep(0.12)
+            selected_ax = True
+        except Exception:
+            pass
+        if not selected_ax:
+            try:
+                from .regions import select_track
+                select_track(track_name)
+                time.sleep(0.2)
+            except Exception:
+                pass
 
     win = _get_main_window(app)
     insp = next((c for c in _children(win) if _attr(c, "AXDescription") == _L("Inspector")), None)
@@ -1205,13 +1246,14 @@ def _close_send_menus(app: Any) -> None:
         m = _find_send_menu(app)
         if m is None:
             return
-        _ax_thread(lambda: AS.AXUIElementPerformAction(m, "AXCancel"), 5)
-        time.sleep(0.4)
+        _ax_thread(lambda: AS.AXUIElementPerformAction(m, "AXCancel"), 0.25)
+        time.sleep(0.08)
 
 
-def _open_slot_menu(app: Any, track: str, slot: int) -> tuple[Any, dict[str, Any]]:
+def _open_slot_menu(app: Any, track: str, slot: int, strip: Any = None) -> tuple[Any, dict[str, Any]]:
     _close_send_menus(app)
-    _, strip, _nm = _inspector_strip(track)
+    if strip is None:
+        _, strip, _nm = _inspector_strip(track)
     rows = _send_slot_rows(strip)
     if slot < 1 or slot > min(8, len(rows)):
         raise ValueError(f"Send slot {slot} out of range (1..{min(8, len(rows))})")
@@ -1292,13 +1334,13 @@ def set_send_position(track_name: str, slot: int, position: str) -> dict[str, An
         raise ValueError(f"position must be one of {list(_SEND_POS_TITLES)}")
     title = _SEND_POS_TITLES[key]
     slot = int(slot)
-    app, _strip, nm = _inspector_strip(track_name)
+    app, strip, nm = _inspector_strip(track_name)
     before = None
     after = None
     error = None
     bus = None
     try:
-        menu, row = _open_slot_menu(app, nm, slot)
+        menu, row = _open_slot_menu(app, nm, slot, strip=strip)
         if not row["assigned"]:
             raise ValueError(f"Send slot {slot} on {nm} is empty")
         bus = row["bus"]
@@ -1306,8 +1348,7 @@ def set_send_position(track_name: str, slot: int, position: str) -> dict[str, An
         if not before.get(title):
             item = next(it for it in _children(menu) if _attr(it, "AXTitle") == title)
             _menu_press_item(item)
-        _close_send_menus(app)
-        menu, row = _open_slot_menu(app, nm, slot)
+        menu, row = _open_slot_menu(app, nm, slot, strip=strip)
         after = _slot_position_marks(menu)
     except Exception as exc:
         error = str(exc)

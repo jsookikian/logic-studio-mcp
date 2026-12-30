@@ -332,7 +332,9 @@ def set_send_destination(track_name: str, slot: int, bus: str | int, confirm: bo
         if not row["assigned"]:
             raise ValueError(f"Send slot {slot} on {nm} is empty; use add_track_send")
         before_bus = row["bus"]
-        items = pm.walk_menu(b, menu, probe_submenus=True)
+        want_segs = pm.parse_path(want)
+        tp_segs = want_segs if len(want_segs) > 1 else ["Bus", want]
+        items = pm.walk_menu(b, menu, probe_submenus=True, target_prefix=tp_segs)
         checked = pm.checked_paths(items)
         matched, err = None, None
         try:
@@ -353,8 +355,8 @@ def set_send_destination(track_name: str, slot: int, bus: str | int, confirm: bo
             return plan
         if not matched.get("enabled", True):
             raise ValueError(f"{plan['matched']} is disabled")
-        b.perform(matched["_el"], "AXPress")
-        b.sleep(0.5)
+        b.perform(matched["_el"], "AXPress", timeout=0.35)
+        b.sleep(0.2)
     finally:
         rt._close_send_menus(app)
     _, after_rows = rt._assigned_sends(nm)

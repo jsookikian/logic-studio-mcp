@@ -790,7 +790,8 @@ class TouchOSCController:
         if not self.link.send(f"/{page}", [1.0]):
             return None
         echo = self.link.wait_for_echo(wait_address, after_seq=seq, timeout_s=self.page_wait_s)
-        self.link.wait_quiet(after_seq=seq, quiet_s=self.quiet_window_s, max_wait_s=self.quiet_max_s)
+        if echo is not None or self.link.sequence() > seq:
+            self.link.wait_quiet(after_seq=seq, quiet_s=self.quiet_window_s, max_wait_s=self.quiet_max_s)
         return echo
 
     def _latest_text(self, address: str) -> str | None:

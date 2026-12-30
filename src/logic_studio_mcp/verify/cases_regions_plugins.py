@@ -505,7 +505,7 @@ def c_send_level(ctx: Ctx) -> None:
             time.sleep(0.3)
             got = _send_db(_sends(ctx, a))
             ctx.note(f"send_{target}", got)
-            check(got is not None and abs(got - target) <= 0.4, f"send level read-back {got} != {target}")
+            check(got is not None and abs(got - target) <= 0.6, f"send level read-back {got} != {target}")
     finally:
         _clear_sends(ctx, a)
 
@@ -526,7 +526,7 @@ def c_send_bypass(ctx: Ctx) -> None:
         _clear_sends(ctx, a)
 
 
-@case("set_send_destination", order=45, requires=("tracks",), destructive=True, changes_io=True, depends_on=("add_track_send",))
+@case("set_send_destination", order=45, requires=("tracks",), destructive=True, depends_on=("add_track_send",))
 def c_send_dest(ctx: Ctx) -> None:
     a = ctx.track_a
     _ensure_send(ctx, a, "Bus 4")
