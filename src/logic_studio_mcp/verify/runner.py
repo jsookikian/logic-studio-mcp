@@ -432,11 +432,12 @@ def run_case_inproc(
     prev_handler = signal.getsignal(signal.SIGALRM)
     try:
         signal.signal(signal.SIGALRM, _alarm_handler)
-        signal.setitimer(signal.ITIMER_REAL, float(timeout_s))
         if case is None:
             result.update(status="skip", reason="no verification case")
         else:
             blocked = None
+            if case.requires:
+                signal.setitimer(signal.ITIMER_REAL, max(float(timeout_s), 35.0))
             for fx in case.requires:
                 ctx.step(f'fixture {fx}')
                 ok, why = ensure_fixture(ctx, fx, fixture_status)
@@ -446,6 +447,7 @@ def run_case_inproc(
             if blocked:
                 result.update(status="skip", reason=blocked)
             else:
+                signal.setitimer(signal.ITIMER_REAL, float(timeout_s))
                 io_snap = _snapshot_io(ctx) if case.changes_io else {}
                 try:
                     case.run(ctx)
