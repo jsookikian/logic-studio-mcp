@@ -134,12 +134,12 @@ def _channel_mode(buttons: list[dict[str, Any]]) -> str | None:
     return None
 
 
-def _read_slot(b: pm.AXBackend, slot: dict[str, Any] | None) -> dict[str, Any]:
+def _read_slot(b: pm.AXBackend, slot: dict[str, Any] | None, *, probe_submenus: bool = False) -> dict[str, Any]:
     if slot is None:
         return {"found": False}
     info: dict[str, Any] = {"found": True, "slot_description": slot["desc"]}
     try:
-        r = pm.read_popup(b, slot["el"], probe_submenus=True)
+        r = pm.read_popup(b, slot["el"], probe_submenus=probe_submenus)
         info.update({
             "path": r["checked_path"],
             "value": pm.path_str(r["checked_path"]),
@@ -161,8 +161,8 @@ def get_track_io(track_name: str, include_choices: bool = False) -> dict[str, An
     b, strip, resolved, where = _locate(track_name)
     buttons = _strip_buttons(b, strip)
     slots = pick_slots(buttons)
-    inp = _read_slot(b, slots["input"])
-    out = _read_slot(b, slots["output"])
+    inp = _read_slot(b, slots["input"], probe_submenus=include_choices)
+    out = _read_slot(b, slots["output"], probe_submenus=include_choices)
     res: dict[str, Any] = {
         "track": resolved,
         "strip": where,
@@ -195,7 +195,7 @@ def list_track_io_options(track_name: str, which: str = "both") -> dict[str, Any
     res: dict[str, Any] = {"track": resolved, "live_verified": LIVE_VERIFIED}
     for key in ("input", "output"):
         if which in ("both", key):
-            r = _read_slot(b, slots[key])
+            r = _read_slot(b, slots[key], probe_submenus=True)
             res[key] = {"current": pm.path_str(r.get("path")), "choices": r.get("choices"), "error": r.get("menu_error")}
     return res
 

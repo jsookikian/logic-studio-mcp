@@ -144,14 +144,16 @@ def c_aux(ctx: Ctx) -> None:
 def c_format(ctx: Ctx) -> None:
     from ..track_io import get_track_io
     a = ctx.track_a
-    orig = str(get_track_io(a).get("channel_format") or get_track_io(a).get("format") or "")
+    io0 = get_track_io(a)
+    orig = str(io0.get("channel_format") or io0.get("format") or io0.get("channel_mode") or "")
+    seq = ("Stereo", "Mono") if "mono" in orig.lower() else ("Mono", "Stereo")
     try:
-        for fmt in ("Mono", "Stereo"):
+        for fmt in seq:
             ctx.call("set_channel_format", track=a, channel_format=fmt)
-            time.sleep(0.3)
+            time.sleep(0.25)
             io = get_track_io(a)
             got = str(io.get("channel_format") or io.get("format") or io.get("channel_mode") or "")
-            ctx.note(f"format_{fmt}", io)
+            ctx.note(f"format_{fmt}", {"channel_mode": got})
             check(fmt.lower() in got.lower(), f"channel format read-back {got!r} != {fmt}")
     finally:
         if orig:

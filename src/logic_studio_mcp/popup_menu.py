@@ -391,26 +391,32 @@ def _submenu_of(b: Any, item: Any) -> Any | None:
     return None
 
 
-def expand_submenu(b: Any, item: Any, timeout: float = 0.8) -> Any | None:
-    """Return an item's submenu, expanding it lazily (hover, AXSelected, AXPress) if needed."""
+def expand_submenu(b: Any, item: Any, timeout: float = 0.35, allow_hover: bool = True) -> Any | None:
+    """Return an item's submenu, expanding it lazily (pure AXSelected first; hover fallback only if needed)."""
     m = _submenu_of(b, item)
     if m is not None:
         return m
-    r = b.rect(item)
-    if r and r[2] > 0 and r[3] > 0:
-        b.move_to(r[0] + r[2] * 0.5, r[1] + r[3] * 0.5)
     try:
         b.set_attr(item, "AXSelected", True)
     except Exception:
         pass
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
+    ax_deadline = time.monotonic() + min(0.18, timeout)
+    while time.monotonic() < ax_deadline:
         m = _submenu_of(b, item)
         if m is not None:
             return m
-        b.sleep(0.05)
+        b.sleep(0.04)
+    if allow_hover:
+        r = b.rect(item)
+        if r and r[2] > 0 and r[3] > 0:
+            b.move_to(r[0] + r[2] * 0.5, r[1] + r[3] * 0.5)
+        deadline = time.monotonic() + max(0.15, timeout - 0.18)
+        while time.monotonic() < deadline:
+            m = _submenu_of(b, item)
+            if m is not None:
+                return m
+            b.sleep(0.05)
     return None
-
 
 def walk_menu(b: Any, menu: Any, prefix: Sequence[str] = (), max_depth: int = 4,
               expand: bool = True, probe_submenus: bool = False) -> list[dict[str, Any]]:
@@ -425,7 +431,8 @@ def walk_menu(b: Any, menu: Any, prefix: Sequence[str] = (), max_depth: int = 4,
         sub = _submenu_of(b, it)
         if (sub is None and expand and len(prefix) < max_depth
                 and (_looks_like_submenu(b, it) or (probe_submenus and not prefix))):
-            sub = expand_submenu(b, item=it)
+            is_known_sub = _looks_like_submenu(b, it)
+            sub = expand_submenu(b, item=it, timeout=0.35 if is_known_sub else 0.18, allow_hover=is_known_sub or bool(b.attr(it, 'AXMenuItemMarkChar')))
         path = list(prefix) + [title]
         mark = b.attr(it, "AXMenuItemMarkChar")
         enabled = b.attr(it, "AXEnabled")
