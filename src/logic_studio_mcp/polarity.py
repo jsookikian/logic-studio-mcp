@@ -229,6 +229,14 @@ def _insert_gain_via_inspector(app: Any, track: str) -> dict[str, Any]:
         raise RuntimeError(f"No empty insert slot visible on {nm!r} in the Inspector")
     empties.sort(key=lambda t: -t[0])  # AX y grows upward; smallest y = lowest slot
     btn = empties[0][1]
+    # Raise main Tracks window first so Inspector Audio FX popup opens even after auxiliary windows (e.g. AEL)
+    for _w in R._children(app):
+        if R._attr(_w, "AXRole") == "AXWindow" and R._attr(_w, "AXSubrole") == "AXStandardWindow":
+            try:
+                AS.AXUIElementPerformAction(_w, "AXRaise")
+            except Exception:
+                pass
+            break
     R._close_open_menus(app)
     _press_async(btn)
     menus: list[Any] = []
@@ -238,6 +246,11 @@ def _insert_gain_via_inspector(app: Any, track: str) -> dict[str, Any]:
         if menus:
             break
     if not menus:
+        # Fallback to Mixer AX insert_plugin when Inspector popup fails to open
+        fb = P.insert_plugin(nm, "Gain")
+        after_fb = _plugins(nm)
+        if _find_gain(nm) is not None:
+            return {"before": before, "after": after_fb, "inserted": True, "fallback": "ax_mixer_menu", "detail": fb}
         raise RuntimeError("Plug-in menu did not open")
     try:
         gain = next((mi for mi in R._children(menus[0]) if str(R._attr(mi, "AXTitle") or "").strip() == _L("Gain")), None)
@@ -254,7 +267,10 @@ def _insert_gain_via_inspector(app: Any, track: str) -> dict[str, Any]:
             opts = [mi for mi in R._children(sub) if R._attr(mi, "AXRole") == "AXMenuItem"]
             target = next((mi for mi in opts if str(R._attr(mi, "AXTitle") or "").strip() == _L("Stereo")), opts[0] if opts else gain)
         R._ax_async(lambda: R._press(target))
-        time.sleep(1.2)
+        for _ in range(12):
+            time.sleep(0.1)
+            if _find_gain(nm) is not None:
+                break
     finally:
         R._close_open_menus(app)
     after = _plugins(nm)
@@ -267,8 +283,8 @@ def _insert_gain(app: Any, track: str) -> dict[str, Any]:
         res["method"] = "inspector_plugin_menu"
         return res
     res = P.insert_plugin(track, "Gain")
-    res["method"] = "mcu_insert_plugin"
-    if not res.get("inserted"):
+    res["method"] = "ax_mixer_menu"
+    if not (res.get("inserted") or res.get("verified")):
         res2 = _insert_gain_via_inspector(app, track)
         res2["method"] = "inspector_plugin_menu"
         res2["mcu_error"] = res.get("error")
@@ -353,7 +369,17 @@ def set_polarity(
     slot = _find_gain(nm)
     if slot is None and inverted:
         insert_info = _insert_gain(app, nm)
+        for _ in range(10):
+            if _find_gain(nm) is not None:
+                break
+            time.sleep(0.1)
         inserted = _find_gain(nm) is not None
+        if not inserted:
+            try:
+                insert_info = _insert_gain_via_inspector(app, nm)
+            except Exception as _exc:
+                insert_info = {"primary": insert_info, "inspector_fallback_error": str(_exc)}
+            inserted = _find_gain(nm) is not None
         if not inserted:
             P.close_plugin_windows()
             raise RuntimeError(f"Could not insert stock Gain on {nm!r}: {insert_info}")
@@ -413,6 +439,10 @@ def toggle_mono_out(enabled: bool, remove_when_off: bool = False) -> dict[str, A
     insert_info = None
     if _find_gain(nm) is None and enabled:
         insert_info = _insert_gain_via_inspector(app, nm)
+        for _ in range(10):
+            if _find_gain(nm) is not None:
+                break
+            time.sleep(0.1)
         inserted = _find_gain(nm) is not None
         if not inserted:
             P.close_plugin_windows()

@@ -214,11 +214,17 @@ class LiveExporter:
         b, app = fo._app()
         report: dict[str, Any] = {}
         try:
-            hs = _track_headers(app)
-            selected = [h for h in hs if session_audit.header_name(b.attr(h, "AXDescription")) in state["selected"]]
-            if hs:
-                b.set_attr(b.attr(hs[0], "AXParent"), "AXSelectedChildren", selected)
-            report["selection_restored"] = selected == [h for h in hs if b.attr(h, "AXSelected")]
+            from .architecture import _select_headers as _arch_select_headers, selected_tracks as _arch_selected_tracks
+            want_sel = list(state.get("selected") or [])
+            if want_sel:
+                _arch_select_headers(app, want_sel)
+                cur_sel = _arch_selected_tracks()
+                report["selection_restored"] = {x.lower() for x in cur_sel} == {x.lower() for x in want_sel}
+            else:
+                hs = _track_headers(app)
+                if hs:
+                    b.set_attr(b.attr(hs[0], "AXParent"), "AXSelectedChildren", [])
+                report["selection_restored"] = True
         except Exception as exc:
             report["selection_restored"] = False
             report["selection_error"] = str(exc)
@@ -428,13 +434,10 @@ class LiveExporter:
         # Choose the actual menu command; single-track titles include the selection count.
         mode = "single" if track is not None and plan.get("mode", "per_track") == "per_track" else "all"
         if mode == "single":
-            hs = _track_headers(app)
-            matches = [h for h in hs if session_audit.header_name(b.attr(h, "AXDescription")) == track]
-            if len(matches) != 1:
-                raise RuntimeError(f"Expected one track named {track!r}, found {len(matches)}")
-            b.set_attr(b.attr(matches[0], "AXParent"), "AXSelectedChildren", matches)
-            time.sleep(0.2)
-            if [h for h in hs if b.attr(h, "AXSelected")] != matches:
+            from .architecture import _select_headers as _arch_select_headers, selected_tracks as _arch_selected_tracks
+            _arch_select_headers(app, [track])
+            cur_sel = _arch_selected_tracks()
+            if [x.lower() for x in cur_sel] != [track.lower()]:
                 raise RuntimeError(f"Could not select only track {track!r}")
 
         file_menu, _ = fo._menu_bar_item(b, [_L("File"), _L("Export")])
