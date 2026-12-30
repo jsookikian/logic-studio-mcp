@@ -1342,14 +1342,16 @@ def set_inspector_fader_db(track_name: str, db: float) -> dict[str, Any]:
                 break
             act = "AXIncrement" if cur < target else "AXDecrement"
             AS.AXUIElementPerformAction(fader, act)
+            time.sleep(0.02)
         # Fine steps (+/-1 unit ~= +/-0.1 dB via AXValue toward direction)
-        for _ in range(25):
+        for _ in range(30):
             cur = read_db()
             if cur is None or cur == float("-inf") or abs(cur - target) <= 0.12:
                 break
             raw = float(_attr(fader, "AXValue") or 0.0)
             nxt = raw + (1.0 if cur < target else -1.0)
             AS.AXUIElementSetAttributeValue(fader, "AXValue", nxt)
+            time.sleep(0.015)
         time.sleep(0.05)
 
     got = read_db()

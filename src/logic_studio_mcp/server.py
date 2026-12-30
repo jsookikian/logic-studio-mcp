@@ -109,11 +109,27 @@ def get_mixer_state(wait_s: float = 1.8) -> dict[str, Any]:
     return _mcu.get_mixer_state(wait_s=wait_s)
 
 
+def _mcu_channel_matches(channel: int, track_name: str) -> bool:
+    try:
+        st = _mcu.get_mixer_state(wait_s=0.05)
+        chs = st.get("channels") or []
+        if not 1 <= channel <= len(chs):
+            return False
+        n = "".join(c for c in str(chs[channel - 1].get("name") or "").lower() if c.isalnum())
+        q = "".join(c for c in track_name.lower() if c.isalnum())
+        return bool(n and q and (n == q or q.startswith(n) or n.startswith(q[: max(1, len(n))])))
+    except Exception:
+        return False
+
+
 @mcp.tool()
 def set_fader_db(channel: int, db: float, track_name: str | None = None) -> dict[str, Any]:
     """Set fader level in dB (-inf to +6.0) for channel 1..8 (Master is read-only). MCU primary, Inspector AX fallback."""
     if channel == 9 or (track_name and track_name.strip().lower() == "master"):
         raise ValueError("Master fader is strictly read-only")
+    if track_name and not _mcu_channel_matches(channel, track_name):
+        from .routing import set_inspector_fader_db
+        return set_inspector_fader_db(track_name, db)
     try:
         res = _mcu.set_fader_db(channel=channel, db=db)
         if track_name:
@@ -132,6 +148,9 @@ def set_fader_db(channel: int, db: float, track_name: str | None = None) -> dict
 @mcp.tool()
 def set_pan(channel: int, pan: int, track_name: str | None = None) -> dict[str, Any]:
     """Set pan (-64..+63) for channel 1..8. MCU primary, Inspector AX fallback."""
+    if track_name and not _mcu_channel_matches(channel, track_name):
+        from .routing import set_inspector_pan
+        return set_inspector_pan(track_name, pan)
     try:
         res = _mcu.set_pan(channel=channel, pan=pan)
         if track_name:
@@ -150,6 +169,9 @@ def set_pan(channel: int, pan: int, track_name: str | None = None) -> dict[str, 
 @mcp.tool()
 def set_mute(channel: int, mute: bool, track_name: str | None = None) -> dict[str, Any]:
     """Set mute state (true/false) for channel 1..8. MCU primary, Inspector AX fallback."""
+    if track_name and not _mcu_channel_matches(channel, track_name):
+        from .routing import set_inspector_mute
+        return set_inspector_mute(track_name, mute)
     try:
         res = _mcu.set_mute(channel=channel, mute=mute)
         if track_name:
@@ -168,6 +190,9 @@ def set_mute(channel: int, mute: bool, track_name: str | None = None) -> dict[st
 @mcp.tool()
 def set_solo(channel: int, solo: bool, track_name: str | None = None) -> dict[str, Any]:
     """Set solo state (true/false) for channel 1..8. MCU primary, Inspector AX fallback."""
+    if track_name and not _mcu_channel_matches(channel, track_name):
+        from .routing import set_inspector_solo
+        return set_inspector_solo(track_name, solo)
     try:
         res = _mcu.set_solo(channel=channel, solo=solo)
         if track_name:
