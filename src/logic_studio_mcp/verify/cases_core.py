@@ -369,3 +369,32 @@ def c_recover_connections(ctx: Ctx) -> None:
     cs = res.get("control_surfaces") or {}
     check(int(cs.get("mackie_duplicates", 0)) == 0, f"duplicate Mackie surfaces remain: {cs}")
     check(bool((res.get("daemon") or {}).get("running")), f"MCU daemon not running: {res.get('daemon')}")
+
+
+@case("get_ui_state", order=11)
+def c_get_ui_state(ctx: Ctx) -> None:
+    res = ctx.call("get_ui_state")
+    check(res.get("ok") is True, f"get_ui_state failed: {res}")
+    check(isinstance(res.get("panes"), dict), f"get_ui_state missing panes: {res}")
+    check(isinstance(res.get("windows"), list), f"get_ui_state missing windows: {res}")
+
+
+@case("prepare_ui_state", order=12)
+def c_prepare_ui_state(ctx: Ctx) -> None:
+    res = ctx.call("prepare_ui_state", transport_stopped=True, focus_main_window=True)
+    check(res.get("ok") is True and res.get("verified") is True, f"prepare_ui_state failed: {res}")
+    snap_id = res.get("snapshot_id")
+    check(bool(snap_id), f"prepare_ui_state missing snapshot_id: {res}")
+    ctx.call("restore_ui_state", snapshot_id=snap_id)
+
+
+@case("restore_ui_state", order=13)
+def c_restore_ui_state(ctx: Ctx) -> None:
+    before = ctx.call("get_ui_state")
+    was_mixer = bool((before.get("panes") or {}).get("Mixer"))
+    prep = ctx.call("prepare_ui_state", panes={"Mixer": not was_mixer})
+    check(prep.get("verified") is True, f"prepare_ui_state did not toggle Mixer: {prep}")
+    res = ctx.call("restore_ui_state", snapshot_id=prep["snapshot_id"])
+    check(res.get("ok") is True, f"restore_ui_state failed: {res}")
+    after_mixer = bool(((res.get("after") or {}).get("panes") or {}).get("Mixer"))
+    check(after_mixer == was_mixer, f"Mixer not restored: before={was_mixer} after={after_mixer}")

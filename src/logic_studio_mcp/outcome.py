@@ -293,6 +293,19 @@ def classify_result(name: str, result: Any, kwargs: dict[str, Any]) -> dict[str,
         retry_safe = False
         warnings.append("The tool did not report an independent readback.")
 
+    postcond = result.get("postcondition")
+    if isinstance(postcond, dict):
+        if postcond.get("verified") is False:
+            status = FAILED
+            attempted = True
+            retry_safe = name not in NON_IDEMPOTENT
+            exp = postcond.get("expected")
+            act = postcond.get("actual")
+            src = postcond.get("source") or postcond.get("name") or "readback"
+            warnings.append(f"Postcondition mismatch ({src}): expected {exp!r}, got {act!r}.")
+        elif postcond.get("verified") is True and status not in (PLANNED, FAILED):
+            status = CONFIRMED
+
     if status == CONFIRMED and restored is not None and restored.get("proven") is False:
         status = UNVERIFIED
         warnings.append("View/selection state restoration was not proven.")

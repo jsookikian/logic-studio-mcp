@@ -838,6 +838,14 @@ def list_channel_strip_settings(track_name: str) -> dict[str, Any]:
 
 
 def load_channel_strip_setting(track_name: str, setting: str | Sequence[str], confirm: bool = False) -> dict[str, Any]:
+    if not confirm:
+        return _load_channel_strip_setting_inner(track_name, setting, confirm=False)
+    from .project_ui import preserve_ui_windows as _preserve_ui_windows
+    with _preserve_ui_windows(settle_s=0.15):
+        return _load_channel_strip_setting_inner(track_name, setting, confirm=True)
+
+
+def _load_channel_strip_setting_inner(track_name: str, setting: str | Sequence[str], confirm: bool = False) -> dict[str, Any]:
     """Load a saved Channel Strip Setting by its menu path in the strip's Setting menu.
 
     Dry run unless confirm=True. Verifies by comparing the insert chain before and after.
@@ -897,6 +905,12 @@ def save_channel_strip_setting(track_name: str, name: str, confirm: bool = False
         plan["existing_menu_items"] = [it["path_str"] for it in r["items"]]
         return {"dry_run": True, "plan": plan, "live_verified": LIVE_VERIFIED}
     from . import channel_strip_settings as css
+    from .project_ui import preserve_ui_windows as _preserve_ui_windows
+    with _preserve_ui_windows(b.app):
+        return _save_channel_strip_setting_inner(track_name, name, overwrite, b, btn, resolved, plan, css)
+
+
+def _save_channel_strip_setting_inner(track_name: str, name: str, overwrite: bool, b: Any, btn: Any, resolved: str, plan: dict[str, Any], css: Any) -> dict[str, Any]:
     files_before = _saved_strip_files(name)
     b, btn, menu = css.open_for_save(track_name, b, btn, resolved)
     items = pm.walk_menu(b, menu)

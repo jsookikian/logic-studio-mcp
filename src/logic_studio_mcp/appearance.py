@@ -199,6 +199,13 @@ def _ensure_selected(app: Any, track: str) -> str:
     _, nm = _find_header(app, track)
     sel = selected_tracks()
     if not (len(sel) == 1 and sel[0].lower() == nm.lower()):
+        try:
+            from .architecture import _select_headers
+            _select_headers(app, [nm])
+        except Exception:
+            pass
+    sel = selected_tracks()
+    if not (len(sel) == 1 and sel[0].lower() == nm.lower()):
         _select_track_mcu(nm)
     sel = selected_tracks()
     if not (len(sel) == 1 and sel[0].lower() == nm.lower()):

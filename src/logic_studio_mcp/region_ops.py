@@ -24,6 +24,7 @@ Pure helpers (position parsing, selection planning, menu-path matching) are sepa
 can be unit-tested offline.
 """
 from __future__ import annotations
+from .preconditions import Preconditions, with_preconditions
 
 import re
 import time
@@ -1110,6 +1111,7 @@ def bounce_regions_in_place(
             "live_verified": LIVE_VERIFIED}
 
 
+@with_preconditions(Preconditions(transport_stopped=True, focus_main_window=True, focus_tracks_area=True, panes={'Mixer': False, 'Editors': False}, preserve_windows=True))
 def normalize_region_gain(
     tracks: list[str] | str | None = None,
     region_indices: list[int] | None = None,

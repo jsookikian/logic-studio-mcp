@@ -31,6 +31,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--max-run-seconds", type=float, default=3600.0, help="whole-run watchdog limit in seconds (default 3600)")
     p.add_argument("--isolate", action="store_true", help="run each case in a separate subprocess instead of fast in-process batch mode")
     p.add_argument("--diagnose", metavar="CASE", help="rerun a single case at TRACE level and print its 5-line failure summary.md")
+    p.add_argument("--entry-states", metavar="STATES", help="run matrix across starting states: all or comma-separated (multi_select,mixer_open,editor_open,automation_on,plugin_open,transport_playing)")
     return p
 
 
@@ -47,7 +48,12 @@ def main(argv: list[str] | None = None) -> int:
         opts.only = [opts.diagnose]
         opts.no_status = True
         opts.keep_open = True
-    code, report = run(opts)
+    if opts.entry_states:
+        from .matrix import ENTRY_STATES, run_matrix
+        st_list = list(ENTRY_STATES) if opts.entry_states.strip().lower() == "all" else [x.strip() for x in opts.entry_states.split(",") if x.strip()]
+        code, report = run_matrix(opts, st_list)
+    else:
+        code, report = run(opts)
     if opts.diagnose:
         for r in report.get("results", []):
             if r.get("tool") == opts.diagnose:

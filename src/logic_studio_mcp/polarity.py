@@ -19,6 +19,7 @@ from typing import Any
 import ApplicationServices as AS
 
 from . import plugins as P
+from .preconditions import Postcondition, Preconditions, attach_postcondition, ensure_preconditions, verify_postcondition
 from . import regions as R
 
 
@@ -432,6 +433,22 @@ def set_polarity(
 
 def toggle_mono_out(enabled: bool, remove_when_off: bool = False) -> dict[str, Any]:
     """Mono-check the mix bus: stock Gain on Stereo Out with 'Make Mono' on/off. Never touches Master."""
+    with ensure_preconditions(Preconditions(transport_stopped=True, focus_main_window=True, panes={"Inspector": True, "Mixer": True}, preserve_windows=True)):
+        res = _toggle_mono_out_impl(enabled=enabled, remove_when_off=remove_when_off)
+        if isinstance(res, dict) and "state_after" in res:
+            actual_mono = (res["state_after"].get("Mono") == "On")
+            pc = verify_postcondition(Postcondition(
+                name="toggle_mono_out",
+                expected=bool(enabled),
+                reader=lambda: actual_mono,
+                source="gain_window_ax",
+                timeout_s=0.1,
+            ))
+            attach_postcondition(res, pc)
+        return res
+
+
+def _toggle_mono_out_impl(enabled: bool, remove_when_off: bool = False) -> dict[str, Any]:
     nm = "Stereo Out"
     _, app = P._get_logic_app(activate=True)
     plugins_before = _plugins(nm)

@@ -673,3 +673,84 @@ def press_context(b: Any, el: Any, paths: Sequence[Sequence[str]]) -> str:
                            + f". Available: {[pm.path_str(i['path']) for i in items][:80]}")
     finally:
         pm.close_menus(b)
+
+
+from contextlib import contextmanager as _contextmanager
+
+
+@_contextmanager
+def preserve_ui_windows(app_el: Any = None, *, close_dialogs: bool = True, close_menus: bool = True, settle_s: float = 0.0):
+    """Snapshot open Logic windows/dialogs before a tool runs; in finally (including on error),
+    close ONLY windows/dialogs/menus that were NOT already open before the tool started.
+    Never closes windows the user already had open. Do not wrap intentional openers like open_plugin."""
+    import ApplicationServices as _AS
+    from .regions import _get_logic_app, _children, _attr, _close_open_menus
+
+    if app_el is None:
+        try:
+            _, app_el = _get_logic_app(activate=False)
+        except Exception:
+            app_el = None
+
+    def _win_keys(app: Any) -> list[tuple[Any, str, str]]:
+        out: list[tuple[Any, str, str]] = []
+        if app is None:
+            return out
+        for w in _children(app):
+            role = str(_attr(w, "AXRole") or "")
+            if role not in ("AXWindow", "AXSheet", "AXDialog"):
+                continue
+            title = str(_attr(w, "AXTitle") or "")
+            sub = str(_attr(w, "AXSubrole") or "")
+            out.append((w, title, sub))
+        return out
+
+    before_keys = {(t, s) for _, t, s in _win_keys(app_el)}
+    try:
+        yield before_keys
+    finally:
+        if app_el is not None:
+            if settle_s > 0:
+                time.sleep(settle_s)
+            if close_menus:
+                try:
+                    _close_open_menus(app_el)
+                except Exception:
+                    pass
+            # Close any newly opened windows/dialogs/sheets that were NOT in before_keys
+            try:
+                for w, title, sub in _win_keys(app_el):
+                    if (title, sub) in before_keys:
+                        continue
+                    if sub == "AXStandardWindow" and " - Tracks" in title:
+                        continue
+                    # First check for a Cancel/Close button on dialogs/sheets (e.g. Save/Open panel)
+                    dismissed = False
+                    if close_dialogs and sub in ("AXDialog", "AXSheet", "AXSystemDialog"):
+                        # Press AXCloseButton for Logic plugin windows (which have subrole AXDialog),
+                        # or Cancel button for Save/Open panels.
+                        cbtn = _attr(w, "AXCloseButton")
+                        if cbtn is not None:
+                            err = _AS.AXUIElementPerformAction(cbtn, "AXPress")
+                            if err == 0:
+                                dismissed = True
+                        if not dismissed:
+                            stack = [(w, 0)]
+                            while stack and not dismissed:
+                                el, d = stack.pop()
+                                if _attr(el, "AXRole") == "AXButton" and str(_attr(el, "AXTitle") or "").strip() in ("Cancel", "Close", "Don’t Save", "Don't Save"):
+                                    _AS.AXUIElementPerformAction(el, "AXPress")
+                                    dismissed = True
+                                    break
+                                if d < 6:
+                                    for ch in (_children(el) or []):
+                                        stack.append((ch, d + 1))
+                    if not dismissed:
+                        cbtn = _attr(w, "AXCloseButton")
+                        if cbtn is not None:
+                            try:
+                                _AS.AXUIElementPerformAction(cbtn, "AXPress")
+                            except Exception:
+                                pass
+            except Exception:
+                pass

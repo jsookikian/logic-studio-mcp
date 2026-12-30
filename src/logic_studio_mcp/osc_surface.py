@@ -32,6 +32,7 @@ Proof and rollback rules:
 All tools in this module are not yet live-verified against a running Logic Pro.
 """
 from __future__ import annotations
+from .preconditions import Preconditions, ensure_preconditions
 
 from . import log as _log
 
@@ -1379,6 +1380,10 @@ class TouchOSCController:
             self._walk_back(undo)
 
     def get_channel_eq_band(self, track_name: str, band: str) -> RouteResult:
+        with ensure_preconditions(Preconditions(transport_stopped=True, focus_main_window=True, selected_tracks=track_name, preserve_windows=True)):
+            return self._get_channel_eq_band_impl(track_name, band, parameter)
+
+    def _get_channel_eq_band_impl(self, track_name: str, band: str) -> RouteResult:
         if not self.link.is_connected():
             return self._not_connected()
         canonical = canonical_eq_band(band)
@@ -1416,6 +1421,17 @@ class TouchOSCController:
             self._walk_back(undo)
 
     def set_channel_eq_band(
+        self,
+        track_name: str,
+        band: str,
+        parameter: str,
+        value: float | None = None,
+        value_display: str | float | None = None,
+    ) -> RouteResult:
+        with ensure_preconditions(Preconditions(transport_stopped=True, focus_main_window=True, selected_tracks=track_name, preserve_windows=True)):
+            return self._set_channel_eq_band_impl(track_name, band, parameter, value=value, value_display=value_display)
+
+    def _set_channel_eq_band_impl(
         self,
         track_name: str,
         band: str,

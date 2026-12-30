@@ -19,6 +19,7 @@ without Logic. Every applied change reads the post-state back and reports "verif
 Master and Stereo Out are rejected. No keystrokes are used.
 """
 from __future__ import annotations
+from .preconditions import Preconditions, with_preconditions
 
 import re
 import time
@@ -979,6 +980,7 @@ def create_stack(tracks: Sequence[str], stack_type: str = "summing", name: str |
             "verified": ok, "live_verified": LIVE_VERIFIED}
 
 
+@with_preconditions(Preconditions(transport_stopped=True, focus_main_window=True, focus_tracks_area=True, panes={'Mixer': False, 'Editors': False}, preserve_windows=True))
 def flatten_stack(stack_track: str, confirm: bool = False) -> dict[str, Any]:
     """Flatten (unpack) a track stack so its subtracks become normal tracks (Track > Flatten Stack).
     Dry run unless confirm=True. Not yet live-verified."""
@@ -1002,6 +1004,7 @@ def flatten_stack(stack_track: str, confirm: bool = False) -> dict[str, Any]:
             "live_verified": LIVE_VERIFIED}
 
 
+@with_preconditions(Preconditions(transport_stopped=True, focus_main_window=True, focus_tracks_area=True, panes={'Mixer': False, 'Editors': False}, preserve_windows=True))
 def set_stack_collapsed(stack_track: str, collapsed: bool = True, confirm: bool = False) -> dict[str, Any]:
     """Collapse or expand a track stack's subtracks with its disclosure triangle. Dry run unless
     confirm=True. Not yet live-verified."""

@@ -536,7 +536,7 @@ def _is_midi_assignment(text: str | None) -> bool:
     if not t:
         return False
     low = t.lower()
-    if any(tok in low for tok in ("cc ", "cc	", "midi", "ch.", "ch ", "control", "note ", "pitch", "sysex", "logicmcp")):
+    if any(tok in low for tok in ("cc ", "cc	", "midi", "ch.", "ch ", "control", "note ", "pitch", "logicmcp")):
         return True
     if low.startswith("cc") and len(low) > 2 and low[2:].strip().isdigit():
         return True

@@ -20,6 +20,7 @@ Tools:
 All operations use bounded PyObjC Accessibility (zero keystrokes) and reject Master.
 """
 from __future__ import annotations
+from .preconditions import Preconditions, with_preconditions
 import threading
 
 from . import log as _log
@@ -847,6 +848,7 @@ def delete_track(track: str, force: bool = False) -> dict[str, Any]:
 # 4. create_track_stack & flatten_track_stack
 # ---------------------------------------------------------------------------
 
+@with_preconditions(Preconditions(transport_stopped=True, focus_main_window=True, focus_tracks_area=True, panes={'Mixer': False, 'Editors': False}, preserve_windows=True))
 def create_track_stack(
     tracks: list[str],
     stack_type: str = "summing",
@@ -1116,6 +1118,7 @@ def _rename_mixer_strip(app: Any, strip: Any, new_name: str) -> str:
     return new_name
 
 
+@with_preconditions(Preconditions(transport_stopped=True, focus_main_window=True, panes={'Mixer': True}, preserve_windows=True))
 def create_aux_track(
     bus: int | str,
     name: str | None = None,

@@ -442,6 +442,125 @@ def _run_offline_worker(tool: str, run_dir: str, scratch: str) -> dict[str, Any]
     return result
 
 
+
+_TRACKED_PANES = (
+    "Inspector", "Mixer", "Editors", "List Editors", "Library",
+    "Smart Controls", "Browsers", "Loop Browser", "Note Pads", "Quick Help", "Toolbar",
+)
+
+
+def _snapshot_ui_state() -> dict[str, Any]:
+    """Cheap (~55ms) single-pass read-only UI state snapshot."""
+    snap: dict[str, Any] = {
+        "windows": [],
+        "plugin_windows": [],
+        "dialogs": [],
+        "open_menus": 0,
+        "panes": {},
+        "transport_playing": None,
+        "selected_tracks": [],
+    }
+    try:
+        from ..regions import _get_logic_app, _get_control_bar_and_lcd, _children, _attr
+        _, app = _get_logic_app(activate=False)
+        main_win = None
+        open_m = 0
+        for w in _children(app):
+            role = str(_attr(w, "AXRole") or "")
+            if role == "AXMenu":
+                open_m += 1
+                continue
+            if role not in ("AXWindow", "AXSheet", "AXDialog"):
+                continue
+            title = str(_attr(w, "AXTitle") or "")
+            sub = str(_attr(w, "AXSubrole") or "")
+            snap["windows"].append((title, sub))
+            if role in ("AXSheet", "AXDialog") or sub in ("AXDialog", "AXSheet", "AXSystemDialog"):
+                snap["dialogs"].append(title or sub)
+            elif sub == "AXFloatingWindow" or (sub == "AXStandardWindow" and " - Tracks" not in title and title):
+                snap["plugin_windows"].append(title)
+            if main_win is None and sub == "AXStandardWindow" and " - Tracks" in title:
+                main_win = w
+            # Shallow check for attached sheets/menus on windows
+            for ch in _children(w):
+                cr = str(_attr(ch, "AXRole") or "")
+                if cr in ("AXSheet", "AXDialog"):
+                    snap["dialogs"].append(str(_attr(ch, "AXTitle") or cr))
+                elif cr == "AXMenu":
+                    open_m += 1
+        snap["open_menus"] = open_m
+        try:
+            cb, _ = _get_control_bar_and_lcd(app)
+            for c in _children(cb):
+                if _attr(c, "AXRole") == "AXCheckBox":
+                    t = str(_attr(c, "AXTitle") or "")
+                    v = bool(_attr(c, "AXValue"))
+                    if t in _TRACKED_PANES:
+                        snap["panes"][t] = v
+                    elif t == "Play":
+                        snap["transport_playing"] = v
+        except Exception:
+            pass
+        if main_win is not None:
+            auto_vis = None
+            sel_done = False
+            stack = [(main_win, 0)]
+            while stack:
+                el, d = stack.pop()
+                r = _attr(el, "AXRole")
+                if auto_vis is None and r == "AXCheckBox" and str(_attr(el, "AXDescription") or "") == "Show/Hide Automation":
+                    auto_vis = bool(_attr(el, "AXValue"))
+                    snap["panes"]["Automation"] = auto_vis
+                elif not sel_done and r == "AXGroup" and str(_attr(el, "AXDescription") or "") == "Tracks header":
+                    sel_done = True
+                    sels = _attr(el, "AXSelectedChildren") or []
+                    names = []
+                    for h in sels:
+                        desc = str(_attr(h, "AXDescription") or "")
+                        nm = desc.split("“", 1)[1].split("”", 1)[0] if "“" in desc else desc
+                        if nm:
+                            names.append(nm)
+                    snap["selected_tracks"] = names
+                if d < 5 and (auto_vis is None or not sel_done):
+                    for ch in (_children(el) or []):
+                        stack.append((ch, d + 1))
+    except Exception as exc:
+        snap["snapshot_error"] = str(exc)
+    return snap
+
+
+def _diff_ui_state(before: dict[str, Any], after: dict[str, Any]) -> dict[str, Any]:
+    """Return only fields that changed / leaked between before and after a case."""
+    diff: dict[str, Any] = {}
+    bw = set(before.get("windows") or [])
+    aw = set(after.get("windows") or [])
+    added_w = sorted(aw - bw)
+    if added_w:
+        diff["windows_opened"] = [f"{t} ({s})" if s else t for t, s in added_w]
+    bp = set(before.get("plugin_windows") or [])
+    ap = set(after.get("plugin_windows") or [])
+    if ap - bp:
+        diff["plugin_windows_opened"] = sorted(ap - bp)
+    bd = set(before.get("dialogs") or [])
+    ad = set(after.get("dialogs") or [])
+    if ad - bd:
+        diff["dialogs_opened"] = sorted(ad - bd)
+    if (after.get("open_menus") or 0) > (before.get("open_menus") or 0):
+        diff["open_menus"] = after["open_menus"]
+    pane_changes = {}
+    for k, av in (after.get("panes") or {}).items():
+        bv = (before.get("panes") or {}).get(k)
+        if bv is not None and av != bv:
+            pane_changes[k] = {"before": bv, "after": av}
+    if pane_changes:
+        diff["panes_changed"] = pane_changes
+    if before.get("transport_playing") is not None and after.get("transport_playing") != before.get("transport_playing"):
+        diff["transport_playing"] = {"before": before["transport_playing"], "after": after["transport_playing"]}
+    if before.get("selected_tracks") != after.get("selected_tracks"):
+        diff["selected_tracks"] = {"before": before.get("selected_tracks"), "after": after.get("selected_tracks")}
+    return diff
+
+
 @_log.verify_case("tool")
 def run_case_inproc(
     tool: str,
@@ -479,11 +598,27 @@ def run_case_inproc(
                 signal.setitimer(signal.ITIMER_REAL, float(timeout_s))
                 io_snap = _snapshot_io(ctx) if case.changes_io else {}
                 try:
+                    ui_before = _snapshot_ui_state()
+                except Exception:
+                    ui_before = None
+                try:
                     case.run(ctx)
                     result["status"] = "pass"
                 finally:
                     if case.changes_io and io_snap:
                         ctx.note("io_restore", _restore_io(ctx, io_snap))
+                    if ui_before is not None:
+                        try:
+                            ui_after = _snapshot_ui_state()
+                            ui_leak = _diff_ui_state(ui_before, ui_after)
+                            if ui_leak:
+                                result["ui_leak"] = ui_leak
+                                import logging as _pylog
+                                _pylog.getLogger("logic_studio_mcp.verify").warning(
+                                    "ui_leak left behind by %s: %s", tool, json.dumps(ui_leak, default=str),
+                                )
+                        except Exception:
+                            pass
     except _CaseTimeout as exc:
         result.update(status="fail", timed_out=True, error=f"timed out after {timeout_s}s", traceback=exc.stack or "")
     except SkipCase as exc:
@@ -1037,6 +1172,10 @@ def run(options: Any) -> tuple[int, dict[str, Any]]:
         time.sleep(0.15)
     except Exception:
         pass
+    try:
+        report["ui_baseline"] = _snapshot_ui_state()
+    except Exception:
+        report["ui_baseline"] = None
     fixture_status: dict[str, Any] = {}
     results_by_tool: dict[str, dict[str, Any]] = {}
     exit_code = 0
@@ -1221,6 +1360,31 @@ def run(options: Any) -> tuple[int, dict[str, Any]]:
                 pass
         else:
             report["teardown"] = {"closed": False, "reason": "--keep-open"}
+    try:
+        by_case = {
+            r["tool"]: r["ui_leak"]
+            for r in report.get("results", [])
+            if isinstance(r, dict) and r.get("ui_leak")
+        }
+        by_tool: dict[str, list[dict[str, Any]]] = {}
+        for r in report.get("results", []):
+            if not isinstance(r, dict):
+                continue
+            for c in (r.get("calls") or []):
+                if isinstance(c, dict) and c.get("ui_leak"):
+                    entry = {"case": r.get("tool"), "leak": c["ui_leak"]}
+                    if c.get("error"):
+                        entry["error"] = c["error"]
+                    by_tool.setdefault(c["tool"], []).append(entry)
+        payload = {
+            "baseline": report.get("ui_baseline"),
+            "by_case": by_case,
+            "by_tool": by_tool,
+        }
+        report["ui_leaks"] = payload
+        (run_dir / "ui_leaks.json").write_text(json.dumps(payload, indent=2, default=str))
+    except Exception:
+        pass
     if cov["missing"] and exit_code == 0:
         exit_code = 2
     return finish(exit_code)

@@ -1,5 +1,6 @@
 """Zero-keystroke Logic Pro 11.2.2 Plugin Control (Stock + 3rd-Party, Stereo Out & Auxes) via PyObjC AX."""
 from __future__ import annotations
+from .preconditions import Preconditions, with_preconditions
 
 from . import log as _log
 
@@ -708,6 +709,7 @@ def _match_open_plugin_window(p_wins: list[Any], matched_track: str, target_plug
     return None
 
 
+@with_preconditions(Preconditions(panes={'Mixer': True}, preserve_windows=False))
 def list_track_plugins(track_name: str) -> dict[str, Any]:
     """List all Audio FX insert plugins on a Logic Pro channel strip (including Stereo Out & Auxes)."""
     from .routes import RouteResult, dispatch_route
@@ -815,6 +817,7 @@ def open_plugin(track_name: str, slot_or_name: str | int, controls_view: bool = 
     }
 
 
+@with_preconditions(Preconditions(transport_stopped=True, focus_main_window=True, panes={'Mixer': True}, preserve_windows=True, settle_s=0.15))
 def get_plugin_params(track_name: str | None = None, slot_or_name: str | int | None = None) -> dict[str, Any]:
     """Read all exposed parameters of a plugin (uses TouchOSC silently when connected, else Controls view AX)."""
     from .routes import RouteResult, dispatch_route
@@ -926,6 +929,7 @@ def _press_menu_item(item: Any) -> None:
             _quartz_click(r[0] + r[2] * 0.5, r[1] + r[3] * 0.5)
 
 
+@with_preconditions(Preconditions(transport_stopped=True, focus_main_window=True, panes={'Mixer': True}, preserve_windows=True, settle_s=0.15))
 def set_plugin_param(
     param_name: str,
     value: str | float | bool | None = None,
@@ -1112,6 +1116,7 @@ def _set_plugin_param_ax(
     return res
 
 
+@with_preconditions(Preconditions(transport_stopped=True, focus_main_window=True, panes={'Mixer': True}, preserve_windows=True, settle_s=0.15))
 def toggle_plugin_bypass(
     track_name: str,
     slot_or_name: str | int,
@@ -1631,6 +1636,7 @@ def _insert_plugin_via_ax(
     }
 
 
+@with_preconditions(Preconditions(transport_stopped=True, focus_main_window=True, panes={'Mixer': True}, preserve_windows=True, settle_s=0.15))
 def insert_plugin(
     track_name: str,
     plugin_name: str,
@@ -1648,13 +1654,15 @@ def insert_plugin(
     if track_name.strip().lower() == "master":
         raise ValueError("Master is strictly read-only")
 
-    ax_res = _insert_plugin_via_ax(
-        track_name=track_name,
-        plugin_name=plugin_name,
-        slot=slot,
-        channel_format=channel_format,
-        close_window=True,
-    )
+    from .project_ui import preserve_ui_windows as _preserve_ui_windows
+    with _preserve_ui_windows(settle_s=0.15):
+        ax_res = _insert_plugin_via_ax(
+            track_name=track_name,
+            plugin_name=plugin_name,
+            slot=slot,
+            channel_format=channel_format,
+            close_window=False,
+        )
     if ax_res.get("verified") or ">" in plugin_name:
         return ax_res
 
@@ -1781,6 +1789,7 @@ def _remove_plugin_via_ax(track_name: str, slot_or_name: str | int) -> dict[str,
     }
 
 
+@with_preconditions(Preconditions(transport_stopped=True, focus_main_window=True, panes={'Mixer': True}, preserve_windows=True, settle_s=0.15))
 def remove_plugin(track_name: str, slot_or_name: str | int) -> dict:
     """Remove a plugin via pure AX slot menu ('No Plug-in'), with MCU Plug-In channel view fallback."""
     if track_name.strip().lower() == "master":

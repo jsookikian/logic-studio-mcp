@@ -74,18 +74,42 @@ class Ctx:
             raise VerifyFailure(f"tool {name!r} is not registered")
         fn = tool.fn if hasattr(tool, "fn") else tool
         self.step(f'call {name}({", ".join(f"{k}={v!r}" for k, v in list(kwargs.items())[:4])})')
+        _ui_before = None
+        if kwargs.get("confirm") is not False:
+            try:
+                from .runner import _snapshot_ui_state, _diff_ui_state
+                _ui_before = _snapshot_ui_state()
+            except Exception:
+                _ui_before = None
         t0 = time.monotonic()
+        _call_rec: dict[str, Any]
         try:
             res = fn(**kwargs)
             if inspect.iscoroutine(res):
                 res = asyncio.run(res)
         except Exception as exc:
-            self.calls.append({"tool": name, "args": _safe(kwargs), "error": f"{type(exc).__name__}: {exc}",
-                               "duration_s": round(time.monotonic() - t0, 3)})
+            _call_rec = {"tool": name, "args": _safe(kwargs), "error": f"{type(exc).__name__}: {exc}",
+                         "duration_s": round(time.monotonic() - t0, 3)}
+            if _ui_before is not None:
+                try:
+                    _leak = _diff_ui_state(_ui_before, _snapshot_ui_state())
+                    if _leak:
+                        _call_rec["ui_leak"] = _leak
+                except Exception:
+                    pass
+            self.calls.append(_call_rec)
             raise
         dt_ms = round((time.monotonic() - t0) * 1000.0, 1)
-        self.calls.append({"tool": name, "args": _safe(kwargs), "result": _safe(res),
-                           "duration_s": round(dt_ms / 1000.0, 3), "elapsed_ms": dt_ms})
+        _call_rec = {"tool": name, "args": _safe(kwargs), "result": _safe(res),
+                     "duration_s": round(dt_ms / 1000.0, 3), "elapsed_ms": dt_ms}
+        if _ui_before is not None:
+            try:
+                _leak = _diff_ui_state(_ui_before, _snapshot_ui_state())
+                if _leak:
+                    _call_rec["ui_leak"] = _leak
+            except Exception:
+                pass
+        self.calls.append(_call_rec)
         _summary = ""
         if isinstance(res, dict):
             _route = res.get("route") or res.get("method")

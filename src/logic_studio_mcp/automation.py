@@ -1,5 +1,6 @@
 """Zero-keystroke Logic Pro 11.2.2 Track Automation Mode & Timed Fader Ride Engine."""
 from __future__ import annotations
+from .preconditions import Preconditions, with_preconditions
 
 from .locale_strings import ui as _L, read_ax as _locale_ax
 
@@ -334,6 +335,7 @@ def _find_mcu_channel(mcu: LogicMcu, track_name: str, max_banks: int = 5) -> int
     raise ValueError(f"Track {track_name!r} not found across Mackie Control banks")
 
 
+@with_preconditions(Preconditions(transport_stopped=True, restore_transport=False, focus_main_window=True, preserve_windows=True))
 def write_fader_ride(
     mcu: LogicMcu,
     track_name: str,
@@ -666,7 +668,14 @@ def open_automation_event_list() -> dict[str, Any]:
         return _find_automation_event_list_window()
 
     def _via_keycmd() -> RouteResult:
-        return try_run_key_command_route("open_automation_event_list", verifier=_verify_after)
+        from . import midi_keycmds as _kc
+        b = _kc.KeyCommandCatalog().get_binding("open_automation_event_list")
+        if b is None or (b.get("ax_assignment") is not None and not _kc._is_midi_assignment(b.get("ax_assignment"))):
+            return RouteResult(route="keycmd", status="not_applicable", sent=False, detail="non-MIDI or missing binding")
+        res = try_run_key_command_route("open_automation_event_list", verifier=_verify_after)
+        if res.status != "confirmed":
+            return RouteResult(route="keycmd", status="not_applicable", sent=False, detail=res.detail or "keycmd did not open AEL")
+        return res
 
     def _via_menu() -> RouteResult:
         try:
@@ -705,5 +714,5 @@ def open_automation_event_list() -> dict[str, Any]:
 
     return dispatch_route(
         "automation.open_event_list",
-        {"keycmd": _via_keycmd, "menu": _via_menu, "keystroke": _via_keystroke},
+        {"keycmd": _via_keycmd, "keystroke": _via_keystroke, "menu": _via_menu},
     ).data

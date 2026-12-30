@@ -546,19 +546,11 @@ def _open_event_list(b: Any, track: str) -> Any | None:
     if win is not None:
         return win
     try:
-        from . import midi_keycmds as kc
-        cat = kc.KeyCommandCatalog()
-        binding = cat.get_binding("open_automation_event_list")
-        if binding is not None and (
-            binding.get("ax_assignment") is None or kc._is_midi_assignment(binding.get("ax_assignment"))
-        ):
-            def _ver() -> dict[str, Any]:
-                w = ui.wait_for(b, lambda: _automation_window(b), 1.5)
-                return {"verified": w is not None}
-            kc.try_run_key_command_route("open_automation_event_list", verifier=_ver)
-            win = _automation_window(b)
-            if win is not None:
-                return win
+        from .automation import open_automation_event_list as _open_ael
+        _open_ael()
+        win = _automation_window(b)
+        if win is not None:
+            return win
     except Exception:
         pass
     candidates: list[list[str]] = []
@@ -608,29 +600,38 @@ def _open_event_list(b: Any, track: str) -> Any | None:
 
 @contextmanager
 def _automation_view(b: Any, track: str, spec: dict[str, Any] | None) -> Iterator[dict[str, Any]]:
+    from .preconditions import Preconditions, ensure_preconditions
     ui.reject_master(track)
-    old = _automation_window(b)
-    if old is not None:
-        # An already-open list may belong to another track; reopen it for the requested track.
-        ui.close_aux_window(b, old)
-        if _automation_window(b) is not None:
-            raise RuntimeError("Could not close the existing Automation Event List")
-    _, name = ui.select_track(b, track)
-    if spec is not None:
-        shown = _set_lane(b, name, spec)
-        if not shown["verified"]:
-            raise RuntimeError(f"Could not verify the displayed automation parameter: {shown}")
-    elif not _automation_visible(b):
-        ui.press_menu(b, [["Mix", "Show Automation"]])
-    win = _open_event_list(b, name)
-    try:
-        if win is not None:
-            yield {"source": "automation_event_list", "window": win, "track": name}
-        else:
-            yield {"source": "automation_lane", "window": None, "track": name}
-    finally:
-        if win is not None:
-            ui.close_aux_window(b, win)
+    with ensure_preconditions(
+        Preconditions(
+            transport_stopped=True,
+            focus_main_window=True,
+            focus_tracks_area=True,
+            panes={"Mixer": False, "Editors": False},
+            automation_view=True,
+            selected_tracks=track,
+            preserve_windows=True,
+        )
+    ):
+        old = _automation_window(b)
+        if old is not None:
+            ui.close_aux_window(b, old)
+            if _automation_window(b) is not None:
+                raise RuntimeError("Could not close the existing Automation Event List")
+        _, name = ui.select_track(b, track)
+        if spec is not None:
+            shown = _set_lane(b, name, spec)
+            if not shown["verified"]:
+                raise RuntimeError(f"Could not verify the displayed automation parameter: {shown}")
+        win = _open_event_list(b, name)
+        try:
+            if win is not None:
+                yield {"source": "automation_event_list", "window": win, "track": name}
+            else:
+                yield {"source": "automation_lane", "window": None, "track": name}
+        finally:
+            if win is not None:
+                ui.close_aux_window(b, win)
 
 
 

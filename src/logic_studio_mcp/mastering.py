@@ -6,6 +6,9 @@ from typing import Any
 
 from . import popup_menu as pm
 from . import project_ui as ui
+from .preconditions import Postcondition, Preconditions, attach_postcondition, verify_postcondition, with_preconditions
+
+_MA_PRE = Preconditions(transport_stopped=True, focus_main_window=True, panes={'Mixer': True}, preserve_windows=False)
 
 CHARACTERS = ("Clean", "Valve", "Punch", "Transparent")
 
@@ -311,6 +314,7 @@ def _bypass(b: Any) -> dict[str, Any]:
     return {"element": None, "active": None, "active_when": None, "source": None}
 
 
+@with_preconditions(_MA_PRE)
 def get_mastering_assistant() -> dict[str, Any]:
     """Read Mastering Assistant state and settings on Stereo Out. Does not create it if absent."""
     b = ui.connect()
@@ -325,6 +329,7 @@ def get_mastering_assistant() -> dict[str, Any]:
             "unavailable": [k for k, v in settings.items() if v is None], "live_verified": False}
 
 
+@with_preconditions(_MA_PRE)
 def set_mastering_assistant_enabled(enabled: bool, confirm: bool = False) -> dict[str, Any]:
     """Enable or bypass Mastering Assistant on Stereo Out. Enabling adds it through Mix > Mastering Assistant if absent, which starts analysis. Disabling bypasses it without removing it. Dry run unless confirm=True."""
     ui.require_bool(enabled, "enabled")
@@ -352,11 +357,20 @@ def set_mastering_assistant_enabled(enabled: bool, confirm: bool = False) -> dic
                          error="Mastering Assistant bypass state could not be read")
     if by["active"] != enabled:
         ui.press(b, by["element"])
-    after = _bypass(b)
-    return ui.result("set_mastering_assistant_enabled", after["active"] == enabled, track=name,
-                     before=state, after={"present": True, "enabled": after["active"]})
+    pc = verify_postcondition(Postcondition(
+        name="set_mastering_assistant_enabled",
+        expected=bool(enabled),
+        reader=lambda: _bypass(b).get("active"),
+        source="mastering_bypass_ax",
+        timeout_s=1.0,
+        poll_s=0.05,
+    ))
+    res = ui.result("set_mastering_assistant_enabled", pc["verified"], track=name,
+                    before=state, after={"present": True, "enabled": pc["actual"]})
+    return attach_postcondition(res, pc)
 
 
+@with_preconditions(_MA_PRE)
 def set_mastering_assistant(
     character: str | None = None,
     loudness: float | None = None,
@@ -424,6 +438,7 @@ def _analysis_state(b: Any, w: Any) -> dict[str, Any]:
             "button_enabled": None if button is None else b.attr(button, "AXEnabled") is not False}
 
 
+@with_preconditions(_MA_PRE)
 def analyze_mastering_assistant(timeout_seconds: float = 120, confirm: bool = False) -> dict[str, Any]:
     """Analyze or reanalyze the project with Mastering Assistant on Stereo Out. Uses the cycle range if Logic has one set. This recalculates mastering settings. Dry run unless confirm=True."""
     ui.require_bool(confirm, "confirm")

@@ -1,5 +1,6 @@
 """MCP stdio server for Logic Pro 11.2.2 (Phases 1-4: 38 tools — MCU, Bounce, Mix Analysis, Plugins, Sessions, Save, Automation, Regions, Routing, Markers, History)."""
 from __future__ import annotations
+from .preconditions import Preconditions, with_preconditions
 
 from typing import Any
 
@@ -286,6 +287,7 @@ def transport(action: str) -> dict[str, Any]:
 # --- Phase 1: Bounce & Mix Analysis (2) ---
 
 @mcp.tool()
+@with_preconditions(Preconditions(transport_stopped=True, focus_main_window=True, preserve_windows=True))
 def bounce_section(
     start_bar: int,
     end_bar: int,
@@ -2297,6 +2299,51 @@ def _install_hot_reload() -> None:
                 hook(mcp)
     hot_reload.install(mcp)
 
+
+
+@mcp.tool()
+def get_ui_state() -> dict[str, Any]:
+    """Inspect Logic Pro live UI state: open windows, plugin windows, dialogs, menus, panes (incl. Automation), transport_playing, and selected_tracks."""
+    from .preconditions import get_ui_state as _get_ui_state
+    return _get_ui_state()
+
+
+@mcp.tool()
+def prepare_ui_state(
+    transport_stopped: bool = False,
+    dismiss_blocking_ui: bool = True,
+    focus_main_window: bool = False,
+    focus_tracks_area: bool = False,
+    selected_tracks: list[str] | str | None = None,
+    panes: dict[str, bool] | None = None,
+    automation_view: bool | None = None,
+) -> dict[str, Any]:
+    """Bring Logic Pro into the declared UI entry state, verify it, and return a snapshot_id for restore_ui_state."""
+    from .preconditions import prepare_ui_state as _prepare_ui_state
+    return _prepare_ui_state(
+        transport_stopped=transport_stopped,
+        dismiss_blocking_ui=dismiss_blocking_ui,
+        focus_main_window=focus_main_window,
+        focus_tracks_area=focus_tracks_area,
+        selected_tracks=selected_tracks,
+        panes=panes,
+        automation_view=automation_view,
+    )
+
+
+@mcp.tool()
+def restore_ui_state(
+    snapshot_id: str,
+    restore_transport: bool = True,
+    restore_selection: bool = True,
+) -> dict[str, Any]:
+    """Restore only the UI state changes made by a prior prepare_ui_state call."""
+    from .preconditions import restore_ui_state as _restore_ui_state
+    return _restore_ui_state(
+        snapshot_id=snapshot_id,
+        restore_transport=restore_transport,
+        restore_selection=restore_selection,
+    )
 
 _install_hot_reload()
 

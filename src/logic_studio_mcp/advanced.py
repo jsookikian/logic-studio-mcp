@@ -491,6 +491,12 @@ def _click_setting_menu_item(
 
 
 def copy_channel_strip_setting(from_track: str, to_track: str) -> dict[str, Any]:
+    from .project_ui import preserve_ui_windows as _preserve_ui_windows
+    with _preserve_ui_windows(settle_s=0.15):
+        return _copy_channel_strip_setting_inner(from_track, to_track)
+
+
+def _copy_channel_strip_setting_inner(from_track: str, to_track: str) -> dict[str, Any]:
     """Copy Channel Strip Setting from from_track to to_track via AX 'setting' menu (zero keystrokes).
 
     Rejects Master (and Stereo Out as destination).
