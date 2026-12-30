@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any
 
 from . import observe as obs
+from ._offline_worker import run_offline_worker as _offline_worker_fn
 from .fixtures import ensure_fixture
 from .model import BlockedCase, Ctx, SkipCase
 from .registry import coverage, load_cases, order_cases, registered_tools
@@ -790,7 +791,7 @@ def run(options: Any) -> tuple[int, dict[str, Any]]:
                 mp_context=mp.get_context("spawn"),
             )
             for t in offline_sel:
-                offline_futures[t] = pool.submit(_run_offline_worker, t, str(run_dir), str(scratch))
+                offline_futures[t] = pool.submit(_offline_worker_fn, t, str(run_dir), str(scratch))
             _log.watch_offline(offline_futures)
     else:
         offline_sel = []
