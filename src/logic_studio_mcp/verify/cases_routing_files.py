@@ -366,7 +366,7 @@ def c_polarity(ctx: Ctx) -> None:
             pass
 
 
-@case("toggle_mono_out", order=80)
+@case("toggle_mono_out", order=80, timeout_s=12.0)
 def c_mono_out(ctx: Ctx) -> None:
     target = next((s["name"] for s in obs.mixer_strips() if s["name"].lower() in ("stereo out", "output 1-2")), None)
     before = obs.track_plugins(target) if target else []

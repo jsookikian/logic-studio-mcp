@@ -1277,6 +1277,9 @@ def set_region_midi_params(track_name: str, region_index: int = 0, quantize: str
     res: dict[str, Any] = {"dry_run": False, "plan": plan, "changes": {}, "live_verified": LIVE_VERIFIED}
     res["selection"] = select_region(track_name, int(region_index))
     b, _ = fo._app()
+    if any(k in plan["values"] for k in ("velocity", "dynamics", "gate_time")):
+        from .regions import _ensure_more
+        _ensure_more(b.app, True)
     for key, want in plan["values"].items():
         label = MIDI_REGION_PARAMS[key]
         row = next((r for r in _inspector_rows() if r[0].lower() == label.lower()), None)
