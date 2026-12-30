@@ -664,7 +664,7 @@ def _focus_tracks_area(app_el: Any) -> bool:
                 str(_attr(el, "AXTitle") or "") == _L("Tracks")
                 or str(_attr(el, "AXDescription") or "") == _L("Tracks")
             ):
-                _set_attr(el, "AXFocused", True)
+                AS.AXUIElementSetAttributeValue(el, "AXFocused", True)
                 time.sleep(0.1)
                 return True
             if d < 5:
