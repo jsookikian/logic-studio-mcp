@@ -531,15 +531,12 @@ def write_send_ride(
         flip_ok = False
         for _attempt in range(2):
             mcu._send_button(0x32)  # FLIP
-            f_dead = time.monotonic() + 0.7
-            while time.monotonic() < f_dead:
-                with mcu._lock:
-                    if bool(mcu.state.leds.get(0x32, False)):
-                        flip_ok = True
-                        break
-                time.sleep(0.04)
-            if flip_ok:
-                break
+            time.sleep(0.25)
+            mcu.get_mixer_state(wait_s=0.25)
+            with mcu._lock:
+                if bool(mcu.state.leds.get(0x32, False)):
+                    flip_ok = True
+                    break
         if not flip_ok:
             raise RuntimeError("MCU Flip did not engage in Send view")
         set_playhead(int(start), 1)
