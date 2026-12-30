@@ -162,12 +162,19 @@ def c_create_inst(ctx: Ctx) -> None:
 def c_create_midi_region(ctx: Ctx) -> None:
     t = _ensure_inst(ctx)
     before = _regions_on(t)
+    tracks_before = cs.names()
+    all_before = {tr: len(_regions_on(tr)) for tr in set(tracks_before) if tr != t}
     try:
         dry = ctx.call("create_midi_region", track_name=t, bar=1, notes=NOTES, length_bars=2, confirm=False)
         cs.expect_dry(dry, "create_midi_region", len(_regions_on(t)) == len(before))
         res = ctx.call("create_midi_region", track_name=t, bar=1, notes=NOTES, length_bars=2, confirm=True)
         time.sleep(0.5)
         after = _regions_on(t)
+        tracks_after = cs.names()
+        check(len(tracks_after) == len(tracks_before),
+              f"create_midi_region left extra track(s): before={tracks_before} after={tracks_after}")
+        other_changed = {tr: (all_before[tr], len(_regions_on(tr))) for tr in all_before if len(_regions_on(tr)) != all_before[tr]}
+        check(not other_changed, f"create_midi_region changed other track regions: {other_changed}")
         ctx.note("regions", cs.region_summary(t))
         ok = len(after) == len(before) + 1
         cs.expect_write(res, "create_midi_region", ok)

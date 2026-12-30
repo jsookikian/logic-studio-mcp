@@ -243,14 +243,17 @@ def handle_scratch_dialogs(app: Any, *, allow_dont_save: bool = False) -> list[d
                     return
 
     for w in wins:
-        _, sub = AS.AXUIElementCopyAttributeValue(w, "AXSubrole", None)
-        _, wt = AS.AXUIElementCopyAttributeValue(w, "AXTitle", None)
-        if sub in ("AXDialog", "AXSystemDialog") or (not wt and str(sub or "") == ""):
-            _try_dismiss(w, "top_level_dialog")
-            continue
         _, kids = AS.AXUIElementCopyAttributeValue(w, "AXChildren", None)
+        sheet_handled = False
         for c in (kids or []):
             _, cr = AS.AXUIElementCopyAttributeValue(c, "AXRole", None)
             if cr in ("AXSheet", "AXDialog"):
                 _try_dismiss(c, str(cr))
+                sheet_handled = True
+        _, sub = AS.AXUIElementCopyAttributeValue(w, "AXSubrole", None)
+        _, wt = AS.AXUIElementCopyAttributeValue(w, "AXTitle", None)
+        if sub in ("AXDialog", "AXSystemDialog") or (not wt and str(sub or "") == ""):
+            if sheet_handled:
+                time.sleep(0.25)
+            _try_dismiss(w, "top_level_dialog")
     return handled

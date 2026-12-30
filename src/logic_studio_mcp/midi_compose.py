@@ -912,7 +912,7 @@ def _import_midi_live(p: Path, track_name: str | None, bar: int | None, beat: fl
                 _ro.copy_regions(tracks=[src_track], use_current_selection=False)
                 _ro.paste_regions(track=track_name, bar=int(bar or 1), beat=int(beat or 1))
                 b.sleep(0.25)
-                _tm.delete_track(src_track, confirm=True)
+                _tm.delete_tracks(tracks=[src_track], confirm=True, force=True)
                 b.sleep(0.25)
                 result["moved_from_created_track"] = src_track
             except Exception as e:
@@ -927,7 +927,7 @@ def _import_midi_live(p: Path, track_name: str | None, bar: int | None, beat: fl
         new_regions = {t: after.get(t, 0) - before.get(t, 0) for t in set(before) | set(after)
                        if after.get(t, 0) != before.get(t, 0)}
         result["region_count_changes"] = new_regions
-        result["verified"] = len(cur_on_target) > before_on_target
+        result["verified"] = (len(cur_on_target) > before_on_target) and ("move_error" not in result)
     else:
         result["region_count_changes"] = new_regions
         result["verified"] = any(v > 0 for v in new_regions.values()) or bool(created_tracks)
