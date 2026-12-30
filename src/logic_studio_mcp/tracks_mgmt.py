@@ -468,15 +468,202 @@ def move_track(track: str, to_index: int | None = None, before: str | None = Non
             "live_verified": LIVE_VERIFIED}
 
 
-def _hide_button_state(app: Any, track: str) -> bool | None:
-    from .advanced import _find_header_toggle
-    from .appearance import _attr, _find_header
+_HIDE_COMMANDS = ("Hide Selected Tracks", "Hide Selected Track", "Hide Track")
+
+
+def _track_menu_entries(app: Any) -> list[tuple[list[str], Any]]:
+    """Read Track menu commands and Track > Other without opening top-level menus."""
+    from . import file_ops as fo
+    from . import popup_menu as pm
+    from . import locale_strings as loc
+
+    b = pm.AXBackend(app)
+
+    def same(title: Any, want: str) -> bool:
+        return norm(title) == norm(want) or bool(loc.exact(title, want))
+
+    mb = b.attr(app, "AXMenuBar")
+    if mb is None:
+        return []
+    track = next((x for x in b.children(mb) if same(b.title(x), "Track")), None)
+    if track is None:
+        return []
+    out: list[tuple[list[str], Any]] = []
+
+    def children(item: Any) -> list[Any]:
+        result = []
+        for sub in b.children(item):
+            if b.role(sub) == "AXMenu":
+                result.extend(b.children(sub))
+        return result
+
+    direct = children(track)
+    for item in direct:
+        title = b.title(item)
+        if title:
+            out.append((["Track", title], item))
+    for item in direct:
+        if same(b.title(item), "Other"):
+            for child in children(item):
+                title = b.title(child)
+                if title:
+                    out.append((["Track", b.title(item), title], child))
+    return out
+
+
+def _find_hide_command(app: Any, commands: Sequence[str]) -> tuple[list[str], Any] | None:
+    from . import locale_strings as loc
+    entries = _track_menu_entries(app)
+    # Prefer top-level commands, but preserve the requested command priority at each level.
+    for depth in (2, 3):
+        for command in commands:
+            for path, item in entries:
+                title = path[-1]
+                if len(path) == depth and (norm(title) == norm(command) or loc.exact(title, command)):
+                    return path, item
+    return None
+
+
+def _hide_view_path(app: Any) -> list[str] | None:
+    found = _find_hide_command(app, ("Toggle Hide View",))
+    return found[0] if found is not None else None
+
+
+def _toggle_hide_view(app: Any) -> dict[str, Any]:
+    path = _hide_view_path(app)
+    if path is None:
+        raise RuntimeError("Track > Toggle Hide View not found.")
+    return _press_menu(app, [path])
+
+
+def _header_hide_button(app: Any, track: str) -> Any | None:
+    from .appearance import _attr, _children, _find_header
     try:
         h, _ = _find_header(app, track)
     except Exception:
         return None
-    btn = _find_header_toggle(h, ("hide",))
-    return None if btn is None else bool(_attr(btn, "AXValue"))
+    # Only match this track's Hide control, never the global Toggle Hide View control.
+    queue = [(h, 0)]
+    while queue:
+        el, depth = queue.pop(0)
+        for ch in _children(el):
+            role = _attr(ch, "AXRole")
+            if role in ("AXCheckBox", "AXButton", "AXToggleButton"):
+                for value in (_attr(ch, "AXDescription"), _attr(ch, "AXTitle")):
+                    label = norm(value)
+                    if label in ("hide", "hide track", "hide button") or label.startswith(("hide,", "hide track,")):
+                        return ch
+            elif role == "AXGroup" and depth < 2:
+                queue.append((ch, depth + 1))
+    return None
+
+
+def _press_hide_button(app: Any, track: str, want: bool) -> None:
+    from .appearance import _attr, _click, _rect
+    from . import popup_menu as pm
+
+    btn = _header_hide_button(app, track)
+    if btn is None:
+        raise RuntimeError(f"Hide button is not exposed on the track header for {track!r}.")
+    state = _hide_button_state(app, track)
+    if state is want:
+        return
+    b = pm.AXBackend(app)
+    b.perform(btn, "AXPress", timeout=1.0)
+
+    def changed(timeout: float) -> bool:
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if _hide_button_state(app, track) is want:
+                return True
+            if want and track not in _names(app):
+                return True
+            time.sleep(0.1)
+        return False
+
+    if changed(0.8):
+        return
+    btn = _header_hide_button(app, track)
+    r = _rect(btn) if btn is not None else None
+    if r and r[2] > 0 and r[3] > 0:
+        _click(r[0] + r[2] / 2, r[1] + r[3] / 2)
+        if changed(1.0):
+            return
+    raise RuntimeError(f"Hide state of {track!r} did not change to {want}.")
+
+
+def _hide_via_context_menu(app: Any, tracks: Sequence[str]) -> dict[str, Any] | None:
+    """Use the track header's shortcut menu through AXShowMenu."""
+    from .appearance import _find_header
+    from . import popup_menu as pm
+    from . import locale_strings as loc
+
+    b = pm.AXBackend(app)
+    h, _ = _find_header(app, tracks[0])
+    if "AXShowMenu" not in (b.actions(h) or []):
+        return None
+    b.perform(h, "AXShowMenu", timeout=0.2)
+    deadline = time.monotonic() + 1.5
+    menu = None
+    while time.monotonic() < deadline:
+        menu = next((c for c in b.children(h) if b.role(c) == "AXMenu"), None)
+        if menu is None:
+            menus = pm.find_open_menus(b, timeout=0.3)
+            menu = menus[0] if menus else None
+        if menu is not None:
+            break
+        time.sleep(0.1)
+    if menu is None:
+        return None
+    try:
+        items = b.children(menu)
+        for command in _HIDE_COMMANDS:
+            item = next((i for i in items if b.role(i) == "AXMenuItem" and
+                         (norm(b.title(i)) == norm(command) or loc.exact(b.title(i), command))), None)
+            if item is not None:
+                if b.attr(item, "AXEnabled") is False:
+                    raise RuntimeError(f"Track header shortcut menu item {b.title(item)!r} is disabled.")
+                b.perform(item, "AXPress", timeout=1.0)
+                return {"path": [f"Track header {tracks[0]}", b.title(item)], "title": b.title(item),
+                        "enabled": True, "pressed": True}
+        return None
+    finally:
+        pm.close_menus(b, [menu])
+
+
+def _hide_via_header_buttons(app: Any, tracks: Sequence[str]) -> dict[str, Any]:
+    """Reveal per-track Hide buttons, mark the requested tracks, then hide the marked tracks."""
+    buttons = {t: _header_hide_button(app, t) for t in tracks}
+    view_shown = all(v is not None for v in buttons.values())
+    if not view_shown:
+        _toggle_hide_view(app)
+        deadline = time.monotonic() + 2.0
+        while time.monotonic() < deadline:
+            if all(_header_hide_button(app, t) is not None for t in tracks):
+                view_shown = True
+                break
+            time.sleep(0.1)
+        if not view_shown:
+            # Undo the view toggle that did not expose the needed controls.
+            _toggle_hide_view(app)
+            raise RuntimeError(
+                "No Hide Selected Tracks menu command was found, and Track > Toggle Hide View "
+                f"did not expose Hide buttons for {list(tracks)}."
+            )
+    try:
+        for t in tracks:
+            _press_hide_button(app, t, True)
+    finally:
+        _toggle_hide_view(app)
+    return {"path": ["Track header", "Hide", "Track > Toggle Hide View"], "title": "Hide",
+            "enabled": True, "pressed": True}
+
+
+def _hide_button_state(app: Any, track: str) -> bool | None:
+    from .appearance import _attr
+    from .session_audit import _bool
+    btn = _header_hide_button(app, track)
+    return None if btn is None else _bool(_attr(btn, "AXValue"))
 
 
 def list_hidden_tracks() -> dict[str, Any]:
@@ -484,7 +671,7 @@ def list_hidden_tracks() -> dict[str, Any]:
     restoring the previous view afterwards. Not yet live-verified."""
     app = _app()
     visible_before = _names(app)
-    path, _ = _menu_enabled(app, [["Track", "Toggle Hide View"]])
+    path = _hide_view_path(app)
     if path is None:
         return {"hidden_tracks": [], "note": "Track > Toggle Hide View not present: no tracks are hidden.",
                 "tracks_shown": visible_before, "live_verified": LIVE_VERIFIED}
@@ -503,34 +690,45 @@ def list_hidden_tracks() -> dict[str, Any]:
 
 
 def set_track_hidden(tracks: Sequence[str] | str, hidden: bool = True, confirm: bool = False) -> dict[str, Any]:
-    """Hide or unhide tracks. Hiding uses Track > Hide Selected Tracks. Unhiding shows hidden tracks
-    with Track > Toggle Hide View, turns off each track's Hide button, then restores the view.
+    """Hide or unhide tracks and read the resulting track headers. Hiding uses the singular or plural
+    Hide Selected Track(s) command in Track or Track > Other, falling back to the track header shortcut
+    menu or the per-track Hide buttons. Unhiding shows hidden tracks with Track > Toggle Hide View,
+    turns off each track's Hide button, then restores the view.
     Dry run unless confirm=True. Not yet live-verified."""
-    from .advanced import _find_header_toggle, _set_header_component_visible
-    from .appearance import _attr, _find_header, _rect, _click
     app = _app()
     names = _names(app)
     if hidden:
         plan = plan_hidden(names, tracks, True)
     else:
         req = [tracks] if isinstance(tracks, str) else list(tracks)
-        plan = {"tracks": req, "hidden": False, "steps": plan_hidden(names, [], True)["steps"][:0] + [
+        plan = {"tracks": req, "hidden": False, "steps": [
             "Show hidden tracks (Track > Toggle Hide View) if needed", f"Turn off Hide for {req}",
             "Restore the previous Hide View state", "Verify"]}
     if not confirm:
         return {"ok": True, "dry_run": True, "plan": plan, "live_verified": LIVE_VERIFIED}
     result: dict[str, Any] = {"dry_run": False, "plan": plan, "live_verified": LIVE_VERIFIED}
     if hidden:
-        _select(app, plan["tracks"])
-        result["menu"] = _press_menu(app, [["Track", "Hide Selected Tracks"], ["Track", "Hide Track"]])
-        after = _wait_names(app, lambda n: all(t not in n for t in plan["tracks"]))
-        ok = all(t not in after for t in plan["tracks"])
+        targets = plan["tracks"]
+        _select(app, targets)
+        from .appearance import selected_tracks
+        selected = selected_tracks()
+        if selected and {norm(x) for x in selected} != {norm(x) for x in targets}:
+            raise RuntimeError(
+                f"Selection is {selected}, not exactly {targets}; no tracks were hidden."
+            )
+        found = _find_hide_command(app, _HIDE_COMMANDS)
+        if found is not None:
+            result["menu"] = _press_menu(app, [found[0]])
+        else:
+            context = _hide_via_context_menu(app, targets)
+            result["menu"] = context if context is not None else _hide_via_header_buttons(app, targets)
+        after = _wait_names(app, lambda n: all(t not in n for t in targets))
+        ok = all(t not in after for t in targets)
         result.update({"tracks_after": after, "verified": ok, "ok": ok})
         return result
-
     # Unhide
-    toggled = False
-    path, _ = _menu_enabled(app, [["Track", "Toggle Hide View"]])
+    from .advanced import _set_header_component_visible
+    path = _hide_view_path(app)
     shown = _names(app)
     resolved = []
     for r in plan["tracks"]:
@@ -538,29 +736,34 @@ def set_track_hidden(tracks: Sequence[str] | str, hidden: bool = True, confirm: 
             resolved.append(resolve_name(r, shown))
         except ValueError:
             resolved.append(r)
-    if path is not None and any(r not in shown for r in resolved):
-        _press_menu(app, [path])
-        toggled = True
-        shown = _names(app)
-    resolved = resolve_names(plan["tracks"], shown, allow_protected=True)
+
+    toggled = False
+
+    needs_view = any(r not in shown for r in resolved)
     per = []
-    for t in resolved:
-        st = _hide_button_state(app, t)
-        if st is None:
+    try:
+        if needs_view:
+            if path is None:
+                raise RuntimeError("Track > Toggle Hide View is unavailable; hidden tracks cannot be shown.")
+            _press_menu(app, [path])
+            toggled = True
+            initial = list(shown)
+            shown = _wait_names(app, lambda n: n != initial, timeout=2.0)
+        resolved = resolve_names(plan["tracks"], shown, allow_protected=True)
+        if toggled and any(_header_hide_button(app, t) is None for t in resolved):
             _set_header_component_visible(app, "Hide", True)
+        for t in resolved:
             st = _hide_button_state(app, t)
-        if st:
-            h, _ = _find_header(app, t)
-            btn = _find_header_toggle(h, ("hide",))
-            r = _rect(btn)
-            if r:
-                _click(r[0] + r[2] / 2, r[1] + r[3] / 2)
-            time.sleep(0.25)
-        per.append({"track": t, "hide_button_before": st, "hide_button_after": _hide_button_state(app, t)})
-    if toggled:
-        _press_menu(app, [path])
+            if st:
+                _press_hide_button(app, t, False)
+            elif st is None and toggled and t not in initial:
+                raise RuntimeError(f"Hide button is not exposed for hidden track {t!r}.")
+            per.append({"track": t, "hide_button_before": st, "hide_button_after": _hide_button_state(app, t)})
+    finally:
+        if toggled:
+            _press_menu(app, [path])
     after = _names(app)
-    ok = all(p["hide_button_after"] in (False, None) for p in per)
+    ok = all(t in after for t in resolved) and all(p["hide_button_after"] in (False, None) for p in per)
     result.update({"tracks": per, "tracks_after": after, "verified": ok, "ok": ok})
     return result
 

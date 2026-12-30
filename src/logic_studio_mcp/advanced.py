@@ -272,14 +272,18 @@ def set_plugin_sidechain(
 
 def _click_setting_menu_item(track: str, item_title: str) -> tuple[str, int]:
     """Open the channel strip 'setting' menu on track and press item_title."""
-    app_el, strip, resolved = _get_strip_for_track(track)
-    btn = _find_strip_child(strip, _L("setting"), "AXButton")
-    if btn is None:
-        raise RuntimeError(f"'setting' button not found on channel strip for {resolved!r}.")
+    from . import channel_strip_settings as css
+    app_el, btn, resolved, positional = css.locate(track)
 
     _close_open_menus(app_el)
     _ax_thread(lambda: AS.AXUIElementPerformAction(btn, "AXPress"))
     menu = _wait_open_menu(app_el, timeout=2.5, anchor_el=btn)
+    if menu is not None and positional:
+        try:
+            css.check_titles([_attr(mi, "AXTitle") for mi in _children(menu)], resolved)
+        except RuntimeError:
+            AS.AXUIElementPerformAction(menu, "AXCancel")
+            raise
     if menu is None:
         raise RuntimeError(f"Channel Strip Setting menu did not open for {resolved!r}.")
 

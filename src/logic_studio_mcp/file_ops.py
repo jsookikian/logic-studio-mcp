@@ -578,14 +578,12 @@ def export_all_tracks(output_dir: str, start_bar: int | None = None, end_bar: in
 # ---------------- Channel strip settings ----------------
 
 def _setting_button(track_name: str) -> tuple[pm.AXBackend, Any, str]:
-    from .architecture import _find_strip_child, _get_strip_for_track, _reject_master
+    from .architecture import _reject_master
+    from . import channel_strip_settings as css
     _reject_master(track_name)
-    app, strip, resolved = _get_strip_for_track(track_name)
+    app, btn, resolved, positional = css.locate(track_name)
     _reject_master(resolved)
-    btn = _find_strip_child(strip, _L("setting"), "AXButton")
-    if btn is None:
-        raise RuntimeError(f"'setting' button not found on channel strip for {resolved!r}")
-    return pm.AXBackend(app), btn, resolved
+    return css.backend(app, btn, resolved, positional), btn, resolved
 
 
 def list_channel_strip_settings(track_name: str) -> dict[str, Any]:
@@ -624,6 +622,21 @@ def load_channel_strip_setting(track_name: str, setting: str | Sequence[str], co
             "note": "Insert chain read back; an unchanged chain can still be correct if the setting has the same plugins."}
 
 
+def _saved_strip_files(name: str) -> dict[str, tuple[int, int]]:
+    root = Path("~/Music/Audio Music Apps/Channel Strip Settings").expanduser()
+    out: dict[str, tuple[int, int]] = {}
+    if not root.is_dir():
+        return out
+    for p in root.rglob("*"):
+        if p.is_file() and pm.norm(p.name) == pm.norm(name + ".cst"):
+            try:
+                st = p.stat()
+            except FileNotFoundError:
+                continue
+            out[str(p)] = (st.st_mtime_ns, st.st_size)
+    return out
+
+
 def save_channel_strip_setting(track_name: str, name: str, confirm: bool = False, overwrite: bool = False) -> dict[str, Any]:
     """Save a track's channel strip as a Channel Strip Setting (Setting menu > Save Channel Strip Setting As...).
 
@@ -640,7 +653,9 @@ def save_channel_strip_setting(track_name: str, name: str, confirm: bool = False
         r = pm.read_popup(b, btn, probe_submenus=True)
         plan["existing_menu_items"] = [it["path_str"] for it in r["items"]]
         return {"dry_run": True, "plan": plan, "live_verified": LIVE_VERIFIED}
-    menu, _ = pm.open_popup(b, btn)
+    from . import channel_strip_settings as css
+    files_before = _saved_strip_files(name)
+    b, btn, menu = css.open_for_save(track_name, b, btn, resolved)
     items = pm.walk_menu(b, menu)
     target = next((it for it in items if pm.norm(it["title"]).startswith("save channel strip setting")), None)
     if target is None:
@@ -676,10 +691,26 @@ def save_channel_strip_setting(track_name: str, name: str, confirm: bool = False
             return {"ok": False, "dry_run": False, "plan": plan, "error": "A setting with this name exists; pass overwrite=True to replace it",
                     "live_verified": LIVE_VERIFIED}
     b.sleep(0.5)
-    after = pm.read_popup(b, btn, probe_submenus=True)
-    present = any(pm.norm(it["title"]) == pm.norm(name) or pm.norm(it["title"]) == pm.norm(name + ".cst") for it in after["items"])
-    return {"ok": present, "dry_run": False, "plan": plan, "replaced": replaced, "verified": present,
-            "menu_items_after": [it["path_str"] for it in after["items"]], "live_verified": LIVE_VERIFIED}
+    # Saving replaces the Setting control's label with the new setting name.
+    saved_files = [p for p, state in _saved_strip_files(name).items() if files_before.get(p) != state]
+    try:
+        b, btn, resolved = _setting_button(resolved)
+        after = pm.read_popup(b, btn, probe_submenus=True)
+        menu_items = [it["path_str"] for it in after["items"]]
+        in_menu = any(pm.norm(it["title"]) == pm.norm(name) or pm.norm(it["title"]) == pm.norm(name + ".cst") for it in after["items"])
+        read_error = None
+    except RuntimeError as exc:
+        if not saved_files:
+            raise
+        menu_items, in_menu, read_error = [], False, str(exc)
+    present = bool(in_menu or saved_files)
+    result = {"ok": present, "dry_run": False, "plan": plan, "replaced": replaced, "verified": present,
+              "menu_items_after": menu_items, "live_verified": LIVE_VERIFIED}
+    if saved_files:
+        result["saved_file"] = str(saved_files[0])
+    if read_error:
+        result["warning"] = f"Saved file exists, but the Setting menu could not be read back: {read_error}"
+    return result
 
 
 # ---------------- Undo history ----------------

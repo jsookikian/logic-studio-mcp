@@ -17,7 +17,7 @@ from typing import Any
 from . import _runtime
 
 PACKAGE = "logic_studio_mcp"
-PERSISTENT = {PACKAGE + "._runtime", PACKAGE + ".verify._offline_worker"}
+PERSISTENT = {PACKAGE + "._runtime", PACKAGE + "._offline_guard", PACKAGE + ".verify._offline_worker"}
 log = logging.getLogger(__name__)
 
 
