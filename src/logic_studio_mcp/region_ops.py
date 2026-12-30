@@ -277,11 +277,14 @@ def _menu_item(app: Any, path: Sequence[str]) -> tuple[Any | None, list[str]]:
             return None, avail
         item = m
         if i < len(path) - 1:
-            _press(m)
-            time.sleep(0.25)
-            opened.append(m)
             subs = _children(m)
             level = _children(subs[0]) if subs else []
+            if not level and i > 0:
+                _press(m)
+                time.sleep(0.25)
+                opened.append(m)
+                subs = _children(m)
+                level = _children(subs[0]) if subs else []
     return item, []
 
 

@@ -479,7 +479,7 @@ def read_popup(b: Any, control: Any, expand: bool = True, probe_submenus: bool =
     try:
         items = walk_menu(b, menu, expand=expand, probe_submenus=probe_submenus)
     finally:
-        remaining = close_menus(b)
+        remaining = close_menus(b, [menu])
     chk = deepest_checked_paths(items)
     return {
         "opened_via": method,
@@ -508,12 +508,12 @@ def select_popup_path(b: Any, control: Any, path: str | Sequence[str], verify: b
             raise ValueError(f"Menu item {path_str(target['path'])!r} is disabled")
         already = any(paths_equal(c, target["path"]) for c in before)
         if already:
-            close_menus(b)
+            close_menus(b, [menu])
         else:
             b.perform(target["_el"], "AXPress")
             b.sleep(0.35)
     finally:
-        close_menus(b)
+        close_menus(b, [menu])
     result: dict[str, Any] = {
         "opened_via": method,
         "requested": path_str(segs),

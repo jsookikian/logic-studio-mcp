@@ -347,11 +347,9 @@ def menu(b: Any, path: Sequence[str]) -> Iterator[Any | None]:
                 yield None
                 return
             if i < len(path) - 1:
-                if i == 0:
-                    b.perform(item, "AXPress", timeout=1.0)
-                    b.sleep(0.12)
-                    opened.append(item)
-                sub = pm.expand_submenu(b, item, timeout=0.3)
+                sub = pm._submenu_of(b, item)
+                if sub is None and i > 0:
+                    sub = pm.expand_submenu(b, item, timeout=0.3)
                 if sub is None:
                     yield None
                     return

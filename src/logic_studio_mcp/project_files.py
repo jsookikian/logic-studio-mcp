@@ -237,14 +237,17 @@ def _submenu_titles(b: Any, path: Sequence[str]) -> list[str]:
     mb = b.attr(b.app, "AXMenuBar")
     level = b.children(mb)
     try:
-        for seg in path:
+        for idx, seg in enumerate(path):
             m = next((x for x in level if norm(b.title(x)) == norm(seg)), None)
             if m is None:
                 return []
-            b.perform(m, "AXPress")
-            b.sleep(0.3)
             subs = b.children(m)
             level = b.children(subs[0]) if subs else []
+            if not level and idx > 0:
+                b.perform(m, "AXPress")
+                b.sleep(0.3)
+                subs = b.children(m)
+                level = b.children(subs[0]) if subs else []
         return [b.title(x) for x in level if b.title(x)]
     finally:
         fo._close_menu_bar(b)

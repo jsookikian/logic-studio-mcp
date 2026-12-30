@@ -280,8 +280,7 @@ def _press_app_menu_item(app: Any, menu_name: str, item_name: str, *, prefix: bo
     if mbi is None:
         raise RuntimeError(f"Menu {menu_name!r} not found in Logic Pro menu bar.")
 
-    _ax_thread(lambda: AS.AXUIElementPerformAction(mbi, "AXPress"))
-    time.sleep(0.22)
+    # Read AXMenu child directly without entering macOS NSMenuBarTrackingSession.
     subs = _children(mbi)
     if not subs:
         raise RuntimeError(f"Menu {menu_name!r} has no submenu.")

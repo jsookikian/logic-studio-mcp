@@ -431,9 +431,11 @@ class LiveExporter:
         file_menu, _ = fo._menu_bar_item(b, [_L("File"), _L("Export")])
         target = None
         if file_menu is not None:
-            b.perform(file_menu, "AXPress")
-            time.sleep(0.2)
             subs = b.children(file_menu)
+            if not subs or not b.children(subs[0]):
+                b.perform(file_menu, "AXPress")
+                time.sleep(0.2)
+                subs = b.children(file_menu)
             items = b.children(subs[0]) if subs else []
             for it in items:
                 title = pm.norm(b.title(it)).rstrip(".").strip()
