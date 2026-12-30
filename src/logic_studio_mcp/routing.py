@@ -813,6 +813,7 @@ def add_track_send(track_name: str, bus: str | int, db: float | None = None, slo
         "slot": slot,
         "requested_bus": bus_name,
         "created": bool(created),
+        "verified": bool(created and (level_result is None or level_result.get("verified"))),
         "before": before,
         "after": after,
         "method": "inspector_send_slot_menu_axpress",
