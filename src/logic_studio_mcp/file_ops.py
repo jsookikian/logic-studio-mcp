@@ -394,6 +394,65 @@ def _select_row_by_name(b: pm.AXBackend, container: Any, target_name: str) -> An
     return None
 
 
+
+def _row_label(b: pm.AXBackend, row: Any) -> tuple[str, Any]:
+    """Return (lowercased_name, label_or_row_el) for an AXList row in NSOpenPanel."""
+    r = b.role(row)
+    if r in ("AXTextField", "AXStaticText"):
+        return str(b.attr(row, "AXValue") or b.title(row) or "").strip().lower(), row
+    # Fast shallow check (depth 1-2) for the filename text child
+    for ch in b.children(row):
+        cr = b.role(ch)
+        if cr in ("AXTextField", "AXStaticText"):
+            return str(b.attr(ch, "AXValue") or b.title(ch) or "").strip().lower(), ch
+        if cr in ("AXCell", "AXGroup"):
+            for gch in b.children(ch):
+                if b.role(gch) in ("AXTextField", "AXStaticText"):
+                    return str(b.attr(gch, "AXValue") or b.title(gch) or "").strip().lower(), gch
+    return str(b.attr(row, "AXValue") or b.title(row) or "").strip().lower(), row
+
+
+def _find_in_ax_list(b: pm.AXBackend, lst: Any, want: str) -> Any | None:
+    """Fast O(log N) lookup in a large NSOpenPanel AXList (visible rows -> binary search -> reverse/linear)."""
+    vis = list(b.attr(lst, "AXVisibleChildren") or [])
+    for row in vis:
+        nm, _ = _row_label(b, row)
+        if nm == want:
+            return row
+    rows = list(b.children(lst) or [])
+    n = len(rows)
+    if n == 0:
+        return None
+    if n >= 16:
+        first_nm, _ = _row_label(b, rows[0])
+        if first_nm == want:
+            return rows[0]
+        last_nm, _ = _row_label(b, rows[-1])
+        if last_nm == want:
+            return rows[-1]
+        # Try binary search when column appears sorted ascending or descending by name
+        asc = first_nm < last_nm
+        desc = first_nm > last_nm
+        if asc or desc:
+            lo, hi = 1, n - 2
+            while lo <= hi:
+                mid = (lo + hi) // 2
+                mid_nm, _ = _row_label(b, rows[mid])
+                if mid_nm == want:
+                    return rows[mid]
+                if (asc and mid_nm < want) or (desc and mid_nm > want):
+                    lo = mid + 1
+                else:
+                    hi = mid - 1
+    # Fallback linear scan (check tail first if want > 'm', else head first)
+    seq = reversed(rows) if want >= "m" else rows
+    for row in seq:
+        nm, _ = _row_label(b, row)
+        if nm == want:
+            return row
+    return None
+
+
 def _navigate_column_view(b: pm.AXBackend, dlg: Any, path: Path) -> bool:
     """Navigate macOS NSOpenPanel ColumnView to path with zero keystrokes."""
     resolved = path.expanduser().resolve()
@@ -465,6 +524,36 @@ def _navigate_column_view(b: pm.AXBackend, dlg: Any, path: Path) -> bool:
             if _attempt >= 2 and cols:
                 scan_roots = list(reversed(cols))
             for root in scan_roots:
+                # Fast path: find AXList inside the column without walking hundreds of rows
+                ax_list = None
+                if b.role(root) == "AXList":
+                    ax_list = root
+                else:
+                    for ch in b.children(root):
+                        if b.role(ch) == "AXList":
+                            ax_list = ch
+                            break
+                        for gch in b.children(ch):
+                            if b.role(gch) == "AXList":
+                                ax_list = gch
+                                break
+                        if ax_list is not None:
+                            break
+                if ax_list is not None:
+                    hit = _find_in_ax_list(b, ax_list, want)
+                    if hit is not None:
+                        pos = b.attr(hit, "AXPosition")
+                        x = 0.0
+                        if pos is not None:
+                            try:
+                                import re as _re
+                                m = _re.search(r"x:([-\d.]+)", str(pos))
+                                if m:
+                                    x = float(m.group(1))
+                            except Exception:
+                                pass
+                        candidates.append((x, hit, ax_list))
+                        break
                 for n in _walk(b, root, 8):
                     if b.role(n) not in ("AXTextField", "AXStaticText"):
                         continue
@@ -497,6 +586,7 @@ def _navigate_column_view(b: pm.AXBackend, dlg: Any, path: Path) -> bool:
                         except Exception:
                             pass
                     candidates.append((x, item, list_parent))
+                    break
                 if candidates:
                     break
             if candidates:
