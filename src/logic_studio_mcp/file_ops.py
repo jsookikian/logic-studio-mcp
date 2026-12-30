@@ -650,7 +650,7 @@ def import_audio_file(path: str, track_name: str | None = None, bar: int | None 
         pass
     from .regions import _focus_tracks_area
     _focus_tracks_area(b.app)
-    menu_cands = [[_L("File"), _L("Import"), _L("Audio File")], [_L("File"), _L("Import"), _L("Audio File...")], [_L("File"), _L("Import"), _L("Audio File…")]]
+    menu_cands = [[_L("File"), _L("Import"), _L("Audio File")], [_L("File"), _L("Import"), _L("Audio File...")]]
     dlg = None
     last_menu = None
     for attempt in range(2):
