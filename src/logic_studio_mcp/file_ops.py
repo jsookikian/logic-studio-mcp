@@ -325,17 +325,22 @@ def _wait_dialog(
     return None
 
 
-def _walk(b: pm.AXBackend, el: Any, depth: int = 10) -> list[Any]:
+_SKIP_BROWSER_ROLES = ("AXBrowser", "AXOutline", "AXTable", "AXMenu")
+
+
+def _walk(b: pm.AXBackend, el: Any, depth: int = 10, *, skip_roles: tuple[str, ...] = ()) -> list[Any]:
     out = [el]
     if depth <= 0:
         return out
+    if skip_roles and b.role(el) in skip_roles:
+        return out
     for c in b.children(el):
-        out.extend(_walk(b, c, depth - 1))
+        out.extend(_walk(b, c, depth - 1, skip_roles=skip_roles))
     return out
 
 
 def _buttons(b: pm.AXBackend, dlg: Any) -> list[tuple[str, Any]]:
-    return [(b.title(n), n) for n in _walk(b, dlg) if b.role(n) == "AXButton"]
+    return [(b.title(n), n) for n in _walk(b, dlg, skip_roles=_SKIP_BROWSER_ROLES) if b.role(n) == "AXButton"]
 
 
 def _press_button(b: pm.AXBackend, dlg: Any, titles: Sequence[str]) -> str | None:
@@ -393,7 +398,7 @@ def _navigate_column_view(b: pm.AXBackend, dlg: Any, path: Path) -> bool:
     """Navigate macOS NSOpenPanel ColumnView to path with zero keystrokes."""
     resolved = path.expanduser().resolve()
     home = Path.home().resolve()
-    nodes = _walk(b, dlg, 9)
+    nodes = _walk(b, dlg, 9, skip_roles=_SKIP_BROWSER_ROLES)
     sidebar = next((n for n in nodes if b.role(n) == "AXOutline" and str(b.attr(n, "AXDescription") or "").lower() == "sidebar"), None)
     browser = next((n for n in nodes if b.role(n) == "AXBrowser"), None)
     if browser is None:
@@ -446,45 +451,54 @@ def _navigate_column_view(b: pm.AXBackend, dlg: Any, path: Path) -> bool:
         return True
 
     # Re-fetch browser after anchoring (sidebar/where-popup change can refresh AXBrowser children)
-    browser = next((n for n in _walk(b, dlg, 9) if b.role(n) == "AXBrowser"), browser)
+    browser = next((n for n in _walk(b, dlg, 9, skip_roles=_SKIP_BROWSER_ROLES) if b.role(n) == "AXBrowser"), browser)
 
     for idx, part in enumerate(rel_parts):
         want = part.strip().lower()
         candidates: list[tuple[float, Any, Any | None]] = []
         for _attempt in range(5):
             candidates.clear()
-            for n in _walk(b, browser, 12):
-                if b.role(n) not in ("AXTextField", "AXStaticText"):
-                    continue
-                val = str(b.attr(n, "AXValue") or b.title(n) or "").strip().lower()
-                if val != want:
-                    continue
-                p1 = b.attr(n, "AXParent")
-                p2 = b.attr(p1, "AXParent") if p1 is not None else None
-                list_parent = None
-                item = n
-                if p1 is not None and p2 is not None and b.role(p2) == "AXList":
-                    item, list_parent = p1, p2
-                else:
-                    cur = n
-                    for _ in range(5):
-                        cur = b.attr(cur, "AXParent")
-                        if cur is None:
-                            break
-                        if b.role(cur) == "AXRow":
-                            item = cur
-                            break
-                pos = b.attr(item, "AXPosition")
-                x = 0.0
-                if pos is not None:
-                    try:
-                        import re as _re
-                        m = _re.search(r"x:([-\d.]+)", str(pos))
-                        if m:
-                            x = float(m.group(1))
-                    except Exception:
-                        pass
-                candidates.append((x, item, list_parent))
+            # Prefer rightmost AXScrollArea/AXColumn inside AXBrowser (avoids walking 300+ items in earlier columns)
+            cols = [c for c in (b.attr(browser, "AXColumns") or b.children(browser) or [])
+                    if b.role(c) in ("AXScrollArea", "AXColumn", "AXList", "AXGroup")]
+            scan_roots = [cols[-1]] if cols else [browser]
+            if _attempt >= 2 and cols:
+                scan_roots = list(reversed(cols))
+            for root in scan_roots:
+                for n in _walk(b, root, 8):
+                    if b.role(n) not in ("AXTextField", "AXStaticText"):
+                        continue
+                    val = str(b.attr(n, "AXValue") or b.title(n) or "").strip().lower()
+                    if val != want:
+                        continue
+                    p1 = b.attr(n, "AXParent")
+                    p2 = b.attr(p1, "AXParent") if p1 is not None else None
+                    list_parent = None
+                    item = n
+                    if p1 is not None and p2 is not None and b.role(p2) == "AXList":
+                        item, list_parent = p1, p2
+                    else:
+                        cur = n
+                        for _ in range(5):
+                            cur = b.attr(cur, "AXParent")
+                            if cur is None:
+                                break
+                            if b.role(cur) == "AXRow":
+                                item = cur
+                                break
+                    pos = b.attr(item, "AXPosition")
+                    x = 0.0
+                    if pos is not None:
+                        try:
+                            import re as _re
+                            m = _re.search(r"x:([-\d.]+)", str(pos))
+                            if m:
+                                x = float(m.group(1))
+                        except Exception:
+                            pass
+                    candidates.append((x, item, list_parent))
+                if candidates:
+                    break
             if candidates:
                 break
             b.sleep(0.25)
@@ -521,7 +535,7 @@ def _navigate_column_view(b: pm.AXBackend, dlg: Any, path: Path) -> bool:
 
 def _expand_save_panel_browser(b: pm.AXBackend, dlg: Any) -> Any | None:
     """If an NSSavePanel is collapsed (no AXBrowser), press its disclosure button to reveal ColumnView."""
-    nodes = _walk(b, dlg, 9)
+    nodes = _walk(b, dlg, 9, skip_roles=_SKIP_BROWSER_ROLES)
     browser = next((n for n in nodes if b.role(n) == "AXBrowser"), None)
     if browser is not None:
         return browser
@@ -535,7 +549,7 @@ def _expand_save_panel_browser(b: pm.AXBackend, dlg: Any) -> Any | None:
             if not bool(b.attr(n, "AXValue")):
                 b.perform(n, "AXPress")
                 b.sleep(0.35)
-                browser = next((x for x in _walk(b, dlg, 9) if b.role(x) == "AXBrowser"), None)
+                browser = next((x for x in _walk(b, dlg, 9, skip_roles=_SKIP_BROWSER_ROLES) if b.role(x) == "AXBrowser"), None)
                 if browser is not None:
                     return browser
     return None
@@ -544,7 +558,7 @@ def _expand_save_panel_browser(b: pm.AXBackend, dlg: Any) -> Any | None:
 def navigate_save_panel_dir(b: pm.AXBackend, dlg: Any, dest_dir: Path) -> dict[str, Any]:
     """Navigate an NSSavePanel to dest_dir with zero keystrokes (PathTextField or ColumnView)."""
     resolved = dest_dir.expanduser().resolve()
-    nodes = _walk(b, dlg, 12)
+    nodes = _walk(b, dlg, 12, skip_roles=_SKIP_BROWSER_ROLES)
     path_field = next((n for n in nodes if b.role(n) in ("AXTextField", "AXComboBox")
                        and str(b.attr(n, "AXIdentifier") or "") == "PathTextField"), None)
     if path_field is not None:
@@ -556,7 +570,7 @@ def navigate_save_panel_dir(b: pm.AXBackend, dlg: Any, dest_dir: Path) -> dict[s
     if _navigate_column_view(b, dlg, resolved):
         b.sleep(0.25)
         return {"folder_method": "column_view", "navigated": True}
-    where = next((n for n in _walk(b, dlg, 10) if b.role(n) == "AXPopUpButton"
+    where = next((n for n in _walk(b, dlg, 10, skip_roles=_SKIP_BROWSER_ROLES) if b.role(n) == "AXPopUpButton"
                   and str(b.attr(n, "AXIdentifier") or "") in ("where popup", "WherePopup")), None)
     return {
         "folder_method": "where_popup" if where is not None else "panel_default",
@@ -572,7 +586,7 @@ def choose_file_in_panel(b: pm.AXBackend, dlg: Any, path: Path, accept: Sequence
     file's row in the browser. Then presses the accept button.
     """
     method = None
-    nodes = _walk(b, dlg, 12)
+    nodes = _walk(b, dlg, 12, skip_roles=_SKIP_BROWSER_ROLES)
     field = next((n for n in nodes if b.role(n) in ("AXTextField", "AXComboBox")
                   and str(b.attr(n, "AXIdentifier") or "") in ("PathTextField",)), None)
     if field is None:
@@ -730,7 +744,7 @@ def export_all_tracks(output_dir: str, start_bar: int | None = None, end_bar: in
     if dlg is None:
         raise RuntimeError("Export dialog did not appear")
     try:
-        nodes = _walk(b, dlg, 14)
+        nodes = _walk(b, dlg, 14, skip_roles=_SKIP_BROWSER_ROLES)
         if start_bar is not None:
             rng_pop = next((n for n in nodes if b.role(n) == "AXPopUpButton"
                             and any(tok in str(b.attr(n, "AXValue") or "").casefold()
@@ -874,7 +888,7 @@ def save_channel_strip_setting(track_name: str, name: str, confirm: bool = False
     if dlg is None:
         pm.close_menus(b)
         raise RuntimeError("Save Channel Strip Setting panel did not appear")
-    nodes = _walk(b, dlg, 10)
+    nodes = _walk(b, dlg, 10, skip_roles=_SKIP_BROWSER_ROLES)
     field = next((n for n in nodes if b.role(n) == "AXTextField"
                   and str(b.attr(n, "AXIdentifier") or "") == "saveAsNameTextField"), None)
     if field is None:

@@ -104,15 +104,16 @@ def map_files(files: list[Path], tracks: list[str], all_tracks: list[str] | None
 # Live adapter
 # ---------------------------------------------------------------------------
 
-def _bounded(b: Any, root: Any, depth: int = 12, budget: int = 4000) -> list[Any]:
+def _bounded(b: Any, root: Any, depth: int = 12, budget: int = 4000, *, skip_browser: bool = True) -> list[Any]:
     out = []
     stack = [(root, 0)]
     deadline = time.monotonic() + 8
+    skip = ("AXMenu", "AXBrowser", "AXOutline", "AXTable") if skip_browser else ("AXMenu",)
     while stack and budget > 0 and time.monotonic() < deadline:
         budget -= 1
         e, d = stack.pop()
         out.append(e)
-        if d < depth and b.role(e) != "AXMenu":
+        if d < depth and b.role(e) not in skip:
             stack.extend((c, d + 1) for c in reversed(b.children(e)))
     return out
 
@@ -479,6 +480,7 @@ class LiveExporter:
         deadline = time.monotonic() + float(plan.get("timeout_s", 300))
         last: tuple = ()
         stable = 0
+        idle_empty = 0
         while time.monotonic() < deadline:
             files = sorted(p for p in staging.iterdir() if p.is_file() and p.suffix.lower() in fo.AUDIO_EXTS)
             signature = tuple((p.name, p.stat().st_size, p.stat().st_mtime_ns) for p in files)
@@ -489,6 +491,12 @@ class LiveExporter:
                     return {"files": [str(p) for p in files], "mode": mode}
             else:
                 stable = 0
+            if not files and not busy:
+                idle_empty += 1
+                if idle_empty >= 12:
+                    raise RuntimeError(f"Export finished without writing any audio files for track={track!r} (no regions in range?)")
+            else:
+                idle_empty = 0
             last = signature
             time.sleep(0.5)
         raise TimeoutError(f"Export did not finish within {plan.get('timeout_s', 300)} seconds")

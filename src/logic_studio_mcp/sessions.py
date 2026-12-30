@@ -68,7 +68,36 @@ def resolve_active_project_path(project_path: str | None = None) -> Path:
 
 
 def _read_wav_rms_envelope(path: Path, frame_sec: float = 0.5) -> tuple[np.ndarray, float, float, int]:
-    """Stream a WAV file in chunks and compute per-frame RMS (linear) + overall peak dBFS, using minimal RAM."""
+    """Stream a WAV file in chunks and compute per-frame RMS (linear) + overall peak dBFS, using minimal RAM.
+
+    Falls back to macOS afconvert (LEI16 RIFF WAV) for RF64, float WAV, CAF, or AIFF files that stdlib wave cannot parse.
+    """
+    import os as _os, subprocess as _sp, tempfile as _tf
+    tmp_wav: Path | None = None
+    open_path = path
+    try:
+        with wave.open(str(open_path), "rb"):
+            pass
+    except wave.Error:
+        fd, tmp_name = _tf.mkstemp(suffix=".wav", prefix="lsm_detect_")
+        _os.close(fd)
+        tmp_wav = Path(tmp_name)
+        proc = _sp.run(
+            ["afconvert", "-f", "WAVE", "-d", "LEI16", str(path), str(tmp_wav)],
+            capture_output=True, text=True, timeout=60,
+        )
+        if proc.returncode != 0:
+            tmp_wav.unlink(missing_ok=True)
+            raise
+        open_path = tmp_wav
+    try:
+        return _read_wav_rms_envelope_riff(open_path, frame_sec=frame_sec)
+    finally:
+        if tmp_wav is not None:
+            tmp_wav.unlink(missing_ok=True)
+
+
+def _read_wav_rms_envelope_riff(path: Path, frame_sec: float = 0.5) -> tuple[np.ndarray, float, float, int]:
     with wave.open(str(path), "rb") as wf:
         sr = wf.getframerate()
         ch = wf.getnchannels()
@@ -206,6 +235,8 @@ def detect_tunes(
 
     takes: dict[str, list[Path]] = {}
     for p in sorted(audio_dir.glob("*.wav")):
+        if p.name.startswith("._"):
+            continue
         if p.name in unused_names:
             continue
         m = TAKE_RE.match(p.name)
