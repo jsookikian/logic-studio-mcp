@@ -96,6 +96,98 @@ def _restore_io(ctx: Ctx, snap: dict[str, dict[str, str]]) -> list[str]:
     return notes
 
 
+
+_HEAVY_PREFIXES = (
+    "bounce_", "batch_bounce", "export_", "stem_splitter", "split_stems",
+    "analyze_mastering", "extract_take", "mix_to_template", "create_template",
+)
+_DIALOG_PREFIXES = (
+    "import_", "save_", "open_", "new_", "close_", "insert_", "load_",
+    "set_project", "get_project", "set_smart_tempo", "get_smart_tempo",
+    "get_monitoring", "set_monitoring", "get_metronome", "set_metronome",
+    "get_recording", "set_recording", "get_cycle_recording", "set_cycle_recording",
+    "bind_", "setup_osc", "teardown_osc", "organize_session",
+    "set_track_color", "set_track_icon", "list_track_icons", "set_channel_format",
+    "assign_tracks_to_group", "set_track_group", "create_stack", "create_track_stack",
+    "create_session_player", "strip_silence", "normalize_region_gain",
+    "list_track_io_options", "set_track_input", "set_track_output",
+)
+_READ_PREFIXES = (
+    "get_", "list_", "read_", "audit_", "inspect_", "doctor",
+    "osc_surface_status", "support_bundle", "offline_read_project",
+    "detect_tunes", "track_mapping", "analyze_mix", "mono_check",
+    "ab_reference", "check_phase_alignment", "suggest_native_swap",
+)
+
+
+def case_timeout_s(tool: str, case: Any, default_timeout: float) -> float:
+    """Size per-case timeout by operation class (reads ~15s, writes ~25s, dialogs ~45s, bounces/exports ~120s)."""
+    if getattr(case, "timeout_s", None):
+        return float(case.timeout_s)
+    if any(tool.startswith(p) for p in _HEAVY_PREFIXES):
+        return min(180.0, max(120.0, float(default_timeout)))
+    if any(tool.startswith(p) for p in _DIALOG_PREFIXES):
+        return min(float(default_timeout), 45.0)
+    if any(tool.startswith(p) for p in _READ_PREFIXES):
+        return min(float(default_timeout), 15.0)
+    return min(float(default_timeout), 25.0)
+
+
+def _recover_after_timeout() -> list[str]:
+    """Zero-keystroke AX cleanup after a case timeout: cancel menus/dialogs, close plugin & stray windows."""
+    notes: list[str] = []
+    try:
+        import AppKit
+        import ApplicationServices as AS
+        apps = AppKit.NSRunningApplication.runningApplicationsWithBundleIdentifier_("com.apple.logic10")
+        if not apps:
+            return ["Logic not running"]
+        app_el = AS.AXUIElementCreateApplication(apps[0].processIdentifier())
+        try:
+            AS.AXUIElementSetMessagingTimeout(app_el, 2.0)
+        except Exception:
+            pass
+        try:
+            from .. import popup_menu as pm
+            pm.close_menus(pm.AxBackend())
+            notes.append("closed_menus")
+        except Exception:
+            pass
+        err, wins = AS.AXUIElementCopyAttributeValue(app_el, "AXWindows", None)
+        for w in list(wins or []):
+            _, sub = AS.AXUIElementCopyAttributeValue(w, "AXSubrole", None)
+            _, title = AS.AXUIElementCopyAttributeValue(w, "AXTitle", None)
+            _, doc = AS.AXUIElementCopyAttributeValue(w, "AXDocument", None)
+            _, kids = AS.AXUIElementCopyAttributeValue(w, "AXChildren", None)
+            for c in list(kids or []):
+                _, cr = AS.AXUIElementCopyAttributeValue(c, "AXRole", None)
+                if cr in ("AXSheet", "AXDialog"):
+                    _, skids = AS.AXUIElementCopyAttributeValue(c, "AXChildren", None)
+                    for b in list(skids or []):
+                        _, br = AS.AXUIElementCopyAttributeValue(b, "AXRole", None)
+                        _, bt = AS.AXUIElementCopyAttributeValue(b, "AXTitle", None)
+                        if br == "AXButton" and str(bt or "").strip().lower() in ("cancel", "don't save", "dont save", "close", "ok"):
+                            AS.AXUIElementPerformAction(b, "AXPress")
+                            notes.append(f"pressed_sheet:{bt}")
+                            break
+            if not doc and sub in ("AXFloatingWindow", "AXDialog", "AXSystemDialog", "AXStandardWindow"):
+                t_low = str(title or "").strip().lower()
+                if "_lsm_verify_scratch" not in t_low:
+                    _, cbtn = AS.AXUIElementCopyAttributeValue(w, "AXCloseButton", None)
+                    if cbtn is not None:
+                        AS.AXUIElementPerformAction(cbtn, "AXPress")
+                        notes.append(f"closed_win:{title}")
+        try:
+            from ..plugins import close_plugin_windows
+            close_plugin_windows()
+            notes.append("closed_plugin_windows")
+        except Exception:
+            pass
+    except Exception as exc:
+        notes.append(f"recovery_err:{exc}")
+    return notes
+
+
 class _CaseTimeout(TimeoutError):
     pass
 
@@ -174,7 +266,7 @@ def run_case_inproc(
                     if case.changes_io and io_snap:
                         ctx.note("io_restore", _restore_io(ctx, io_snap))
     except _CaseTimeout:
-        result.update(status="fail", error=f"timed out after {timeout_s}s")
+        result.update(status="fail", timed_out=True, error=f"timed out after {timeout_s}s")
     except SkipCase as exc:
         result.update(status="skip", reason=str(exc))
     except BaseException as exc:
@@ -226,7 +318,7 @@ def run_resource_inproc(
             rc["run"](ctx)
             result["status"] = "pass"
     except _CaseTimeout:
-        result.update(status="fail", error=f"timed out after {timeout_s}s")
+        result.update(status="fail", timed_out=True, error=f"timed out after {timeout_s}s")
     except SkipCase as exc:
         result.update(status="skip", reason=str(exc))
     except BaseException as exc:
@@ -304,7 +396,7 @@ def _run_with_timeout(args: tuple, timeout_s: float, worker: Any = None) -> dict
         proc.join(5)
         if proc.is_alive():
             proc.kill()
-        return {"tool": args[0], "status": "fail", "error": f"timed out after {timeout_s}s", "duration_s": timeout_s}
+        return {"tool": args[0], "status": "fail", "timed_out": True, "error": f"timed out after {timeout_s}s", "duration_s": timeout_s}
     if out_path.is_file():
         return json.loads(out_path.read_text())
     return {"tool": args[0], "status": "fail", "error": f"case process exited with code {proc.exitcode} without a result"}
@@ -444,6 +536,7 @@ def run(options: Any) -> tuple[int, dict[str, Any]]:
     def finish(code: int) -> tuple[int, dict[str, Any]]:
         res = report["results"]
         report["wall_time_s"] = round(time.monotonic() - t_run0, 2)
+        report["timeout_hits"] = [r["tool"] for r in res if r.get("timed_out")]
         report["summary"] = {
             "registered": len(tools), "cases": len(cov["covered"]),
             "pass": sum(r["status"] == "pass" for r in res),
@@ -451,6 +544,7 @@ def run(options: Any) -> tuple[int, dict[str, Any]]:
             "skip": sum(r["status"] == "skip" for r in res),
             "missing": len(cov["missing"]),
             "wall_time_s": report["wall_time_s"],
+            "timeout_hits": len(report["timeout_hits"]),
         }
         report["reports"] = write_reports(run_dir, report)
         if not options.no_status and not options.list:
@@ -536,7 +630,12 @@ def run(options: Any) -> tuple[int, dict[str, Any]]:
                 report["aborted"] = str(exc)
                 exit_code = 3
                 break
-            timeout = case.timeout_s or options.timeout
+            max_run = float(getattr(options, "max_run_seconds", 3600.0) or 3600.0)
+            if (time.monotonic() - t_run0) >= max_run:
+                report["aborted"] = f"whole-run watchdog reached ({max_run:.0f}s)"
+                exit_code = 1
+                break
+            timeout = case_timeout_s(tool, case, options.timeout)
             if isolate:
                 out = run_dir / "cases" / f"{tool}.json"
                 out.parent.mkdir(parents=True, exist_ok=True)
@@ -567,6 +666,8 @@ def run(options: Any) -> tuple[int, dict[str, Any]]:
                 shot = screenshot(run_dir / "screenshots" / f"{tool}.png")
                 if shot:
                     r["screenshot"] = shot
+            if r.get("timed_out"):
+                r["timeout_recovery"] = _recover_after_timeout()
             results_by_tool[tool] = r
             print(f"[{r['status'].upper():4s}] {tool} ({r.get('duration_s', '?')}s) {r.get('error') or r.get('reason') or ''}")
             if r["status"] == "fail":

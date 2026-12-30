@@ -27,6 +27,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--list", action="store_true", help="list cases in run order and check coverage; does not touch Logic")
     p.add_argument("--check-coverage", action="store_true", help="same as --list")
     p.add_argument("--no-status", action="store_true", help="do not update verify/status.json and docs/TOOL_STATUS.md")
+    p.add_argument("--max-run-seconds", type=float, default=3600.0, help="whole-run watchdog limit in seconds (default 3600)")
     p.add_argument("--isolate", action="store_true", help="run each case in a separate subprocess instead of fast in-process batch mode")
     return p
 

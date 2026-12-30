@@ -303,6 +303,10 @@ def _detect_from_menu_bar() -> str | None:
     if not apps:
         return None
     app = AS.AXUIElementCreateApplication(apps[0].processIdentifier())
+    try:
+        AS.AXUIElementSetMessagingTimeout(app, 2.5)
+    except Exception:
+        pass
     mb = _raw(app, "AXMenuBar")
     if mb is None:
         return None

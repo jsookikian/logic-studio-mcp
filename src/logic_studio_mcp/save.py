@@ -442,7 +442,7 @@ def save_project(
             f"{str(proj).rstrip('/')}/",
             f"{str(tpl).rstrip('/')}/",
         ]
-        cp = subprocess.run(cmd, capture_output=True, text=True, check=True)
+        cp = subprocess.run(cmd, capture_output=True, text=True, check=True, timeout=60)
         tpl_pdata = tpl / "Alternatives" / "000" / "ProjectData"
         res["template_synced"] = True
         res["template_path"] = str(tpl)

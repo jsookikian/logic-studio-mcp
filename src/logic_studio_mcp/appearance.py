@@ -213,7 +213,7 @@ class _Shot:
         tmp = tempfile.mkdtemp(prefix="logic-appearance-")
         for i in range(1, 4):
             paths.append(f"{tmp}/d{i}.png")
-        subprocess.run(["screencapture", "-x", *paths], capture_output=True)
+        subprocess.run(["screencapture", "-x", *paths], capture_output=True, timeout=15)
         self.displays = []
         # Map screenshots to displays using NSScreen frames (points).
         from AppKit import NSScreen

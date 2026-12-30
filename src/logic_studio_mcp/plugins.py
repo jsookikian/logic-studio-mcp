@@ -312,7 +312,12 @@ def _get_logic_app(activate: bool = True) -> tuple[Any, Any]:
     if activate:
         app.activateWithOptions_(AppKit.NSApplicationActivateIgnoringOtherApps)
         time.sleep(0.15)
-    return app, AS.AXUIElementCreateApplication(app.processIdentifier())
+    el = AS.AXUIElementCreateApplication(app.processIdentifier())
+    try:
+        AS.AXUIElementSetMessagingTimeout(el, 2.5)
+    except Exception:
+        pass
+    return app, el
 
 
 def _get_main_window(app_el: Any) -> Any:

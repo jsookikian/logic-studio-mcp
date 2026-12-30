@@ -55,7 +55,12 @@ def _get_logic_app() -> tuple[Any, Any]:
     app = apps[0]
     app.activateWithOptions_(AppKit.NSApplicationActivateIgnoringOtherApps)
     time.sleep(0.2)
-    return app, AS.AXUIElementCreateApplication(app.processIdentifier())
+    el = AS.AXUIElementCreateApplication(app.processIdentifier())
+    try:
+        AS.AXUIElementSetMessagingTimeout(el, 2.5)
+    except Exception:
+        pass
+    return app, el
 
 
 def _find_bounce_window(app_el: Any) -> Any | None:

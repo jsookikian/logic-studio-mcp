@@ -56,6 +56,9 @@ def render_markdown(report: dict[str, Any]) -> str:
         lines.append("")
     if report.get("aborted"):
         lines += [f"**Run aborted:** {report['aborted']}", ""]
+    if report.get("timeout_hits"):
+        lines += ["## Timeout hits", ""]
+        lines += [f"- {t}" for t in report["timeout_hits"]] + [""]
     if report.get("missing_cases"):
         lines += ["## Tools without a verification case", ""]
         lines += [f"- {t}" for t in report["missing_cases"]] + [""]

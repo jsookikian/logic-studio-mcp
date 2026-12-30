@@ -46,6 +46,10 @@ def resolve_active_project_path(project_path: str | None = None) -> Path:
         apps = AppKit.NSRunningApplication.runningApplicationsWithBundleIdentifier_("com.apple.logic10")
         if apps:
             app_el = AS.AXUIElementCreateApplication(apps[0].processIdentifier())
+            try:
+                AS.AXUIElementSetMessagingTimeout(app_el, 2.5)
+            except Exception:
+                pass
             err, wins = AS.AXUIElementCopyAttributeValue(app_el, "AXWindows", None)
             if err == 0 and wins:
                 for w in wins:
