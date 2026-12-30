@@ -1,5 +1,6 @@
 """Popup-based automation modes, automation lanes and offline automation point editing. Not yet live-verified."""
 from __future__ import annotations
+import functools
 
 import re
 from contextlib import contextmanager
@@ -205,6 +206,220 @@ def parameter_matches(text: Any, spec: dict[str, Any]) -> bool:
 # Mode popups
 # ---------------------------------------------------------------------------
 
+def _header_name(b: Any, h: Any) -> str:
+    d = str(b.attr(h, "AXDescription") or "")
+    return d.split("“", 1)[1].split("”", 1)[0] if "“" in d else d
+
+
+def _splitter(b: Any, header: Any) -> Any | None:
+    for n in ui.walk(b, header, depth=3, budget=60):
+        if b.role(n) == "AXSplitter" and "zoom" in ui.norm(b.attr(n, "AXDescription")):
+            return n
+    return None
+
+
+def _header_mode_control(b: Any, header: Any) -> Any | None:
+    for n in ui.walk(b, header, depth=4, budget=150):
+        if b.role(n) in ("AXPopUpButton", "AXMenuButton") and ui.norm(b.attr(n, "AXDescription")) == "automation mode":
+            return n
+    return None
+
+
+def _collapsed_stacks(b: Any) -> list[tuple[Any, str]]:
+    from .appearance import _track_headers
+    out = []
+    for h in _track_headers(b.app):
+        tri = next((c for c in b.children(h) if b.role(c) == "AXDisclosureTriangle"), None)
+        if tri is not None and not bool(b.attr(tri, "AXValue")):
+            out.append((h, _header_name(b, h)))
+    return out
+
+
+def _expand_stack_named(name: str) -> None:
+    from .tracks_mgmt import set_stack_collapsed
+    set_stack_collapsed(name, False, confirm=True)
+
+
+def _collapse_stack_named(name: str) -> None:
+    from .tracks_mgmt import set_stack_collapsed
+    set_stack_collapsed(name, True, confirm=True)
+
+
+def _scroll_header_visible(b: Any, header: Any) -> None:
+    try:
+        if "AXScrollToVisible" in (b.actions(header) or []):
+            b.perform(header, "AXScrollToVisible")
+            b.sleep(0.15)
+    except Exception:
+        pass
+
+
+
+def _revealing(need_controls: bool):
+    def deco(fn):
+        @functools.wraps(fn)
+        def wrapper(track_name: str, *args: Any, **kwargs: Any):
+            ui.reject_master(track_name)
+            b = ui.connect()
+            with _TrackReveal(b, track_name, need_controls=need_controls):
+                return fn(track_name, *args, **kwargs)
+        return wrapper
+    return deco
+
+class _TrackReveal:
+    """Make a track header reachable: expand collapsed stacks that hide it, scroll it into view,
+    and raise a short track's individual zoom so its automation controls exist. Restores what it changed."""
+
+    def __init__(self, b: Any, track: str, need_controls: bool = True):
+        self.b = b
+        self.track = track
+        self.need_controls = need_controls
+        self.expanded: list[str] = []
+        self.zoom_before: float | None = None
+        self.zoomed = False
+
+    def __enter__(self) -> "_TrackReveal":
+        b = self.b
+        ui.reject_master(self.track)
+        try:
+            h, name = _header(b, self.track)
+        except ValueError as exc:
+            if "found 0" not in str(exc):
+                raise
+            # The track may be inside a collapsed stack, which removes its header from the Tracks area.
+            for _h, sname in _collapsed_stacks(b):
+                _expand_stack_named(sname)
+                self.expanded.append(sname)
+                try:
+                    h, name = _header(b, self.track)
+                    break
+                except ValueError as exc2:
+                    if "found 0" not in str(exc2):
+                        raise
+            else:
+                self.restore()
+                raise ValueError(f"Expected one track named {self.track!r}, found 0") from exc
+        ui.reject_master(name)
+        self.name = name
+        _scroll_header_visible(b, h)
+        if self.need_controls:
+            h, name = _header(b, name)
+            if _parameter_control(b, h) is None and _header_mode_control(b, h) is None:
+                sp = _splitter(b, h)
+                if sp is not None:
+                    before = b.attr(sp, "AXValue")
+                    try:
+                        self.zoom_before = float(before)
+                    except Exception:
+                        self.zoom_before = 0.0
+                    b.set_attr(sp, "AXValue", 40)
+                    self.zoomed = True
+                    b.sleep(0.25)
+                    h, name = _header(b, name)
+                    if _parameter_control(b, h) is None:
+                        # One more try at the top of the individual-zoom range.
+                        sp = _splitter(b, h) or sp
+                        b.set_attr(sp, "AXValue", 50)
+                        b.sleep(0.25)
+        return self
+
+    def restore(self) -> None:
+        b = self.b
+        if self.zoomed:
+            try:
+                h, _ = _header(b, getattr(self, "name", self.track))
+                sp = _splitter(b, h)
+                if sp is not None and self.zoom_before is not None:
+                    b.set_attr(sp, "AXValue", self.zoom_before)
+                    b.sleep(0.15)
+            except Exception:
+                pass
+            self.zoomed = False
+        for sname in reversed(self.expanded):
+            try:
+                _collapse_stack_named(sname)
+            except Exception:
+                pass
+        self.expanded = []
+
+    def __exit__(self, *exc: Any) -> None:
+        self.restore()
+
+
+def _event_list_track(b: Any, win: Any) -> str | None:
+    """Track whose automation the open Automation Event List is showing, from its Region Path."""
+    if win is None:
+        return None
+    for n in ui.walk(b, win, depth=5, budget=250):
+        if str(b.attr(n, "AXDescription") or "") == "Region Path":
+            v = str(b.attr(n, "AXValue") or "")
+            if ":" in v:
+                return v.rsplit(":", 1)[1].strip()
+    title = str(b.title(win) or "")
+    m = re.search(r"Track Automation Root Folder:(.*) - Event List\s*$", title)
+    if m:
+        return m.group(1).strip()
+    return None
+
+
+def _select_track_exact(b: Any, track: str) -> None:
+    from .architecture import _select_headers
+    _select_headers(b.app, [track])
+    b.sleep(0.2)
+
+
+def _bind_event_list(b: Any, track: str) -> tuple[Any | None, dict[str, Any]]:
+    """Return an Automation Event List that belongs to exactly `track`.
+
+    A list left open for another track does not follow the selection, so it is closed and reopened
+    for the selected target. If the reopened list still names a different track, refuse.
+    Returns (window, restore_info).
+    """
+    ui.reject_master(track)
+    old = _automation_window(b)
+    old_track = _event_list_track(b, old) if old is not None else None
+    info: dict[str, Any] = {"previous": old, "previous_track": old_track, "replaced": False, "opened": False}
+    if old is not None and old_track is not None and ui.norm(old_track) == ui.norm(track):
+        return old, info
+    if old is not None:
+        ui.close_aux_window(b, old)
+        b.sleep(0.2)
+        info["replaced"] = True
+    _select_track_exact(b, track)
+    win = _open_event_list(b, track)
+    info["opened"] = old is None
+    if win is None:
+        return None, info
+    got = _event_list_track(b, win)
+    if got is None or ui.norm(got) != ui.norm(track):
+        raise RuntimeError(
+            f"Automation Event List shows {got!r}, not {track!r}; refusing to read or write automation"
+        )
+    return win, info
+
+
+def _restore_event_list(b: Any, track: str, info: dict[str, Any], keep_if_preexisting_same: bool = True) -> None:
+    win = _automation_window(b)
+    prev_track = info.get("previous_track")
+    if info.get("replaced") and prev_track:
+        if win is not None:
+            try:
+                ui.close_aux_window(b, win)
+            except Exception:
+                pass
+        try:
+            _select_track_exact(b, prev_track)
+            _open_event_list(b, prev_track)
+        except Exception:
+            pass
+        return
+    if info.get("opened") and win is not None:
+        try:
+            ui.close_aux_window(b, win)
+        except Exception:
+            pass
+
+
 def _strip(b: Any, track: str) -> tuple[Any, str]:
     from .plugins import _find_channel_strip
     strip, name = _find_channel_strip(b.app, track, strict=True)
@@ -240,41 +455,55 @@ def _read_mode_popup(b: Any, control: Any) -> dict[str, Any]:
             "available": [i["title"] for i in data["items"] if not i.get("has_submenu") and parse_mode(i["title"])]}
 
 
+def _header_mode_value(b: Any, track: str) -> tuple[str, str | None]:
+    h, name = _header(b, track)
+    ui.reject_master(name)
+    c = _header_mode_control(b, h)
+    if c is None:
+        raise RuntimeError(f"Automation Mode control not found in track header {name!r}")
+    return name, parse_mode(b.attr(c, "AXValue"))
+
+
+@_revealing(True)
 def get_track_automation_mode(track_name: str) -> dict[str, Any]:
-    """Read a track's automation mode from its channel strip automation popup."""
+    """Read a track's automation mode from the Automation Mode popup in its track header."""
     ui.reject_master(track_name)
     b = ui.connect()
-    c, name, _ = _mode_control(b, track_name)
-    data = _read_mode_popup(b, c)
-    return {"ok": data["mode"] is not None, "track": name, **data, "live_verified": False}
+    name, mode = _header_mode_value(b, track_name)
+    return {"ok": mode is not None, "track": name, "mode": mode, "checked": [mode] if mode else [],
+            "available": [], "source": "track_header", "live_verified": False}
 
 
+@_revealing(True)
 def set_track_automation_mode(track_name: str, mode: str, confirm: bool = False) -> dict[str, Any]:
-    """Set Off, Read, Touch, Latch, Write or Trim through the channel strip's automation popup. Trim uses Touch when the track is not already in Touch or Latch. Write erases existing automation during playback. Master is blocked. Dry run unless confirm=True."""
+    """Set Off, Read, Touch, Latch, Write or Trim. Uses the Mackie Control automation buttons and verifies the track-header Automation Mode value. Trim uses Touch when the track is not already in Touch or Latch. Write is not forced because it opens a warning. Master is blocked. Dry run unless confirm=True."""
     ui.reject_master(track_name)
     ui.require_bool(confirm, "confirm")
     target = normalize_mode(mode)
     b = ui.connect()
-    c, name, _ = _mode_control(b, track_name)
-    before = _read_mode_popup(b, c)
-    steps = mode_plan(before["mode"], target)
+    name, before_mode = _header_mode_value(b, track_name)
+    before = {"mode": before_mode}
+    steps = mode_plan(before_mode, target)
     if not confirm:
         return ui.preview("set_track_automation_mode", {"track": name, "mode": target, "steps": steps}, before)
-    ds = ui.dialogs(b)
+    if target == "Write":
+        return ui.result("set_track_automation_mode", False, track=name, before=before,
+                         error="Write opens a Logic warning dialog and was not applied.")
+    from .automation import set_automation_mode
+    _select_track_exact(b, name)
+    error = None
     for step in steps:
-        ui.press_popup_item(b, c, [step])
-        fresh = [d for d in ui.dialogs(b) if not ui.contains(ds, d)]
-        if fresh:
-            return ui.result("set_track_automation_mode", False, track=name, before=before,
-                             error="Logic opened a dialog that was left for the user to answer.",
-                             dialog_text=ui.texts(b, fresh[0]))
-    after = _read_mode_popup(b, c)
-    return ui.result("set_track_automation_mode", after["mode"] == target, track=name, before=before, after=after)
+        res = set_automation_mode(name, step)
+        if not res.get("verified"):
+            error = res.get("error") or f"Could not set automation mode {step}"
+            break
+    _, after_mode = _header_mode_value(b, name)
+    out = ui.result("set_track_automation_mode", after_mode == target and error is None,
+                    track=name, before=before, after={"mode": after_mode}, method="mcu")
+    if error:
+        out["error"] = error
+    return out
 
-
-# ---------------------------------------------------------------------------
-# Lanes
-# ---------------------------------------------------------------------------
 
 def _automation_visible(b: Any) -> bool | None:
     items = ui.submenu_items(b, ["Mix"])
@@ -287,6 +516,7 @@ def _automation_visible(b: Any) -> bool | None:
     if "show/hide automation" in titles:
         return bool(titles["show/hide automation"]["checked"])
     return None
+
 
 
 def _header(b: Any, track: str) -> tuple[Any, str]:
@@ -430,6 +660,7 @@ def _set_lane(b: Any, track: str, spec: dict[str, Any]) -> dict[str, Any]:
             "verified": verified}
 
 
+@_revealing(True)
 def show_automation_lane(track_name: str, parameter: str = "volume", plugin: str | None = None,
                          visible: bool = True, confirm: bool = False) -> dict[str, Any]:
     """Show a track's automation for volume, pan, or a plugin parameter (parameter + plugin), via Mix > Show Automation. visible=False hides automation on all tracks. Dry run unless confirm=True."""
@@ -630,15 +861,11 @@ def _automation_view(b: Any, track: str, spec: dict[str, Any] | None) -> Iterato
             shown = _set_lane(b, name, spec)
             if not shown["verified"]:
                 raise RuntimeError(f"Could not verify the displayed automation parameter: {shown}")
-        win = _automation_window(b)
-        if win is None:
-            win = _open_event_list(b, name)
-            if win is not None:
-                scope["window"] = win
-                scope["opened"] = True
-        elif scope.get("window") is None:
+        win, _info = _bind_event_list(b, name)
+        if win is not None:
             scope["window"] = win
-            scope["opened"] = False
+            if _info.get("opened") or _info.get("replaced"):
+                scope["opened"] = True
         if win is not None:
             yield {"source": "automation_event_list", "window": win, "track": name}
         else:
@@ -657,14 +884,13 @@ def _automation_view(b: Any, track: str, spec: dict[str, Any] | None) -> Iterato
             preserve_windows=True,
         )
     ):
-        old = _automation_window(b)
         name = track
         if spec is not None:
             shown = _set_lane(b, name, spec)
             if not shown["verified"]:
                 raise RuntimeError(f"Could not verify the displayed automation parameter: {shown}")
-        preexisting = old is not None
-        win = old if preexisting else _open_event_list(b, name)
+        win, bind_info = _bind_event_list(b, name)
+        preexisting = not (bind_info.get("opened") or bind_info.get("replaced"))
         scope = _AUTO_SCOPE.get()
         if scope is not None and win is not None:
             scope["window"] = win
@@ -676,8 +902,8 @@ def _automation_view(b: Any, track: str, spec: dict[str, Any] | None) -> Iterato
                 yield {"source": "automation_lane", "window": None, "track": name}
         finally:
             # Inside automation_scope() the outermost scope closes the list once.
-            if win is not None and not preexisting and _AUTO_SCOPE.get() is None:
-                ui.close_aux_window(b, win)
+            if _AUTO_SCOPE.get() is None:
+                _restore_event_list(b, name, bind_info)
 
 
 
@@ -1009,6 +1235,7 @@ UNAVAILABLE = (
 )
 
 
+@_revealing(False)
 def read_automation_points(track_name: str, parameter: str = "volume", plugin: str | None = None,
                            start_bar: int | None = None, end_bar: int | None = None) -> dict[str, Any]:
     """Read automation points for volume, pan or a plugin parameter. Selects the track and shows that automation lane. If Logic exposes no points, reports that and does not claim the lane is empty."""
@@ -1033,14 +1260,12 @@ def read_automation_points(track_name: str, parameter: str = "volume", plugin: s
                 preserve_windows=True,
             )
         ):
-            old_win = _automation_window(b)
-            win = old_win if old_win is not None else _open_event_list(b, track_name)
+            win, bind_info = _bind_event_list(b, track_name)
             if win is not None:
                 try:
                     everything = _event_rows(b, win, read_only=True, max_bar=end_bar)
                 finally:
-                    if old_win is None:
-                        ui.close_aux_window(b, win)
+                    _restore_event_list(b, track_name, bind_info)
                 pts = [e for e in everything if point_matches(e, spec)]
                 pts = [e for e in pts if (start_bar is None or e["bar"] >= start_bar) and (end_bar is None or e["bar"] <= end_bar)]
                 return {"ok": True, "available": True, "track": track_name, "parameter": spec,
@@ -1189,6 +1414,7 @@ def _create_point(b: Any, view: dict[str, Any], spec: dict[str, Any], point: dic
             ui.restore_playhead(original)
 
 
+@_revealing(True)
 def add_automation_points(track_name: str, points: list[dict[str, Any]], parameter: str = "volume",
                           plugin: str | None = None, replace: bool = False, confirm: bool = False) -> dict[str, Any]:
     """Add automation points [{'bar': 5, 'beat': 1, 'value': -6}] for volume (dB), pan (-64 to 63) or a plugin parameter. replace=True edits existing points at the same positions. Dry run unless confirm=True; reads select the track and show its automation."""
@@ -1251,6 +1477,7 @@ def select_points_for_delete(points: list[dict[str, Any]], bar: int | None = Non
     return [p for p in points if s <= p["bar"] <= e]
 
 
+@_revealing(True)
 def delete_automation_points(track_name: str, parameter: str = "volume", plugin: str | None = None,
                              bar: int | None = None, beat: int = 1, start_bar: int | None = None,
                              end_bar: int | None = None, confirm: bool = False) -> dict[str, Any]:
