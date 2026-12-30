@@ -836,14 +836,18 @@ def remove_track_send(track_name: str, send_index_or_bus: int | str = 1) -> dict
         if not before:
             raise RuntimeError(f"{nm} has no sends")
         if isinstance(send_index_or_bus, int) or str(send_index_or_bus).strip().isdigit():
-            slot = int(send_index_or_bus)
+            req = int(send_index_or_bus)
+            if any(s["slot"] == req for s in before):
+                slot = req
+            elif 1 <= req <= len(before):
+                slot = before[req - 1]["slot"]
+            else:
+                raise ValueError(f"Send slot {req} on {nm} is empty (assigned slots: {[s['slot'] for s in before]})")
         else:
             q = _norm_bus(send_index_or_bus).lower()
             slot = next((s["slot"] for s in before if (s["bus"] or "").lower() == q or _bus_label_matches(s["bus"] or "", q)), None)
             if slot is None:
                 raise ValueError(f"Send {send_index_or_bus!r} not found. Sends: {before}")
-        if slot > len(before):
-            raise ValueError(f"Send slot {slot} on {nm} is empty ({len(before)} sends)")
         app, _, _ = _inspector_strip(nm)
         menu, row = _open_slot_menu(app, nm, slot)
         item = next(it for it in _children(menu) if _attr(it, "AXTitle") == _L("No Send"))
@@ -861,6 +865,7 @@ def remove_track_send(track_name: str, send_index_or_bus: int | str = 1) -> dict
         "track": nm,
         "slot": slot,
         "removed": len(after) < len(before),
+        "verified": len(after) < len(before),
         "before": before,
         "after": after,
         "method": "inspector_send_slot_menu_no_send",
