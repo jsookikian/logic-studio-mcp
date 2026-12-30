@@ -926,14 +926,19 @@ def _import_midi_live(p: Path, track_name: str | None, bar: int | None, beat: fl
                 if 0 <= new_idx < len(headers):
                     _sel_hdr(headers[new_idx])
                     b.sleep(0.15)
+                if len(after_tracks) != len(before_tracks) + 1:
+                    raise RuntimeError(f"Expected 1 new track from MIDI import, got {len(after_tracks) - len(before_tracks)}")
                 lanes = _regs._track_lanes(b.app)
-                if 0 <= new_idx < len(lanes):
-                    lane_regs = _regs._lane_regions(lanes[new_idx][1])
-                    if lane_regs:
-                        _regs._deselect_all_regions(b.app)
-                        for r_el in lane_regs:
-                            _regs._set_attr(r_el, "AXSelected", True)
-                        b.sleep(0.12)
+                if not (0 <= new_idx < len(lanes)):
+                    raise RuntimeError(f"Newly created track index {new_idx} out of range ({len(lanes)} lanes)")
+                lane_regs = _regs._lane_regions(lanes[new_idx][1])
+                reg_descs = [str(_regs._attr(r_el, "AXDescription") or "") for r_el in lane_regs]
+                if not lane_regs or not any(p.stem.lower() in d.lower() for d in reg_descs):
+                    raise RuntimeError(f"Refusing to delete track {new_idx}: imported stem {p.stem!r} not found in {reg_descs!r}")
+                _regs._deselect_all_regions(b.app)
+                for r_el in lane_regs:
+                    _regs._set_attr(r_el, "AXSelected", True)
+                b.sleep(0.12)
                 _ro.copy_regions(use_current_selection=True)
                 b.sleep(0.15)
                 # Re-select the exact newly created track header before Track > Delete Track

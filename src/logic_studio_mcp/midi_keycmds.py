@@ -477,7 +477,7 @@ def _find_keycmd_controls(win: Any) -> dict[str, Any]:
     search_field = None
     learn_btn = None
     delete_btn = None
-    outline = None
+    outlines: list[Any] = []
 
     stack = [(win, 0)]
     visited = 0
@@ -491,8 +491,8 @@ def _find_keycmd_controls(win: Any) -> dict[str, Any]:
 
         if search_field is None and (role == "AXSearchField" or subrole == "AXSearchField"):
             search_field = el
-        elif outline is None and role in ("AXOutline", "AXTable"):
-            outline = el
+        elif role in ("AXOutline", "AXTable"):
+            outlines.append(el)
         elif role in ("AXButton", "AXCheckBox"):
             tl = title.lower()
             dl = desc.lower()
@@ -506,6 +506,13 @@ def _find_keycmd_controls(win: Any) -> dict[str, Any]:
         if depth < 10:
             stack.extend((c, depth + 1) for c in _children(el))
 
+    outline = None
+    best_rows = -1
+    for cand in outlines:
+        n_rows = len(_attr(cand, "AXRows") or _attr(cand, "AXVisibleRows") or [])
+        if n_rows > best_rows:
+            best_rows = n_rows
+            outline = cand
     return {
         "search_field": search_field,
         "outline": outline,

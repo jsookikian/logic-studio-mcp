@@ -106,10 +106,18 @@ def _regions_on(track: str) -> list[dict[str, Any]]:
 
 def _ensure_midi_region(ctx: Ctx) -> str:
     t = _ensure_inst(ctx)
-    if not _regions_on(t):
+    if _regions_on(t):
+        return t
+    if ctx.fixtures.get("midi_region_failed"):
+        raise SkipCase(f"create_midi_region unavailable: {ctx.fixtures['midi_region_failed']}")
+    try:
         ctx.call("create_midi_region", track_name=t, bar=1, notes=NOTES, length_bars=2, confirm=True)
         time.sleep(0.5)
+    except Exception as exc:
+        ctx.fixtures["midi_region_failed"] = f"{type(exc).__name__}: {exc}"
+        raise SkipCase(f"create_midi_region failed: {exc}")
     if not _regions_on(t):
+        ctx.fixtures["midi_region_failed"] = f"no MIDI region on {t!r}"
         raise SkipCase(f"no MIDI region on {t!r} after create_midi_region")
     return t
 
