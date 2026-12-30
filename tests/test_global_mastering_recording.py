@@ -374,6 +374,7 @@ if __name__ == "__main__":
 
 
 
+
 class TestGlobalTracksApplyGuards(unittest.TestCase):
     def test_apply_rejects_wrong_position_and_noop(self):
         from unittest import mock
@@ -385,10 +386,23 @@ class TestGlobalTracksApplyGuards(unittest.TestCase):
             def windows(self): return []
 
         class FakeSess:
-            def __enter__(self): return (FakeB(), object())
+            def __enter__(self): return object()
             def __exit__(self, *a): return False
 
-        with mock.patch.object(gt, "_editor", return_value=FakeSess()),              mock.patch.object(gt, "_edit_value", side_effect=RuntimeError("boom")),              mock.patch.object(gt, "_stop_if_playing"),              mock.patch.object(gt.ui, "move_playhead"),              mock.patch.object(gt.ui, "restore_playhead"),              mock.patch("logic_studio_mcp.regions.get_playhead", return_value={"bar": 1, "beat": 1}),              mock.patch.object(gt, "_signature_selector", return_value=None),              mock.patch.object(gt, "_create_button", return_value=object()),              mock.patch.object(gt, "_press_create"),              mock.patch.object(gt.ui, "dialogs", return_value=[]),              mock.patch.object(gt.ui, "new_dialog", return_value=None):
+        with (
+            mock.patch.object(gt.ui, "connect", return_value=FakeB()),
+            mock.patch.object(gt, "editor", return_value=FakeSess()),
+            mock.patch.object(gt, "_edit_value", side_effect=RuntimeError("boom")),
+            mock.patch.object(gt, "_stop_if_playing"),
+            mock.patch.object(gt.ui, "move_playhead"),
+            mock.patch.object(gt.ui, "restore_playhead"),
+            mock.patch("logic_studio_mcp.regions.get_playhead", return_value={"bar": 1, "beat": 1}),
+            mock.patch.object(gt, "_signature_selector", return_value=None),
+            mock.patch.object(gt, "_create_button", return_value=object()),
+            mock.patch.object(gt, "_press_create"),
+            mock.patch.object(gt.ui, "dialogs", return_value=[]),
+            mock.patch.object(gt.ui, "new_dialog", return_value=None),
+        ):
             # 1) Wrong position: target is bar 5 = 3/4, after only has bar 9 = 3/4 -> MUST be ok=False
             with mock.patch.object(gt, "read_events", side_effect=[[ev_bar1], [ev_bar1, ev_bar9], [ev_bar1, ev_bar9]]):
                 res_wrong = gt._apply("set_time_signature", "time_signature", 5, 1, "3/4", True, True)
