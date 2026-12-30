@@ -731,7 +731,7 @@ def decision(
     if observed is not None:
         fields["observed"] = observed
     fields.update(extra)
-    emit(logging.DEBUG, "decision", message, **fields)
+    emit(logging.INFO, "decision", message, **fields)
 
 def _is_timeout(exc: BaseException) -> bool:
     return isinstance(exc, (TimeoutError, subprocess.TimeoutExpired)) or "timeout" in type(exc).__name__.lower()

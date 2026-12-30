@@ -775,14 +775,24 @@ def recover_connections(auto_fix: bool = True) -> dict[str, Any]:
         "lcd_non_blank": lcd_ok,
     })
 
-    # 5. OSC surface status (read-only check)
+    # 5. OSC surface status + cautious idempotent start when OSC is enabled
     osc_info: dict[str, Any] = {}
+    osc_running = False
     try:
         from . import osc_surface
         osc_info = osc_surface.osc_surface_status()
+        surf_info = osc_info.get("surface") if isinstance(osc_info.get("surface"), dict) else {}
+        osc_running = bool(surf_info.get("running") or osc_info.get("running") or osc_info.get("active"))
+        if auto_fix and logic_running and not osc_running and osc_info.get("enabled"):
+            ctrl = osc_surface.get_live_controller(auto_start=True)
+            osc_info = osc_surface.osc_surface_status()
+            surf_info = osc_info.get("surface") if isinstance(osc_info.get("surface"), dict) else {}
+            osc_running = bool(ctrl is not None and (surf_info.get("running") or osc_info.get("running")))
+            actions.append({"action": "start_osc_surface", "running_after": osc_running})
+            _log.decision("recover.fix.osc", f"Started OSC surface -> running={osc_running}", route="osc", expected=True, observed=osc_running)
     except Exception as exc:
         osc_info = {"error": str(exc)}
-    checks.append({"check": "osc_surface", "ok": bool(osc_info.get("active") or osc_info.get("running")), "details": osc_info})
+    checks.append({"check": "osc_surface", "ok": osc_running, "details": osc_info})
 
     overall_ok = bool(logic_running and int(cs.get("mackie_duplicates", 0)) == 0 and dst.get("running") and handshake_ok and lcd_ok)
     return {

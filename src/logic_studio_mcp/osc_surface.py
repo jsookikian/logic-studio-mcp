@@ -1537,7 +1537,7 @@ class TouchOSCController:
 # Runtime singleton & Setup / Status / Teardown MCP tools
 # ---------------------------------------------------------------------------
 
-def get_live_controller(*, auto_start: bool = False) -> TouchOSCController | None:
+def get_live_controller(*, auto_start: bool = True) -> TouchOSCController | None:
     """Return a TouchOSCController backed by the process-lifetime UDP surface if enabled."""
     cfg = _osc_config()
     if not cfg["enabled"]:

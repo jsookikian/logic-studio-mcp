@@ -59,7 +59,20 @@ def _now() -> str:
 def screenshot(path: Path) -> str | None:
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        _log.subprocess_run(["screencapture", "-x", str(path)], capture_output=True, timeout=15)
+        _wid = None
+        try:
+            import Quartz as _Q
+            _cands = [
+                (w.get("kCGWindowBounds", {}).get("Width", 0) * w.get("kCGWindowBounds", {}).get("Height", 0), int(w["kCGWindowNumber"]))
+                for w in (_Q.CGWindowListCopyWindowInfo(_Q.kCGWindowListOptionOnScreenOnly, _Q.kCGNullWindowID) or [])
+                if w.get("kCGWindowOwnerName") == "Logic Pro" and w.get("kCGWindowLayer", 0) == 0 and w.get("kCGWindowNumber")
+            ]
+            if _cands:
+                _wid = max(_cands)[1]
+        except Exception:
+            _wid = None
+        _cmd = ["screencapture", "-x", "-l", str(_wid), str(path)] if _wid else ["screencapture", "-x", str(path)]
+        _log.subprocess_run(_cmd, capture_output=True, timeout=15)
         return str(path) if path.is_file() else None
     except Exception:
         return None
@@ -352,7 +365,7 @@ class _LiveLogger:
         except Exception:
             pass
 
-class _CaseTimeout(TimeoutError):
+class _CaseTimeout(BaseException):
     pass
 
 
