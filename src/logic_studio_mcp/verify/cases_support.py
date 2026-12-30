@@ -69,6 +69,19 @@ def audit_outcomes(calls: list[dict[str, Any]]) -> list[str]:
             problems.append(f"{tool}: confirmed although verified=False")
         if st == "confirmed" and (res.get("ok") is False or res.get("error")):
             problems.append(f"{tool}: confirmed although the call reported an error")
+        # A core mixing write passes only when its fresh read-back of Logic confirmed the request.
+        try:
+            from ..postconditions_core import CORE_MIXING_WRITES
+        except Exception:
+            CORE_MIXING_WRITES = frozenset()
+        if tool in CORE_MIXING_WRITES and isinstance(res, dict):
+            args = c.get("args") if isinstance(c.get("args"), dict) else {}
+            if res.get("dry_run") is True or args.get("confirm") is False or st in ("planned", "refused"):
+                continue
+            pc = res.get("postcondition")
+            pcs = pc.get("status") if isinstance(pc, dict) else None
+            if pcs != "confirmed" or st != "confirmed":
+                problems.append(f"{tool}: fresh read-back did not confirm the write (postcondition={pcs!r}, outcome={st!r})")
     return problems
 
 

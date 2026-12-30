@@ -305,6 +305,9 @@ def classify_result(name: str, result: Any, kwargs: dict[str, Any]) -> dict[str,
             warnings.append(f"Postcondition mismatch ({src}): expected {exp!r}, got {act!r}.")
         elif postcond.get("verified") is True and status not in (PLANNED, FAILED):
             status = CONFIRMED
+        elif postcond.get("status") == "unverified" and status == CONFIRMED:
+            status = UNVERIFIED
+            warnings.append(f"Postcondition could not be read fresh from Logic ({postcond.get('source')}); not confirmed.")
 
     if status == CONFIRMED and restored is not None and restored.get("proven") is False:
         status = UNVERIFIED
@@ -597,6 +600,13 @@ def wrap_mutating_tool(name: str, fn: Callable[..., Any]) -> Callable[..., Any]:
         else:
             call_kw.pop("target_ref", None)
             call_kw.pop("expected_name", None)
+        pc_before = None
+        if writes:
+            try:
+                from . import postconditions_core as _pcc
+                pc_before = _pcc.snapshot_before(name, probe_kw)
+            except Exception:
+                pc_before = None
         try:
             result = fn(*call_args, **call_kw)
         except Refusal as r:
@@ -615,6 +625,12 @@ def wrap_mutating_tool(name: str, fn: Callable[..., Any]) -> Callable[..., Any]:
                                   "warnings": ["Read-only call."], "refusal": None}
                 return out
             return result
+        if writes:
+            try:
+                from . import postconditions_core as _pcc
+                result = _pcc.apply(name, probe_kw, result, pc_before)
+            except Exception:
+                pass
         return _finish(name, result, probe_kw, target, warnings)
 
     wrapper.__signature__ = new_sig  # type: ignore[attr-defined]

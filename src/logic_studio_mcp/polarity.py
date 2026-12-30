@@ -46,6 +46,15 @@ def _inspector_strip(app: Any, track: str) -> tuple[Any, str]:
     q = track.strip().lower()
     aliases = {q} | ({"output", "stereo out", "stereo output"} if q in ("stereo out", "stereo output") else set())
     hit = next((s for s in strips if str(R._attr(s, "AXDescription") or "").strip().lower() in aliases), None)
+    if hit is None and q in ("stereo out", "stereo output", "output"):
+        # The Inspector's right strip is the selected track's OUTPUT: for a track inside a summing
+        # stack that is the stack, not Stereo Out. Use the Mixer channel strip for Stereo Out instead.
+        try:
+            mstrip, mname = _stereo_out_mixer_strip(app)
+            if str(mname).strip().lower() in ("stereo out", "stereo output", "output", "output 1-2"):
+                return mstrip, str(mname).strip()
+        except Exception:
+            pass
     if hit is None:
         mixer = next((c for c in R._children(win) if R._attr(c, "AXDescription") == "Mixer"), None)
         if mixer is not None:
@@ -77,11 +86,34 @@ def _strip_plugin_groups(strip: Any) -> list[tuple[str, Any]]:
     return out
 
 
+def _stereo_out_mixer_strip(app: Any) -> tuple[Any, str]:
+    """Stereo Out's Mixer strip is labelled 'Stereo Out' or, on this system, 'Output'."""
+    last: Exception | None = None
+    for cand in ("Stereo Out", "Output", "Stereo Output"):
+        try:
+            strip, nm = P._find_channel_strip(app, cand, strict=True)
+            if str(nm).strip().lower() in ("stereo out", "stereo output", "output", "output 1-2"):
+                return strip, str(nm).strip()
+        except Exception as exc:
+            last = exc
+    raise ValueError(f"Stereo Out Mixer strip not found: {last}")
+
+
 def _plugins(track: str) -> list[dict[str, Any]]:
-    res = P.inspector_track_plugins(track) or []
-    if not res and track.strip().lower() in ("stereo out", "stereo output"):
-        res = P.inspector_track_plugins("Output") or []
-    return res
+    res = P.inspector_track_plugins(track)
+    if res is None and track.strip().lower() in ("stereo out", "stereo output"):
+        res = P.inspector_track_plugins("Output")
+    if res is None and track.strip().lower() in ("stereo out", "stereo output"):
+        # Stereo Out not shown in the Inspector (e.g. selected track is inside a summing stack):
+        # read the Stereo Out Mixer channel strip instead.
+        try:
+            _, app = P._get_logic_app(activate=False)
+            strip, _nm = _stereo_out_mixer_strip(app)
+            return [{"slot": s.get("slot"), "name": s.get("name"), "bypassed": s.get("bypassed")}
+                    for s in P._get_strip_plugins(strip)]
+        except Exception:
+            return []
+    return res or []
 
 
 def _find_gain(track: str) -> int | None:
@@ -448,8 +480,25 @@ def _set_polarity_impl(
 
 def toggle_mono_out(enabled: bool, remove_when_off: bool = False) -> dict[str, Any]:
     """Mono-check the mix bus: stock Gain on Stereo Out with 'Make Mono' on/off. Never touches Master."""
-    with ensure_preconditions(Preconditions(transport_stopped=True, focus_main_window=True, panes={"Inspector": True, "Mixer": False, "Editors": False}, preserve_windows=True)):
-        return _toggle_mono_out_impl(enabled=enabled, remove_when_off=remove_when_off)
+    from .preconditions import get_pane_states, set_pane_state
+    from .plugins import _get_logic_app
+    _, _app = _get_logic_app(activate=False)
+    _panes_before = get_pane_states(_app, ("Mixer", "Editors"))
+    try:
+        with ensure_preconditions(Preconditions(transport_stopped=True, focus_main_window=True, panes={"Inspector": True, "Mixer": False, "Editors": False}, preserve_windows=True)):
+            return _toggle_mono_out_impl(enabled=enabled, remove_when_off=remove_when_off)
+    finally:
+        # Reading Stereo Out from the Mixer opens the Mixer pane when it was hidden; put the
+        # bottom pane back to what it was before this call.
+        try:
+            now = get_pane_states(_app, ("Mixer", "Editors"))
+            if _panes_before.get("Mixer") is False and now.get("Mixer") is True:
+                if _panes_before.get("Editors") is True:
+                    set_pane_state(_app, "Editors", True)
+                else:
+                    set_pane_state(_app, "Mixer", False)
+        except Exception:
+            pass
 
 
 def _toggle_mono_out_impl(enabled: bool, remove_when_off: bool = False) -> dict[str, Any]:

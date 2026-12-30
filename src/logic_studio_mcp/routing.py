@@ -729,7 +729,7 @@ def _inspector_sends(track_name: str) -> list[dict[str, Any]] | None:
         if _attr(el, "AXRole") == "AXLayoutItem" and str(_attr(el, "AXDescription") or "").strip().lower() == q:
             found = []
             kids = _children(el)
-            knobs = [k for k in kids if _attr(k, "AXRole") == "AXSlider" and _attr(k, "AXDescription") == _L("send knob")]
+            knobs = [(_pos_y(k), k) for k in kids if _attr(k, "AXRole") == "AXSlider" and _attr(k, "AXDescription") == _L("send knob")]
             for ch in kids:
                 if _attr(ch, "AXRole") != "AXGroup":
                     continue
@@ -740,15 +740,24 @@ def _inspector_sends(track_name: str) -> list[dict[str, Any]] | None:
                 open_btn = next((k for k in sub if _attr(k, "AXDescription") == _L("open")), None)
                 if bypass is not None and list_btn is not None and open_btn is None and d.lower().startswith(_L("bus")):
                     vdesc = None
+                    gy = _pos_y(ch)
                     if knobs:
-                        vdesc = _attr(knobs[0], "AXValueDescription")
+                        # Each send group has its own knob; pair by vertical position (knobs[0] read a
+                        # different slider, which showed -inf while the send was at the requested level).
+                        vdesc = _attr(min(knobs, key=lambda pair: abs(pair[0] - gy))[1], "AXValueDescription")
                     db = _parse_db(vdesc)
                     found.append({
+                        "_y": gy,
                         "bus": d,
                         "level_db": None if db is None or math.isinf(db) else round(db, 1),
                         "level_display": str(vdesc) if vdesc is not None else None,
                         "bypassed": bool(_attr(bypass, "AXValue")),
                     })
+            # AX children are not in slot order (a newer send can be listed above slot 1). Logic draws
+            # slot 1 lowest, so order bottom-to-top (smaller AX y first) and number the slots.
+            found.sort(key=lambda s: s.pop("_y"))
+            for i, s in enumerate(found, 1):
+                s["index"] = i
             return found
         for k in _children(el):
             stack.append(k)

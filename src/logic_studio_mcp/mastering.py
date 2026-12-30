@@ -294,10 +294,13 @@ def _bypass(b: Any) -> dict[str, Any]:
     nodes = ui.walk(b, slot, depth=3, budget=60) if slot is not None else []
     for n in nodes:
         if b.role(n) == "AXCheckBox" and ui.norm(b.attr(n, "AXDescription")) == "bypass":
-            if b.attr(n, "AXEnabled") is False:
-                continue
             active = ui.bool_value(b.attr(n, "AXValue"))
-            return {"element": n, "active": active, "active_when": True, "source": "stereo_out_slot"}
+            if b.attr(n, "AXEnabled") is False and active is None:
+                continue
+            # Logic reports this slot checkbox as AXEnabled=False even while its value is readable
+            # (seen on Stereo Out 'Output'); the value still reflects the bypass state.
+            return {"element": n, "active": active, "active_when": True, "source": "stereo_out_slot",
+                    "enabled": b.attr(n, "AXEnabled")}
     w = _window(b, name)
     if w is not None:
         for n in ui.walk(b, w, depth=6, budget=1500):
@@ -336,6 +339,7 @@ def set_mastering_assistant_enabled(enabled: bool, confirm: bool = False) -> dic
     ui.require_bool(confirm, "confirm")
     b = ui.connect()
     strip, name = _stereo_out(b)
+    _ma_was_open = _window(b, name) is not None
     present = _present(b, name, _slot(b, strip))
     before = _bypass(b)
     state = {"present": present, "enabled": before["active"] if present else False}
@@ -356,7 +360,13 @@ def set_mastering_assistant_enabled(enabled: bool, confirm: bool = False) -> dic
         return ui.result("set_mastering_assistant_enabled", False, track=name,
                          error="Mastering Assistant bypass state could not be read")
     if by["active"] != enabled:
-        ui.press(b, by["element"])
+        if by.get("enabled") is False:
+            # The Stereo Out Mastering slot checkbox can report AXEnabled=False while AXPress still works.
+            import ApplicationServices as _AS
+            _AS.AXUIElementPerformAction(by["element"], "AXPress")
+            time.sleep(0.3)
+        else:
+            ui.press(b, by["element"])
     pc = verify_postcondition(Postcondition(
         name="set_mastering_assistant_enabled",
         expected=bool(enabled),
@@ -367,7 +377,18 @@ def set_mastering_assistant_enabled(enabled: bool, confirm: bool = False) -> dic
     ))
     res = ui.result("set_mastering_assistant_enabled", pc["verified"], track=name,
                     before=state, after={"present": True, "enabled": pc["actual"]})
-    return attach_postcondition(res, pc)
+    attach_postcondition(res, pc)
+    # Close the Mastering Assistant window if this call opened it (after the readback).
+    if not _ma_was_open:
+        try:
+            w = _window(b, name)
+            if w is not None:
+                ui.close_aux_window(b, w)
+            res["closed_mastering_window"] = _window(b, name) is None
+        except Exception as exc:
+            res["closed_mastering_window"] = False
+            res["close_error"] = str(exc)
+    return res
 
 
 @with_preconditions(_MA_PRE)

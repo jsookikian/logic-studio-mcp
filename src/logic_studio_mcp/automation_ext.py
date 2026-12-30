@@ -607,8 +607,83 @@ def _open_event_list(b: Any, track: str) -> Any | None:
     return None
 
 
+import contextvars as _contextvars
+
+_AUTO_SCOPE: _contextvars.ContextVar = _contextvars.ContextVar("lsm_automation_scope", default=None)
+
+_AUTO_PRE_KW = dict(
+    transport_stopped=True,
+    focus_main_window=True,
+    focus_tracks_area=True,
+    panes={"Mixer": False, "Editors": False},
+    automation_view=True,
+    preserve_windows=True,
+)
+
+
+@contextmanager
+def automation_scope() -> Iterator[dict[str, Any]]:
+    """Share one automation-view + Automation Event List setup across several calls.
+
+    The scope turns on automation view once and keeps the event list open; nested
+    _automation_view calls reuse both. On exit the list is closed if the scope opened it and the
+    automation view is restored to its prior state.
+    """
+    if _AUTO_SCOPE.get() is not None:
+        yield _AUTO_SCOPE.get()
+        return
+    from .preconditions import Preconditions, ensure_preconditions
+    state: dict[str, Any] = {"window": None, "opened": False}
+    token = _AUTO_SCOPE.set(state)
+    try:
+        with ensure_preconditions(Preconditions(**_AUTO_PRE_KW)):
+            try:
+                yield state
+            finally:
+                win = state.get("window")
+                if win is not None and state.get("opened"):
+                    try:
+                        ui.close_aux_window(ui.connect(), win)
+                    except Exception:
+                        pass
+    finally:
+        _AUTO_SCOPE.reset(token)
+
+
 @contextmanager
 def _automation_view(b: Any, track: str, spec: dict[str, Any] | None) -> Iterator[dict[str, Any]]:
+    scope = _AUTO_SCOPE.get()
+    if scope is not None:
+        ui.reject_master(track)
+        name = track
+        try:
+            from .preconditions import _get_selected_track_names
+            from .plugins import _get_logic_app, _get_main_window
+            _, _app = _get_logic_app(activate=False)
+            sel = _get_selected_track_names(_get_main_window(_app))
+            if [x.strip().lower() for x in sel] != [track.strip().lower()]:
+                from .architecture import _select_headers
+                _select_headers(_app, [track])
+        except Exception:
+            pass
+        if spec is not None:
+            shown = _set_lane(b, name, spec)
+            if not shown["verified"]:
+                raise RuntimeError(f"Could not verify the displayed automation parameter: {shown}")
+        win = _automation_window(b)
+        if win is None:
+            win = _open_event_list(b, name)
+            if win is not None:
+                scope["window"] = win
+                scope["opened"] = True
+        elif scope.get("window") is None:
+            scope["window"] = win
+            scope["opened"] = False
+        if win is not None:
+            yield {"source": "automation_event_list", "window": win, "track": name}
+        else:
+            yield {"source": "automation_lane", "window": None, "track": name}
+        return
     from .preconditions import Preconditions, ensure_preconditions
     ui.reject_master(track)
     with ensure_preconditions(
@@ -623,23 +698,25 @@ def _automation_view(b: Any, track: str, spec: dict[str, Any] | None) -> Iterato
         )
     ):
         old = _automation_window(b)
-        if old is not None:
-            ui.close_aux_window(b, old)
-            if _automation_window(b) is not None:
-                raise RuntimeError("Could not close the existing Automation Event List")
         name = track
         if spec is not None:
             shown = _set_lane(b, name, spec)
             if not shown["verified"]:
                 raise RuntimeError(f"Could not verify the displayed automation parameter: {shown}")
-        win = _open_event_list(b, name)
+        preexisting = old is not None
+        win = old if preexisting else _open_event_list(b, name)
+        scope = _AUTO_SCOPE.get()
+        if scope is not None and win is not None:
+            scope["window"] = win
+            scope["opened"] = not preexisting
         try:
             if win is not None:
                 yield {"source": "automation_event_list", "window": win, "track": name}
             else:
                 yield {"source": "automation_lane", "window": None, "track": name}
         finally:
-            if win is not None:
+            # Inside automation_scope() the outermost scope closes the list once.
+            if win is not None and not preexisting and _AUTO_SCOPE.get() is None:
                 ui.close_aux_window(b, win)
 
 
@@ -695,16 +772,25 @@ def _step_ael_slider(b: Any, slider: Any, target: int, refetch: Any = None) -> i
             cur = nxt
             break
         cur = nxt
+    stuck = 0
     for _ in range(260):
         if cur == target:
             break
-        b.set_attr(sl, "AXValue", float(target))
+        # Logic 11.2.2 moves an Event List slider by one step toward the written AXValue; writing the
+        # absolute target can be ignored, so write one step past the current value in the needed direction.
+        step_to = cur + (1 if target > cur else -1)
+        b.set_attr(sl, "AXValue", float(step_to))
         nxt = _cur()
         if nxt is None or nxt == cur:
-            b.sleep(0.02)
+            b.sleep(0.03)
+            b.set_attr(sl, "AXValue", float(target))
             nxt = _cur()
         if nxt is None or nxt == cur:
-            break
+            stuck += 1
+            if stuck >= 3:
+                break
+            continue
+        stuck = 0
         cur = nxt
     return cur
 
@@ -805,7 +891,16 @@ def _event_rows(b: Any, win: Any) -> list[dict[str, Any]]:
         col_fields = [_cell_fields(b, c) for c in cells]
         fields = [f for group in col_fields for f in group]
         e = parse_automation_cells([f[0] for f in fields], columns, [[f[0] for f in g] for g in col_fields])
+        if e is None and not any(str(f[0] or "").strip() for f in fields):
+            # Empty placeholder row (Logic lists a blank row while the table rebuilds); not an event.
+            continue
         if e is None:
+            b.set_attr(tbl, "AXSelectedRows", [row])
+            b.sleep(0.05)
+            logic_e = _parse_logic_ael_row(b, tbl, row, columns)
+            if logic_e is not None:
+                out.append(logic_e)
+                continue
             raise RuntimeError("An automation row could not be parsed unambiguously; no further edits were made. "
                                f"Row text: {[f[0] for f in fields]}; columns: {columns}")
         e["_row"] = row

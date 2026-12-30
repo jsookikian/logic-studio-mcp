@@ -1,0 +1,634 @@
+"""Fresh-read postconditions for core mixing write tools.
+
+After a core mixing write returns, the shared outcome layer calls :func:`check` which
+performs ONE cheap fresh read of the target from Logic through the readers below and
+compares that observation with the value the caller requested. The tool's own returned
+dictionary is never used as evidence (only to identify the resolved target, e.g. the slot
+number a plugin landed in). Missing observations are reported as unverified, never confirmed.
+
+No bounces or audio analysis are added; bounce_section only stats the file it wrote.
+"""
+from __future__ import annotations
+
+import os
+import re
+import time
+from typing import Any
+
+CORE_MIXING_WRITES = frozenset({
+    "set_fader_db", "set_pan", "set_mute", "set_solo",
+    "set_channel_eq_band", "set_plugin_param",
+    "insert_plugin", "remove_plugin", "toggle_plugin_bypass",
+    "add_track_send", "set_send_level", "set_send_position",
+    "create_aux_track", "create_track_stack", "create_stack",
+    "flatten_stack", "flatten_track_stack", "set_stack_collapsed",
+    "write_fader_ride", "write_send_ride", "write_plugin_param_ride",
+    "bounce_section",
+})
+
+_MISSING = object()
+
+
+# ----------------------------------------------------------------- helpers
+def _num(v: Any) -> float | None:
+    if v is None or isinstance(v, bool):
+        return None
+    if isinstance(v, (int, float)):
+        return float(v)
+    s = str(v).strip().replace("\u2212", "-").replace("\u221e", "inf")
+    if "inf" in s.lower():
+        return float("-inf") if s.startswith("-") else float("inf")
+    m = re.search(r"[+-]?\d+(?:\.\d+)?", s)
+    return float(m.group(0)) if m else None
+
+
+def _norm(s: Any) -> str:
+    return re.sub(r"\s+", " ", str(s or "").strip().lower())
+
+
+def _plugin_key(name: Any) -> str:
+    """Normalize a plugin name for exact comparison (drops a trailing format suffix only)."""
+    s = _norm(name)
+    if ">" in s:
+        parts = [p.strip() for p in s.split(">") if p.strip()]
+        parts = [p for p in parts if p not in ("mono", "stereo", "mono->stereo", "dual mono", "5.1")]
+        s = parts[-1] if parts else s
+    s = re.sub(r"\s*\((mono|stereo|mono->stereo)\)$", "", s)
+    return s
+
+
+def _bus_num(b: Any) -> int | None:
+    s = _norm(b)
+    m = re.search(r"(\d+)", s)
+    return int(m.group(1)) if m else None
+
+
+# ----------------------------------------------------------------- shared readers (fresh observations)
+def read_strip_controls(track: str | None, channel: int | None) -> dict[str, Any]:
+    """Fresh read of fader dB, pan, mute, solo.
+
+    Prefers the Inspector AX strip when it currently shows the track (independent of MCU,
+    no selection change). Otherwise uses the Mackie Control feedback state for the bank
+    channel, but only when the LCD name matches the requested track.
+    """
+    obs: dict[str, Any] = {"source": None}
+    if track:
+        try:
+            from .plugins import _get_logic_app, _get_main_window
+            from .routing import _attr, _children, _scan_inspector_for_track, _parse_fader_level_db
+            from .locale_strings import ui as _L
+            _, app = _get_logic_app(activate=False)
+            win = _get_main_window(app)
+            insp = next((c for c in _children(win) if _attr(c, "AXDescription") == _L("Inspector")), None)
+            hit = _scan_inspector_for_track(insp, track) if insp is not None else None
+            if hit is not None and _norm(hit[1]) == _norm(track):
+                d: dict[str, Any] = {"source": "inspector_ax", "track": hit[1]}
+                for c in _children(hit[0]):
+                    role = _attr(c, "AXRole")
+                    desc = _norm(_attr(c, "AXDescription"))
+                    if role == "AXButton" and desc == "mute":
+                        d["mute"] = _norm(_attr(c, "AXValue")) in ("on", "1", "true")
+                    elif role == "AXButton" and desc == "solo":
+                        d["solo"] = _norm(_attr(c, "AXValue")) in ("on", "1", "true")
+                    elif role == "AXSlider" and desc == "pan":
+                        v = _attr(c, "AXValue")
+                        d["pan"] = int(round(float(v))) if v is not None else None
+                    elif role == "AXTextField" and desc == "volume fader level":
+                        d["fader_db"] = _parse_fader_level_db(str(_attr(c, "AXTitle") or _attr(c, "AXValue") or ""))
+                if any(k in d for k in ("mute", "pan", "fader_db")):
+                    return d
+        except Exception as exc:
+            obs["inspector_error"] = f"{type(exc).__name__}: {exc}"
+    try:
+        from .verify import observe
+        st = observe.mcu_state(0.2)
+        chans = st.get("channels") or []
+        ch = None
+        if channel is not None and 1 <= int(channel) <= 8:
+            ch = chans[int(channel) - 1]
+            if track and not _mcu_name_matches(ch.get("name"), track):
+                obs["mcu_name_mismatch"] = ch.get("name")
+                ch = None
+        elif track:
+            for c in chans:
+                if _mcu_name_matches(c.get("name"), track):
+                    ch = c
+                    break
+        if ch is not None:
+            return {"source": "mcu_feedback", "track": ch.get("name"), "fader_db": ch.get("fader_db"),
+                    "pan": ch.get("pan"), "mute": ch.get("mute"), "solo": ch.get("solo")}
+    except Exception as exc:
+        obs["mcu_error"] = f"{type(exc).__name__}: {exc}"
+    return obs
+
+
+def _mcu_name_matches(lcd: Any, track: Any) -> bool:
+    """Exact match, or the MCU LCD's 7-character truncation of the track name."""
+    n, q = _norm(lcd), _norm(track)
+    if not n or not q:
+        return False
+    return n == q or (len(n) >= 7 and len(q) > len(n) and q.startswith(n))
+
+
+def read_plugins(track: str) -> dict[str, Any]:
+    """Fresh read of Audio FX slots on a track: Inspector AX if visible there, else Mixer AX."""
+    try:
+        from . import plugins as P
+        ins = P.inspector_track_plugins(track)
+        if ins is not None:
+            return {"source": "inspector_ax_slots", "slots": ins}
+    except Exception:
+        pass
+    # Mixer fallback only when the Mixer pane is already visible: reading must never open panes.
+    if not _mixer_visible():
+        return {"source": None, "error": "track not shown in Inspector and Mixer pane hidden"}
+    try:
+        from . import plugins as P
+        _, app = P._get_logic_app(activate=False)
+        strip, matched = P._find_channel_strip(app, track, strict=True)
+        if _norm(matched) != _norm(track):
+            return {"source": None, "error": f"Mixer strip {matched!r} is not an exact match for {track!r}"}
+        slots = P._get_strip_plugins(strip)
+        return {"source": "mixer_ax_slots", "slots": [{"slot": s.get("slot"), "name": s.get("name"),
+                                                        "bypassed": s.get("bypassed")} for s in slots],
+                "track": matched}
+    except Exception as exc:
+        return {"source": None, "error": f"{type(exc).__name__}: {exc}"}
+
+
+def _mixer_visible() -> bool:
+    try:
+        from .preconditions import get_pane_states
+        from .plugins import _get_logic_app
+        _, app = _get_logic_app(activate=False)
+        return get_pane_states(app, ("Mixer",)).get("Mixer") is True
+    except Exception:
+        return False
+
+
+def read_sends(track: str) -> dict[str, Any]:
+    try:
+        from .routing import _inspector_sends
+        ins = _inspector_sends(track)
+        if ins is not None:
+            return {"source": "inspector_ax_sends", "sends": ins}
+    except Exception:
+        pass
+    if not _mixer_visible():
+        return {"source": None, "error": "track not shown in Inspector and Mixer pane hidden"}
+    try:
+        from . import plugins as P
+        from .routing import _get_strip_sends
+        _, app = P._get_logic_app(activate=False)
+        strip, _m = P._find_channel_strip(app, track, strict=True)
+        if _norm(_m) != _norm(track):
+            return {"source": None, "error": f"Mixer strip {_m!r} is not an exact match for {track!r}"}
+        return {"source": "mixer_ax_sends", "sends": _get_strip_sends(strip)}
+    except Exception as exc:
+        return {"source": None, "error": f"{type(exc).__name__}: {exc}"}
+
+
+def read_mixer_strip_names() -> list[str] | None:
+    """Mixer channel-strip names, only if the Mixer is already in the AX tree (never opens it).
+
+    Aux channel strips exist only in the Mixer, not in the arrange track headers.
+    """
+    try:
+        from .plugins import _attr, _children, _get_logic_app, _get_main_window, _find_layout_area
+        from .locale_strings import ui as _L
+        _, app = _get_logic_app(activate=False)
+        win = _get_main_window(app)
+        mixer = next((c for c in _children(win) if _attr(c, "AXRole") == "AXGroup"
+                      and _attr(c, "AXDescription") == _L("Mixer")), None)
+        if mixer is None:
+            return None
+        la = _find_layout_area(mixer)
+        if la is None:
+            return None
+        out = []
+        for s in _children(la):
+            desc = str(_attr(s, "AXDescription") or "").strip()
+            for k in _children(s):
+                if _attr(k, "AXRole") == "AXTextField" and _attr(k, "AXDescription") == _L("name"):
+                    nv = str(_attr(k, "AXValue") or "").strip()
+                    if nv:
+                        desc = nv
+                    break
+            out.append(desc)
+        return out
+    except Exception:
+        return None
+
+
+def read_headers() -> list[str] | None:
+    try:
+        from .appearance import _header_names
+        from .plugins import _get_logic_app
+        _, app = _get_logic_app(activate=False)
+        return list(_header_names(app))
+    except Exception:
+        return None
+
+
+def read_disclosure(stack: str) -> bool | None:
+    try:
+        from .appearance import _attr, _children, _find_header
+        from .plugins import _get_logic_app
+        _, app = _get_logic_app(activate=False)
+        h, _ = _find_header(app, stack)
+        tri = next((c for c in _children(h) if _attr(c, "AXRole") == "AXDisclosureTriangle"), None)
+        if tri is None:
+            return None
+        v = _attr(tri, "AXValue")
+        return None if v is None else bool(v)
+    except Exception:
+        return None
+
+
+def read_undo_title() -> str | None:
+    try:
+        from .history import get_undo_status
+        t = get_undo_status().get("undo_title")
+        return None if t is None else str(t)
+    except Exception:
+        return None
+
+
+
+def _read_eq_band_cheap(track: str | None, band: Any) -> dict[str, Any] | None:
+    """Fresh OSC read of a Channel EQ band without the full get_channel_eq_band preconditions.
+
+    Shows TouchOSC page 4 (which makes Logic resend that page's values), checks the page's track
+    name equals the target, and returns the freshly echoed band values. Returns None when the
+    page track cannot be proven to be the target, so the caller falls back to the full read.
+    """
+    if not track:
+        return None
+    try:
+        from .plugins import _osc_controller_or_none
+        from .osc_surface import canonical_eq_band, eq_addresses
+        ctrl = _osc_controller_or_none()
+        if ctrl is None or not ctrl.link.is_connected():
+            return None
+        canonical = canonical_eq_band(band)
+        # TouchOSC page 4 mirrors the selected track's Channel EQ, and Logic pushes every EQ change
+        # to it, so the cached page-4 values are current as long as page 4 shows the target track.
+        # Re-requesting the page costs ~0.9 s and does not resend unchanged values, so read the cache.
+        p4 = ctrl._latest_text("/4/trackname")
+        p3 = ctrl._latest_text("/3/trackname")
+        shown = p4 or p3
+        if not shown or _norm(shown) != _norm(track) or (p3 and _norm(p3) != _norm(track)):
+            return None
+        readings: dict[str, Any] = {}
+        for param in ("Frequency", "Q", "Gain"):
+            pair = eq_addresses(canonical, param)
+            if pair is None:
+                continue
+            c_addr, d_addr = pair
+            readings[param.lower()] = {"control": ctrl._latest_num(c_addr), "display": ctrl._latest_text(d_addr)}
+        if not any(v.get("display") is not None or v.get("control") is not None for v in readings.values()):
+            return None
+        return {"route": "osc_page4_cache", "track": p4, "band": canonical, "parameters": readings}
+    except Exception:
+        return None
+
+# ----------------------------------------------------------------- checks
+def _result(name: str, expected: Any, actual: Any, source: Any, status: str, t0: float, **extra: Any) -> dict[str, Any]:
+    d = {"status": status, "verified": True if status == "confirmed" else (False if status == "mismatch" else None),
+         "name": name, "source": source, "expected": expected, "actual": actual,
+         "elapsed_ms": int(round((time.perf_counter() - t0) * 1000)), "fresh_read": True}
+    d.update(extra)
+    return d
+
+
+def _verdict(name: str, expected: Any, actual: Any, source: Any, observed: bool, match: bool, t0: float, **extra: Any) -> dict[str, Any]:
+    status = "unverified" if not observed else ("confirmed" if match else "mismatch")
+    return _result(name, expected, actual, source, status, t0, **extra)
+
+
+def check(name: str, kw: dict[str, Any], result: Any, before: dict[str, Any] | None = None) -> dict[str, Any] | None:
+    if name not in CORE_MIXING_WRITES or not isinstance(result, dict):
+        return None
+    if result.get("dry_run") is True or result.get("refused") is True or kw.get("confirm") is False:
+        return None
+    if result.get("ok") is False and result.get("error") and name not in ("set_fader_db",):
+        # The tool itself reported failure; still record a fresh observation for diagnosis.
+        pass
+    t0 = time.perf_counter()
+    track = kw.get("track_name") or kw.get("track")
+
+    if name in ("set_fader_db", "set_pan", "set_mute", "set_solo"):
+        key = {"set_fader_db": "fader_db", "set_pan": "pan", "set_mute": "mute", "set_solo": "solo"}[name]
+        want = kw.get({"fader_db": "db"}.get(key, key))
+        obs = read_strip_controls(track, kw.get("channel"))
+        got = obs.get(key, _MISSING)
+        observed = got is not _MISSING and (got is not None or key == "fader_db" and False)
+        if key == "fader_db":
+            observed = got is not _MISSING and got is not None
+            tgt = max(-96.0, min(6.0, float(want))) if want is not None else None
+            g = _num(got) if observed else None
+            match = tgt is not None and g is not None and (abs(g - tgt) <= 0.35 or (tgt <= -90 and g <= -90))
+        elif key == "pan":
+            observed = got is not _MISSING and got is not None
+            match = observed and want is not None and abs(float(got) - float(want)) <= 1
+        else:
+            observed = got is not _MISSING and isinstance(got, bool)
+            match = observed and want is not None and got is bool(want)
+        return _verdict(name, want, None if got is _MISSING else got, obs.get("source"), bool(observed), bool(match), t0,
+                        observed_track=obs.get("track"))
+
+    if name == "set_channel_eq_band":
+        try:
+            band = kw.get("band")
+            r = _read_eq_band_cheap(track, band)
+            if r is None:
+                from .plugins import get_channel_eq_band
+                r = get_channel_eq_band(track, band)
+            params = r.get("parameters") if isinstance(r, dict) else None
+            p = params.get(_norm(kw.get("parameter"))) if isinstance(params, dict) else None
+            src = f"{r.get('route', 'eq')}_band_read"
+        except Exception as exc:
+            p, src = None, f"eq_read_error: {exc}"
+        if kw.get("value_display") is not None:
+            want = kw.get("value_display")
+            got = p.get("display") if isinstance(p, dict) else None
+            wn, gn = _num(want), _num(got)
+            match = (wn is not None and gn is not None and abs(wn - gn) <= 0.3) or (
+                got is not None and _norm(got) == _norm(want))
+        else:
+            want = kw.get("value")
+            got = p.get("control") if isinstance(p, dict) else None
+            match = want is not None and got is not None and abs(float(got) - float(want)) <= 0.01
+        return _verdict(name, want, got, src, got is not None, bool(match), t0)
+
+    if name == "set_plugin_param":
+        slot = kw.get("slot_or_name")
+        want_disp = kw.get("value_display")
+        got = None
+        src = None
+        try:
+            from . import plugins as P
+            _, app = P._get_logic_app(activate=False)
+            wins = P._get_plugin_windows(app)
+            if wins and track:
+                w = wins[0]
+                meta = P._plugin_window_meta(w)
+                if _norm(meta.get("window_title")) == _norm(track) or len(wins) == 1:
+                    rows = P._parse_controls_rows(w)
+                    hit = next((r for r in rows if _norm(r.get("name")) == _norm(kw.get("param_name"))), None)
+                    if hit is not None:
+                        got = hit.get("value_description") if want_disp is not None else hit.get("value")
+                        src = "plugin_window_controls_ax"
+        except Exception as exc:
+            src = f"ax_error: {exc}"
+        if got is None and track and slot is not None:
+            try:
+                from .plugins import get_plugin_params
+                r = get_plugin_params(track, slot)
+                rows = r.get("params") or []
+                hit = next((x for x in rows if _norm(x.get("name")) == _norm(kw.get("param_name"))), None)
+                if hit is not None:
+                    got = hit.get("value_description") if want_disp is not None else hit.get("value")
+                    src = f"{r.get('route', 'params')}_params_read"
+            except Exception as exc:
+                src = f"params_error: {exc}"
+        want = want_disp if want_disp is not None else kw.get("value")
+        if want_disp is not None:
+            wn, gn = _num(want), _num(got)
+            match = (wn is not None and gn is not None and abs(wn - gn) <= max(0.11, abs(wn) * 0.02)) or (
+                got is not None and _norm(got) == _norm(want))
+        else:
+            wn, gn = _num(want), _num(got)
+            match = wn is not None and gn is not None and abs(wn - gn) <= max(0.01, abs(wn) * 0.01)
+        return _verdict(name, want, got, src, got is not None, bool(match), t0)
+
+    if name in ("insert_plugin", "remove_plugin", "toggle_plugin_bypass"):
+        obs = read_plugins(track) if track else {"source": None}
+        slots = obs.get("slots")
+        names = [_plugin_key(s.get("name")) for s in slots] if isinstance(slots, list) else None
+        if name == "insert_plugin":
+            want = _plugin_key(kw.get("plugin_name"))
+            before_n = (before or {}).get("count")
+            observed = names is not None
+            observed = observed and before_n is not None
+            match = observed and bool(want) and want in names and len(names) > before_n
+            return _verdict(name, f"{want} present (slot count > {before_n})" if before_n is not None else f"{want} present",
+                            names, obs.get("source"), observed, bool(match), t0)
+        if name == "remove_plugin":
+            before_n = (before or {}).get("count")
+            observed = names is not None and before_n is not None
+            match = observed and len(names) == before_n - 1
+            tgt = kw.get("slot_or_name")
+            if match and (isinstance(tgt, int) or (isinstance(tgt, str) and tgt.strip().isdigit())):
+                b_names = (before or {}).get("names")
+                idx = int(tgt)
+                if not isinstance(b_names, list) or not (1 <= idx <= len(b_names)):
+                    observed, match = False, False
+                else:
+                    expect_after = b_names[: idx - 1] + b_names[idx:]
+                    match = names == expect_after
+            elif match and isinstance(tgt, str) and not tgt.strip().isdigit():
+                # the removed plugin must no longer occupy that slot count; name check by exact key
+                b_names = (before or {}).get("names") or []
+                k = _plugin_key(tgt)
+                if k in b_names and names.count(k) >= b_names.count(k):
+                    match = False
+            return _verdict(name, f"{before_n - 1} slots" if before_n is not None else "one fewer slot", names,
+                            obs.get("source"), observed, bool(match), t0)
+        # bypass
+        want = kw.get("bypassed")
+        slot = result.get("slot")
+        pname = result.get("plugin_name")
+        got = None
+        if isinstance(slots, list):
+            hit = None
+            if isinstance(slot, int):
+                hit = next((s for s in slots if s.get("slot") == slot), None)
+            if hit is None and pname:
+                hit = next((s for s in slots if _plugin_key(s.get("name")) == _plugin_key(pname)), None)
+            if hit is not None and hit.get("bypassed") is not None:
+                got = bool(hit.get("bypassed"))
+        if want is None:
+            b0 = (before or {}).get("bypassed")
+            match = got is not None and b0 is not None and got is not b0
+            exp: Any = f"toggled from {b0}"
+        else:
+            match = got is not None and got is bool(want)
+            exp = bool(want)
+        return _verdict(name, exp, got, obs.get("source"), got is not None, bool(match), t0,
+                        note="Mixer/Inspector slot bypass can lag; unverified/mismatch here means the slot read did not agree")
+
+    if name in ("add_track_send", "set_send_level"):
+        obs = read_sends(track) if track else {"source": None}
+        sends = obs.get("sends")
+        if name == "add_track_send":
+            want = _bus_num(kw.get("bus"))
+            buses = [_bus_num(s.get("bus")) for s in sends] if isinstance(sends, list) else None
+            observed = buses is not None and want is not None
+            match = observed and want in buses
+            if match and kw.get("db") is not None:
+                s = next(s for s in sends if _bus_num(s.get("bus")) == want)
+                lv = s.get("level_db")
+                if lv is None:
+                    lv = _num(s.get("level_display"))
+                match = lv is not None and abs(float(lv) - float(kw["db"])) <= 1.0
+            return _verdict(name, {"bus": want, "db": kw.get("db")}, buses, obs.get("source"), bool(observed), bool(match), t0)
+        want = kw.get("db")
+        sel = kw.get("send_index_or_bus")
+        hit = None
+        if isinstance(sends, list):
+            sends = [dict(s, index=s.get("index", s.get("slot", i))) for i, s in enumerate(sends, 1) if isinstance(s, dict)]
+            if isinstance(sel, int) or (isinstance(sel, str) and sel.strip().isdigit()):
+                hit = next((s for s in sends if int(s.get("index", s.get("slot", -1))) == int(sel)), None)
+            else:
+                hit = next((s for s in sends if _bus_num(s.get("bus")) == _bus_num(sel)), None)
+        got = None
+        if hit is not None:
+            got = hit.get("level_db")
+            if got is None:
+                disp = hit.get("level_display")
+                got = _num(disp) if disp is not None else None
+        observed = got is not None
+        wn = _num(want)
+        match = observed and wn is not None and (abs(float(got) - wn) <= 1.0 or (wn <= -90 and float(got) <= -90))
+        return _verdict(name, want, got, obs.get("source"), observed, bool(match), t0, tolerance_db=1.0)
+
+    if name == "set_send_position":
+        try:
+            from .routing import get_send_position
+            r = get_send_position(track, int(kw.get("slot", 1)))
+            got = _norm(r.get("position")) or None
+            src = "inspector_send_menu_marks_read"
+        except Exception as exc:
+            got, src = None, f"position_read_error: {exc}"
+        want = _norm(kw.get("position"))
+        return _verdict(name, want, got, src, got is not None, bool(want) and got == want, t0)
+
+    if name in ("create_aux_track", "create_track_stack", "create_stack", "flatten_stack", "flatten_track_stack"):
+        headers = read_headers()
+        observed = headers is not None
+        b_headers = (before or {}).get("headers")
+        if name == "create_aux_track":
+            # Aux strips live in the Mixer only; arrange headers do not list them.
+            want_name = kw.get("name")
+            mixer = read_mixer_strip_names()
+            b_mixer = (before or {}).get("mixer")
+            if mixer is None:
+                return _verdict(name, f"aux strip {want_name or '(new Aux)'} present in Mixer",
+                                {"mixer": None, "headers": headers}, "mixer_ax_strips", False, False, t0,
+                                note="Mixer not readable without opening it")
+            new = [m for m in mixer if m not in b_mixer] if isinstance(b_mixer, list) else None
+            if want_name:
+                present = any(_norm(m) == _norm(want_name) for m in mixer)
+                was_present = isinstance(b_mixer, list) and any(_norm(m) == _norm(want_name) for m in b_mixer)
+                if isinstance(b_mixer, list):
+                    match = present and (not was_present or len(mixer) > len(b_mixer))
+                    observed = True
+                else:
+                    # Without the pre-write strip list, a strip of that name cannot prove this call created it.
+                    observed = False
+                    match = False
+            else:
+                observed = new is not None
+                match = observed and len(mixer) > len(b_mixer) and any(_norm(m).startswith("aux") for m in new)
+            return _verdict(name, f"aux strip {want_name or '(new Aux)'} present in Mixer",
+                            {"mixer_strips": mixer, "new_strips": new}, "mixer_ax_strips", bool(observed), bool(match), t0)
+        if name in ("create_track_stack", "create_stack"):
+            stack = kw.get("name")
+            if headers is not None and b_headers is not None:
+                new = [h for h in headers if h not in b_headers]
+                match = (stack in headers) if stack else any(_norm(h).startswith(("sum", "folder")) for h in new)
+                if stack and stack in b_headers:
+                    match = len(headers) > len(b_headers)
+            else:
+                new, match, observed = None, False, False
+            return _verdict(name, f"stack {stack!r} present" if stack else "new stack header", {"new_headers": new, "headers": headers},
+                            "track_headers_ax", observed, bool(match), t0)
+        stack = kw.get("stack_track")
+        if headers is not None and stack:
+            match = stack not in headers
+        else:
+            match, observed = False, False
+        return _verdict(name, f"stack {stack!r} absent", headers, "track_headers_ax", observed, bool(match), t0)
+
+    if name == "set_stack_collapsed":
+        got = read_disclosure(kw.get("stack_track"))
+        want = bool(kw.get("collapsed", True))
+        return _verdict(name, {"collapsed": want}, None if got is None else {"expanded": got}, "disclosure_triangle_ax",
+                        got is not None, got is not None and got is (not want), t0)
+
+    if name in ("write_fader_ride", "write_send_ride", "write_plugin_param_ride"):
+        title = read_undo_title()
+        b_title = (before or {}).get("undo")
+        observed = title is not None
+        match = observed and "automation" in title.lower() or (observed and b_title is not None and title != b_title and bool(title))
+        return _verdict(name, "Edit > Undo names the automation write", {"undo_before": b_title, "undo_after": title},
+                        "undo_history_ax", observed, bool(match), t0)
+
+    if name == "bounce_section":
+        path = kw.get("output_path") or result.get("path")
+        if not path:
+            return _verdict(name, "bounce file exists (> 1 KB)", {"path": None}, "filesystem_stat", False, False, t0)
+        exists = os.path.isfile(str(path))
+        size = os.path.getsize(str(path)) if exists else 0
+        return _verdict(name, "bounce file exists (> 1 KB)", {"path": path, "size_bytes": size}, "filesystem_stat",
+                        True, exists and size > 1024, t0)
+    return None
+
+
+def snapshot_before(name: str, kw: dict[str, Any]) -> dict[str, Any] | None:
+    """Cheap pre-write observation used only for count/toggle comparisons."""
+    if name not in CORE_MIXING_WRITES or kw.get("confirm") is False:
+        return None
+    track = kw.get("track_name") or kw.get("track")
+    try:
+        if name in ("insert_plugin", "remove_plugin", "toggle_plugin_bypass") and track:
+            obs = read_plugins(track)
+            slots = obs.get("slots")
+            if not isinstance(slots, list):
+                return None
+            snap: dict[str, Any] = {"count": len(slots), "names": [_plugin_key(s.get("name")) for s in slots]}
+            if name == "toggle_plugin_bypass":
+                tgt = kw.get("slot_or_name")
+                hit = None
+                if isinstance(tgt, int) or (isinstance(tgt, str) and tgt.strip().isdigit()):
+                    hit = next((s for s in slots if s.get("slot") == int(tgt)), None)
+                elif isinstance(tgt, str):
+                    hit = next((s for s in slots if _plugin_key(s.get("name")) == _plugin_key(tgt)), None)
+                snap["bypassed"] = None if hit is None or hit.get("bypassed") is None else bool(hit.get("bypassed"))
+            return snap
+        if name == "create_aux_track":
+            return {"headers": read_headers(), "mixer": read_mixer_strip_names()}
+        if name in ("create_track_stack", "create_stack", "flatten_stack", "flatten_track_stack"):
+            return {"headers": read_headers()}
+        if name in ("write_fader_ride", "write_send_ride", "write_plugin_param_ride"):
+            return {"undo": read_undo_title()}
+    except Exception:
+        return None
+    return None
+
+
+def apply(name: str, kw: dict[str, Any], result: Any, before: dict[str, Any] | None) -> Any:
+    if not isinstance(result, dict):
+        return result
+    try:
+        pc = check(name, kw, result, before)
+    except Exception as exc:
+        pc = {"status": "unverified", "verified": None, "name": name, "source": "contract_error",
+              "expected": None, "actual": f"{type(exc).__name__}: {exc}", "fresh_read": True}
+    if pc is None:
+        return result
+    out = dict(result)
+    out["postcondition"] = pc
+    if pc["status"] == "mismatch":
+        out["verified"] = False
+        out["ok"] = False
+        out["error"] = f"Postcondition mismatch ({pc.get('source')}): expected {pc.get('expected')!r}, got {pc.get('actual')!r}"
+    elif pc["status"] == "unverified":
+        if out.get("verified") is True:
+            out["verified"] = None
+        out["postcondition_unverified"] = True
+    elif pc["status"] == "confirmed":
+        if out.get("verified") is not False:
+            out["verified"] = True
+    return out

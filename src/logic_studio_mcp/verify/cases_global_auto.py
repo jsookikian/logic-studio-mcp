@@ -337,6 +337,12 @@ def _clear_points(ctx: Ctx) -> None:
 
 @case("add_automation_points", order=78, requires=T, destructive=True)
 def c_add_points(ctx: Ctx) -> None:
+    from ..automation_ext import automation_scope
+    with automation_scope():
+        return _c_add_points_body(ctx)
+
+
+def _c_add_points_body(ctx: Ctx) -> None:
     _clear_points(ctx)
     n0 = len(_points(ctx.track_a))
     try:
@@ -355,6 +361,12 @@ def c_add_points(ctx: Ctx) -> None:
 
 @case("read_automation_points", order=79, requires=T)
 def c_read_points(ctx: Ctx) -> None:
+    from ..automation_ext import automation_scope
+    with automation_scope():
+        return _c_read_points_body(ctx)
+
+
+def _c_read_points_body(ctx: Ctx) -> None:
     try:
         _add_points(ctx)
         res = ctx.call("read_automation_points", track_name=ctx.track_a, parameter="volume")
@@ -369,6 +381,12 @@ def c_read_points(ctx: Ctx) -> None:
 
 @case("delete_automation_points", order=80, requires=T, destructive=True)
 def c_del_points(ctx: Ctx) -> None:
+    from ..automation_ext import automation_scope
+    with automation_scope():
+        return _c_del_points_body(ctx)
+
+
+def _c_del_points_body(ctx: Ctx) -> None:
     try:
         _clear_points(ctx)
         _add_points(ctx)

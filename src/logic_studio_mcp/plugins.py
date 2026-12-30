@@ -832,10 +832,22 @@ def get_plugin_params(track_name: str | None = None, slot_or_name: str | int | N
 
     def _via_ax() -> RouteResult:
         if track_name is not None and slot_or_name is not None:
-            closed = close_plugin_windows()
-            if closed.get("closed_count"):
-                time.sleep(0.25)
-            open_plugin(track_name, slot_or_name, controls_view=True)
+            # Reuse the requested plugin window when it is already open instead of closing and reopening it.
+            _, _app0 = _get_logic_app(activate=False)
+            _wins0 = _get_plugin_windows(_app0)
+            _reuse = None
+            if _wins0:
+                try:
+                    _strip0, _matched0 = _find_channel_strip(_app0, track_name)
+                    _tgt0 = _match_plugin_slot(_get_strip_plugins(_strip0), slot_or_name)
+                    _reuse = _match_open_plugin_window(_wins0, _matched0, _tgt0["name"])
+                except Exception:
+                    _reuse = None
+            if _reuse is None:
+                closed = close_plugin_windows()
+                if closed.get("closed_count"):
+                    time.sleep(0.25)
+                open_plugin(track_name, slot_or_name, controls_view=True)
 
         _, app_el = _get_logic_app(activate=False)
         p_wins = _get_plugin_windows(app_el)

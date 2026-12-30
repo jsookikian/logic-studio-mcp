@@ -74,7 +74,10 @@ class WrappedTools(unittest.TestCase):
         w = outcome.wrap_mutating_tool("set_mute", fake)
         res = w(channel=1, mute=True)
         self.assertTrue(res["mute"])
-        self.assertEqual(res["outcome"]["status"], "confirmed")
+        # set_mute is a core mixing write: the shared layer fresh-reads Logic afterwards. Offline no
+        # Logic state can be observed, so the mocked "verified" flag alone must not confirm it.
+        self.assertEqual(res["outcome"]["status"], "unverified")
+        self.assertEqual(res["postcondition"]["status"], "unverified")
         fake.assert_called_once_with(channel=1, mute=True)
 
     def test_target_params_in_schema(self):
@@ -121,7 +124,9 @@ class WrappedTools(unittest.TestCase):
         reader = outcome.wrap_read_tool("list_markers", mock.Mock(return_value={"markers": []}))
         reader()
         ok = nxt(channel=1, mute=True)
-        self.assertEqual(ok["outcome"]["status"], "confirmed")
+        self.assertIsNone(ok["outcome"]["refusal"])
+        # Core mixing writes are confirmed only by a fresh read of Logic, which offline tests cannot make.
+        self.assertEqual(ok["outcome"]["status"], "unverified")
 
     def test_timeout_exception_marks_unknown(self):
         w = outcome.wrap_mutating_tool("set_playhead", mock.Mock(side_effect=TimeoutError("AX timed out")))
