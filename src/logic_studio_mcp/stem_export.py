@@ -371,6 +371,10 @@ class LiveExporter:
         nodes = _bounded(b, dlg, 14)
         range_popup = next((n for n in nodes if b.role(n) == "AXPopUpButton"
                             and re.search(r"(^|\s)range:?(\s|$)", _labels(b, n))), None)
+        if range_popup is None:
+            range_popup = next((n for n in nodes if b.role(n) == "AXPopUpButton"
+                                and any(tok in str(b.attr(n, "AXValue") or "").casefold()
+                                        for tok in ("trim silence", "cycle", "project end", "extend file length"))), None)
         cycle_boxes = [n for n in nodes if b.role(n) == "AXCheckBox" and "cycle" in _labels(b, n)]
         if range_popup is not None:
             items = pm.read_popup(b, range_popup)["items"]
@@ -792,7 +796,7 @@ def _run(plan_id: str, resume: bool, confirm: bool, allow_changed_project: bool 
                     if f["track"] in batch:
                         src = batch.pop(f["track"])
                     else:
-                        staging = dest / f".logic-export-{plan_id}" / uuid.uuid4().hex[:10]
+                        staging = dest / f"_logic-export-{plan_id}" / uuid.uuid4().hex[:10]
                         staging.mkdir(parents=True, exist_ok=False)
                         result = ad.export(plan, f["track"], staging)
                         mapped = _collect_staged(plan, result, f["track"])
@@ -840,7 +844,7 @@ def _run(plan_id: str, resume: bool, confirm: bool, allow_changed_project: bool 
             raise interrupted
         if plan["status"] == "completed":
             import shutil
-            shutil.rmtree(dest / f".logic-export-{plan_id}", ignore_errors=True)
+            shutil.rmtree(dest / f"_logic-export-{plan_id}", ignore_errors=True)
         restored_ok = all(v is not False for k, v in restoration.items() if k.endswith("_restored")) and "error" not in restoration
         return {"ok": plan["status"] == "completed" and restored_ok, "dry_run": False,
                 "plan_id": plan_id, "status": plan["status"], "manifest": plan["manifest"],

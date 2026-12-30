@@ -730,15 +730,26 @@ def export_all_tracks(output_dir: str, start_bar: int | None = None, end_bar: in
     if dlg is None:
         raise RuntimeError("Export dialog did not appear")
     try:
+        nodes = _walk(b, dlg, 14)
         if start_bar is not None:
-            for n in _walk(b, dlg, 10):
-                if b.role(n) == "AXCheckBox" and _L("cycle") in pm.norm(b.title(n) or b.attr(n, "AXDescription")):
-                    if not bool(b.attr(n, "AXValue")):
-                        b.perform(n, "AXPress")
-                        b.sleep(0.2)
-                    result["cycle_only_checkbox"] = bool(b.attr(n, "AXValue"))
-                    break
-        nodes = _walk(b, dlg, 12)
+            rng_pop = next((n for n in nodes if b.role(n) == "AXPopUpButton"
+                            and any(tok in str(b.attr(n, "AXValue") or "").casefold()
+                                    for tok in ("trim silence", "cycle", "project end", "extend file length"))), None)
+            if rng_pop is not None:
+                items = pm.read_popup(b, rng_pop)["items"]
+                cyc_item = next((i["title"] for i in items if not i["has_submenu"] and "cycle" in i["title"].casefold()), None)
+                if cyc_item is not None:
+                    pm.select_popup_path(b, rng_pop, [cyc_item], verify=False)
+                    b.sleep(0.15)
+                    result["range_popup"] = str(b.attr(rng_pop, "AXValue") or "")
+            else:
+                for n in nodes:
+                    if b.role(n) == "AXCheckBox" and _L("cycle") in pm.norm(b.title(n) or b.attr(n, "AXDescription")):
+                        if not bool(b.attr(n, "AXValue")):
+                            b.perform(n, "AXPress")
+                            b.sleep(0.2)
+                        result["cycle_only_checkbox"] = bool(b.attr(n, "AXValue"))
+                        break
         field = next((n for n in nodes if b.role(n) in ("AXTextField", "AXComboBox")
                       and str(b.attr(n, "AXIdentifier") or "") == "PathTextField"), None)
         if field is not None:
@@ -747,7 +758,12 @@ def export_all_tracks(output_dir: str, start_bar: int | None = None, end_bar: in
             b.sleep(0.4)
             result["destination_method"] = "path_field"
         else:
-            result["destination_method"] = "panel_default (path field not exposed)"
+            nav = navigate_save_panel_dir(b, dlg, out_dir)
+            if nav.get("navigated"):
+                b.sleep(0.25)
+                result["destination_method"] = "navigate_save_panel_dir"
+            else:
+                result["destination_method"] = "panel_default (path field not exposed)"
         pressed = _press_button(b, dlg, [_L("Save"), _L("Export"), _L("OK")])
         if pressed is None:
             raise pm.PopupMenuError("Save/Export button not found in export dialog")

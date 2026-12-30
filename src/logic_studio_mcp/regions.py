@@ -277,6 +277,8 @@ def set_cycle_range(start_bar: int, end_bar: int, enabled: bool = True, mcu: Any
             actual_right = _set_lcd_locator(right_grp, end_bar, 1)
 
         time.sleep(0.12)
+        ctrl_bar_cur, _ = _get_control_bar_and_lcd(app_el)
+        cycle_cb = next((c for c in _children(ctrl_bar_cur) if _attr(c, "AXRole") == "AXCheckBox" and _attr(c, "AXTitle") == _L("Cycle")), cycle_cb)
         if cycle_cb is not None and bool(_attr(cycle_cb, "AXValue")) != bool(enabled):
             _press(cycle_cb)
             time.sleep(0.18)
