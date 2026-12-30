@@ -587,10 +587,16 @@ def _set_header_toggle(track: str, enabled: bool, keywords: tuple[str, ...], com
         raise RuntimeError(f"{component} button not found on the header of {resolved!r}.")
     before = bool(_attr(btn, "AXValue"))
     if before != bool(enabled):
-        r = _rect(btn)
-        if r is not None:
-            _click(r[0] + r[2] / 2, r[1] + r[3] / 2)
-        time.sleep(0.25)
+        import ApplicationServices as _AS
+        _AS.AXUIElementPerformAction(btn, "AXPress")
+        time.sleep(0.18)
+        h_chk, _ = _find_header(app, resolved)
+        btn_chk = _find_header_toggle(h_chk, keywords)
+        if btn_chk is None or bool(_attr(btn_chk, "AXValue")) != bool(enabled):
+            r = _rect(btn_chk or btn)
+            if r is not None:
+                _click(r[0] + r[2] / 2, r[1] + r[3] / 2)
+            time.sleep(0.22)
     h, _ = _find_header(app, resolved)
     btn2 = _find_header_toggle(h, keywords)
     after = bool(_attr(btn2, "AXValue")) if btn2 is not None else before

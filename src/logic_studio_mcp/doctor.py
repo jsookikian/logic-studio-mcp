@@ -473,14 +473,19 @@ def repair_control_surfaces(dry_run: bool = False) -> dict[str, Any]:
                     break
                 deleted += 1
 
-        # Enumerate remaining devices
+        # Enumerate remaining devices via AXDescription (zero clicks needed in dry_run)
         cg = _canvas_group(win)
         rem = list(markers._attr(cg, "AXChildren") or []) if cg is not None else []
-        for k in rem[1:]:
-            _click_el(k)
-            tfs = _text_fields(win)
-            if tfs:
-                kept_devices.append(tfs[0])
+        for k in rem:
+            desc = str(markers._attr(k, "AXDescription") or "").strip()
+            if desc and desc.lower() not in ("", "canvas", "background"):
+                kept_devices.append(desc)
+        if not kept_devices:
+            for k in rem[1:]:
+                _click_el(k)
+                tfs = _text_fields(win)
+                if tfs:
+                    kept_devices.append(tfs[0])
     finally:
         if not was_open:
             cb = markers._attr(win, "AXCloseButton")

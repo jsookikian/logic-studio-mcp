@@ -449,12 +449,15 @@ def set_track_power(
         before = bool(_attr(btn, "AXValue"))
         changed = False
         if before != bool(enabled):
-            r = _rect(btn)
-            if r is not None:
-                _click(r[0] + r[2] / 2, r[1] + r[3] / 2)
-            else:
-                _press(btn)
-            time.sleep(0.25)
+            _press(btn)
+            time.sleep(0.18)
+            h_chk, _ = _find_header(app_el, resolved)
+            b_chk = _find_header_toggle(h_chk, (_L("on/off"), _L("power"), _L("track on")))
+            if b_chk is None or bool(_attr(b_chk, "AXValue")) != bool(enabled):
+                r = _rect(b_chk or btn)
+                if r is not None:
+                    _click(r[0] + r[2] / 2, r[1] + r[3] / 2)
+                time.sleep(0.22)
             changed = True
         header, resolved = _find_header(app_el, track)
         btn2 = _find_header_toggle(header, (_L("on/off"), _L("power"), _L("track on")))
@@ -503,12 +506,15 @@ def set_track_freeze(
         before = bool(_attr(btn, "AXValue"))
         changed = False
         if before != bool(frozen):
-            r = _rect(btn)
-            if r is not None:
-                _click(r[0] + r[2] / 2, r[1] + r[3] / 2)
-            else:
-                _press(btn)
-            time.sleep(0.25)
+            _press(btn)
+            time.sleep(0.18)
+            h_chk, _ = _find_header(app_el, resolved)
+            b_chk = _find_header_toggle(h_chk, (_L("freeze"),))
+            if b_chk is None or bool(_attr(b_chk, "AXValue")) != bool(frozen):
+                r = _rect(b_chk or btn)
+                if r is not None:
+                    _click(r[0] + r[2] / 2, r[1] + r[3] / 2)
+                time.sleep(0.22)
             changed = True
         header, resolved = _find_header(app_el, track)
         btn2 = _find_header_toggle(header, (_L("freeze"),))

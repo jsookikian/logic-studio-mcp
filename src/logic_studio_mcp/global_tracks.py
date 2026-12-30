@@ -207,10 +207,12 @@ def _click_list_tab(b: Any, kind: str) -> Any | None:
 
 
 def _separate(b: Any, kind: str) -> Any | None:
-    label = "Tempo List" if kind == "tempo" else "Signature List"
+    tokens = ("tempo list", "tempo") if kind == "tempo" else ("signature list", "signature")
     for w in b.windows():
         t = ui.norm(b.title(w))
-        if ui.norm(label) in t and " - tracks" not in t:
+        if " - tracks" in t:
+            continue
+        if any(tok in t for tok in tokens):
             return w
     return None
 

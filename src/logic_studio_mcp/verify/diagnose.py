@@ -146,7 +146,7 @@ def extract_case_trace(tool: str, calls: list[dict[str, Any]], *, log_path: Path
         if d.get("step") == "mcu.feedback":
             continue
         cid = d.get("call_id")
-        if (cid and str(cid) in call_ids) or d.get("case_id") == tool or d.get("case") == tool:
+        if (cid and str(cid) in call_ids) or (d.get("pid") in (None, os.getpid()) and (d.get("case_id") == tool or d.get("case") == tool)):
             matched.append(d)
     return matched[-max_lines:]
 

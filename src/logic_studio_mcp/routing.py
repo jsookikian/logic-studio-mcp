@@ -1069,6 +1069,12 @@ def _inspector_strip(track_name: str, *, _select_fn=None) -> tuple[Any, Any, str
         hit = _scan_inspector_for_track(insp, track_name)
         if hit is not None:
             return app, hit[0], hit[1]
+    # Fallback: scan the Mixer pane (always contains every channel strip regardless of Inspector selection)
+    mixer = next((c for c in _children(win) if _attr(c, "AXDescription") == _L("Mixer")), None)
+    if mixer is not None:
+        hit = _scan_inspector_for_track(mixer, track_name)
+        if hit is not None:
+            return app, hit[0], hit[1]
     raise ValueError(f"Track {track_name!r} not found in Inspector")
 
 

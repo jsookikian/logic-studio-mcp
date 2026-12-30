@@ -290,10 +290,21 @@ def c_set_playhead(ctx: Ctx) -> None:
 def _cycle_locators() -> dict[str, Any]:
     from ..plugins import _attr, _children
     r = obs._regions_mod()
-    _, lcd = r._get_control_bar_and_lcd(obs.logic_app())
+    app = obs.logic_app()
+    _, lcd = r._get_control_bar_and_lcd(app)
     out: dict[str, Any] = {}
+    orig_dm = None
+    dm_pb = next((c for c in _children(lcd) if _attr(c, "AXRole") == "AXPopUpButton" and "display mode" in str(_attr(c, "AXDescription") or "").lower()), None)
     try:
-        left, right = r._find_cycle_locators(lcd)
+        try:
+            left, right = r._find_cycle_locators(lcd)
+        except Exception:
+            if dm_pb is not None:
+                orig_dm = str(_attr(dm_pb, "AXValue") or "")
+                if orig_dm != "Custom":
+                    r._select_lcd_display_mode(dm_pb, "Custom")
+                    _, lcd = r._get_control_bar_and_lcd(app)
+            left, right = r._find_cycle_locators(lcd)
     except Exception as exc:
         return {"error": str(exc)}
     for label, grp in (("left", left), ("right", right)):
@@ -307,6 +318,11 @@ def _cycle_locators() -> dict[str, Any]:
                 except Exception:
                     pass
         out[label] = vals
+    if orig_dm and orig_dm != "Custom" and dm_pb is not None:
+        try:
+            r._select_lcd_display_mode(dm_pb, orig_dm)
+        except Exception:
+            pass
     return out
 
 
