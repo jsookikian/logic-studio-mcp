@@ -1621,6 +1621,297 @@ def set_low_latency_mode(enabled: bool, confirm: bool=False) -> dict[str, Any]:
 
 # --- end global/automation/mastering/recording tools ---
 
+# --- midi / instruments / session players tools ---
+# All tools in this block are not yet live-verified.
+
+
+@mcp.tool()
+def write_midi_file(
+    path: str | None = None,
+    notes: list[dict[str, Any]] | None = None,
+    chords: list[Any] | None = None,
+    cc: list[dict[str, Any]] | None = None,
+    program_changes: list[dict[str, Any]] | None = None,
+    pitch_bends: list[dict[str, Any]] | None = None,
+    aftertouch: list[dict[str, Any]] | None = None,
+    sysex: list[dict[str, Any]] | None = None,
+    tracks: list[dict[str, Any]] | None = None,
+    tempo: float | None = None,
+    time_signature: str | None = None,
+    ppq: int = 960,
+    name: str | None = None,
+    length_bars: float | None = None,
+    middle_c_octave: int = 4,
+    overwrite: bool = False,
+    confirm: bool = False,
+) -> dict[str, Any]:
+    """Write a Standard MIDI File (.mid) from notes, chords, CC, program changes, pitch bends, aftertouch and SysEx. Positions are bar/beat from the file start. Does not touch Logic. Dry run unless confirm=True; never overwrites unless overwrite=True. Not yet live-verified."""
+    from .midi_compose import write_midi_file as _f
+
+    return _f(path=path, notes=notes, chords=chords, cc=cc, program_changes=program_changes,
+              pitch_bends=pitch_bends, aftertouch=aftertouch, sysex=sysex, tracks=tracks, tempo=tempo,
+              time_signature=time_signature, ppq=ppq, name=name, length_bars=length_bars,
+              middle_c_octave=middle_c_octave, overwrite=overwrite, confirm=confirm)
+
+
+@mcp.tool()
+def read_midi_file(path: str, time_signature: str | None = None) -> dict[str, Any]:
+    """Parse a .mid file on disk and list its notes (bar/beat/length) and other events. Read-only."""
+    from .midi_compose import read_midi_file as _f
+
+    return _f(path=path, time_signature=time_signature)
+
+
+@mcp.tool()
+def import_midi_file(path: str, track_name: str | None = None, bar: int | None = None, beat: int = 1,
+                    confirm: bool = False) -> dict[str, Any]:
+    """Import a .mid file onto a track at a bar via File > Import > MIDI File.... Dry run unless confirm=True. Not yet live-verified."""
+    from .midi_compose import import_midi_file as _f
+
+    return _f(path=path, track_name=track_name, bar=bar, beat=beat, confirm=confirm)
+
+
+@mcp.tool()
+def create_midi_region(
+    track_name: str,
+    bar: int = 1,
+    beat: int = 1,
+    notes: list[dict[str, Any]] | None = None,
+    chords: list[Any] | None = None,
+    cc: list[dict[str, Any]] | None = None,
+    program_changes: list[dict[str, Any]] | None = None,
+    pitch_bends: list[dict[str, Any]] | None = None,
+    aftertouch: list[dict[str, Any]] | None = None,
+    sysex: list[dict[str, Any]] | None = None,
+    tracks: list[dict[str, Any]] | None = None,
+    tempo: float | None = None,
+    time_signature: str | None = None,
+    length_bars: float | None = None,
+    name: str | None = None,
+    middle_c_octave: int = 4,
+    confirm: bool = False,
+) -> dict[str, Any]:
+    """Create MIDI region(s) on a track at a bar from notes/chords/CC/program changes/pitch bends/aftertouch/SysEx (writes a .mid file, imports it with File > Import > MIDI File...). Note positions are relative to the region start. Dry run unless confirm=True. Not yet live-verified."""
+    from .midi_compose import create_midi_region as _f
+
+    return _f(track_name=track_name, bar=bar, beat=beat, notes=notes, chords=chords, cc=cc,
+              program_changes=program_changes, pitch_bends=pitch_bends, aftertouch=aftertouch, sysex=sysex,
+              tracks=tracks, tempo=tempo, time_signature=time_signature, length_bars=length_bars, name=name,
+              middle_c_octave=middle_c_octave, confirm=confirm)
+
+
+@mcp.tool()
+def export_selection_as_midi(track_name: str, region_index: int = 0, output_path: str | None = None,
+                            overwrite: bool = False, confirm: bool = False) -> dict[str, Any]:
+    """Export one region as a MIDI file via File > Export > Selection as MIDI File.... Dry run unless confirm=True; existing files are backed up only with overwrite=True. Not yet live-verified."""
+    from .midi_compose import export_selection_as_midi as _f
+
+    return _f(track_name=track_name, region_index=region_index, output_path=output_path, overwrite=overwrite,
+              confirm=confirm)
+
+
+@mcp.tool()
+def read_region_notes(track_name: str, region_index: int = 0, time_signature: str | None = None,
+                      output_path: str | None = None, overwrite: bool = False,
+                      confirm: bool = False) -> dict[str, Any]:
+    """Read a MIDI region's notes and events by exporting the region as MIDI and parsing the file. Writes a .mid file, so dry run unless confirm=True. Not yet live-verified."""
+    from .midi_compose import read_region_notes as _f
+
+    return _f(track_name=track_name, region_index=region_index, time_signature=time_signature,
+              output_path=output_path, overwrite=overwrite, confirm=confirm)
+
+
+@mcp.tool()
+def get_region_midi_params(track_name: str | None = None, region_index: int = 0) -> dict[str, Any]:
+    """Read MIDI region parameters (Quantize, Transpose, Velocity, Dynamics, Gate Time, Delay) from the Region Inspector. Not yet live-verified."""
+    from .midi_compose import get_region_midi_params as _f
+
+    return _f(track_name=track_name, region_index=region_index)
+
+
+@mcp.tool()
+def set_region_midi_params(track_name: str, region_index: int = 0, quantize: str | None = None,
+                          transpose: int | None = None, velocity: int | None = None,
+                          dynamics: str | int | None = None, gate_time: str | int | None = None,
+                          confirm: bool = False) -> dict[str, Any]:
+    """Set MIDI region parameters in the Region Inspector: quantize grid (e.g. '1/16', '1/8T', 'off'), transpose in semitones, velocity offset, dynamics, gate time. Dry run unless confirm=True. Not yet live-verified."""
+    from .midi_compose import set_region_midi_params as _f
+
+    return _f(track_name=track_name, region_index=region_index, quantize=quantize, transpose=transpose,
+              velocity=velocity, dynamics=dynamics, gate_time=gate_time, confirm=confirm)
+
+
+@mcp.tool()
+def quantize_region(track_name: str, grid: str, region_index: int = 0, confirm: bool = False) -> dict[str, Any]:
+    """Quantize a MIDI region by setting its Region Inspector Quantize value (e.g. '1/16', '1/8T', 'off'). Dry run unless confirm=True. Not yet live-verified."""
+    from .midi_compose import set_region_midi_params as _f
+
+    return _f(track_name=track_name, region_index=region_index, quantize=grid, confirm=confirm)
+
+
+@mcp.tool()
+def transpose_region(track_name: str, semitones: int, region_index: int = 0, confirm: bool = False) -> dict[str, Any]:
+    """Transpose a MIDI region by setting its Region Inspector Transpose value (semitones). Dry run unless confirm=True. Not yet live-verified."""
+    from .midi_compose import set_region_midi_params as _f
+
+    return _f(track_name=track_name, region_index=region_index, transpose=semitones, confirm=confirm)
+
+
+@mcp.tool()
+def set_region_velocity(track_name: str, offset: int, region_index: int = 0, confirm: bool = False) -> dict[str, Any]:
+    """Offset note velocities of a MIDI region via its Region Inspector Velocity value (-99..99). Dry run unless confirm=True. Not yet live-verified."""
+    from .midi_compose import set_region_midi_params as _f
+
+    return _f(track_name=track_name, region_index=region_index, velocity=offset, confirm=confirm)
+
+
+@mcp.tool()
+def list_midi_ports() -> dict[str, Any]:
+    """List CoreMIDI input/output ports and the state of the real-time play port. Read-only."""
+    from .midi_compose import list_midi_ports as _f
+
+    return _f()
+
+
+@mcp.tool()
+def open_midi_play_port(name: str = "LogicMCP Notes") -> dict[str, Any]:
+    """Create a virtual MIDI source for real-time playing, separate from the MCU port 'LogicMCP'. Not yet live-verified."""
+    from .midi_compose import open_midi_play_port as _f
+
+    return _f(name=name)
+
+
+@mcp.tool()
+def close_midi_play_port() -> dict[str, Any]:
+    """Close the real-time play port (all-notes-off first). The MCU port is not touched."""
+    from .midi_compose import close_midi_play_port as _f
+
+    return _f()
+
+
+@mcp.tool()
+def send_midi(kind: str, channel: int = 1, note: int | str | None = None, velocity: int = 100,
+              controller: int | None = None, value: int | None = None, program: int | None = None,
+              unsigned: int | None = None, duration_ms: int | None = None,
+              notes: list[int | str] | None = None, data: Any = None,
+              port_name: str = "LogicMCP Notes") -> dict[str, Any]:
+    """Send one real-time MIDI message on the play port. kind: note, note_off, chord, cc, program, pitch_bend, aftertouch, sysex. Logic plays/records it only if it listens to that port. Not yet live-verified."""
+    from .midi_compose import send_midi as _f
+
+    return _f(kind=kind, channel=channel, note=note, velocity=velocity, controller=controller, value=value,
+              program=program, unsigned=unsigned, duration_ms=duration_ms, notes=notes, data=data,
+              port_name=port_name)
+
+
+@mcp.tool()
+def play_midi_sequence(events: list[dict[str, Any]], tempo: float = 120.0, time_signature: str | None = None,
+                       port_name: str = "LogicMCP Notes", max_seconds: float = 600.0,
+                       confirm: bool = False) -> dict[str, Any]:
+    """Play a timed sequence (notes, chords, CC, program, pitch bend, aftertouch, SysEx) in real time on the play port. Dry run unless confirm=True. Not yet live-verified."""
+    from .midi_compose import play_midi_sequence as _f
+
+    return _f(events=events, tempo=tempo, time_signature=time_signature, port_name=port_name,
+              max_seconds=max_seconds, confirm=confirm)
+
+
+@mcp.tool()
+def create_software_instrument_track(name: str | None = None, patch: str | None = None,
+                                    instrument: str | None = None, kind: str = "software_instrument",
+                                    confirm: bool = False) -> dict[str, Any]:
+    """Create a software instrument track (kind='external_midi' for an external MIDI track), optionally rename it, load a Library patch and/or insert an instrument plugin. Dry run unless confirm=True. Not yet live-verified."""
+    from .instruments import create_software_instrument_track as _f
+
+    return _f(name=name, patch=patch, instrument=instrument, kind=kind, confirm=confirm)
+
+
+@mcp.tool()
+def list_library_patches(query: str | None = None, max_items: int = 500) -> dict[str, Any]:
+    """Open the Library (or Browser) pane if needed and list visible patch rows, optionally filtered by text. Not yet live-verified."""
+    from .instruments import list_library_patches as _f
+
+    return _f(query=query, max_items=max_items)
+
+
+@mcp.tool()
+def load_library_patch(track_name: str, patch: str, confirm: bool = False) -> dict[str, Any]:
+    """Load a Library/Browser patch by name onto a track. Refuses ambiguous names. Dry run unless confirm=True. Not yet live-verified."""
+    from .instruments import load_library_patch as _f
+
+    return _f(track_name=track_name, patch=patch, confirm=confirm)
+
+
+@mcp.tool()
+def get_instrument_slot(track_name: str) -> dict[str, Any]:
+    """Read the Instrument slot of a software instrument track's channel strip. Read-only. Not yet live-verified."""
+    from .instruments import get_instrument_slot as _f
+
+    return _f(track_name=track_name)
+
+
+@mcp.tool()
+def insert_instrument_plugin(track_name: str, instrument: str, confirm: bool = False) -> dict[str, Any]:
+    """Insert or replace the instrument plugin in a software instrument track's Instrument slot (slot popup menu). Dry run unless confirm=True. Not yet live-verified."""
+    from .instruments import insert_instrument_plugin as _f
+
+    return _f(track_name=track_name, instrument=instrument, confirm=confirm)
+
+
+@mcp.tool()
+def create_session_player_track(player: str = "drummer", name: str | None = None, style: str | None = None,
+                               use_default_chord_progression: bool | None = None,
+                               confirm: bool = False) -> dict[str, Any]:
+    """Create a Session Player track (player: 'drummer', 'bass_player' or 'keyboard_player') via Track > New Tracks..., optionally with a style and name. Dry run unless confirm=True. Not yet live-verified."""
+    from .session_players import create_session_player_track as _f
+
+    return _f(player=player, name=name, style=style, use_default_chord_progression=use_default_chord_progression,
+              confirm=confirm)
+
+
+@mcp.tool()
+def list_session_player_styles(player: str | None = None) -> dict[str, Any]:
+    """List Session Player types and styles from the New Tracks dialog Details area, then cancel the dialog. Creates nothing. Not yet live-verified."""
+    from .session_players import list_session_player_styles as _f
+
+    return _f(player=player)
+
+
+@mcp.tool()
+def get_session_player_params(track_name: str | None = None, region_index: int = 0) -> dict[str, Any]:
+    """Read Session Player Editor controls (complexity, intensity, fills, swing, feel, dynamics, humanize, pattern, style) for a Session Player region. Not yet live-verified."""
+    from .session_players import get_session_player_params as _f
+
+    return _f(track_name=track_name, region_index=region_index)
+
+
+@mcp.tool()
+def set_session_player_params(
+    track_name: str | None = None,
+    region_index: int = 0,
+    complexity: float | None = None,
+    intensity: float | None = None,
+    fill_amount: float | None = None,
+    fill_complexity: float | None = None,
+    swing: float | None = None,
+    feel: float | None = None,
+    dynamics: float | None = None,
+    humanize: float | None = None,
+    pattern: str | None = None,
+    style: str | None = None,
+    preset: str | None = None,
+    follow_chords: bool | None = None,
+    confirm: bool = False,
+) -> dict[str, Any]:
+    """Set Session Player Editor parameters; slider values are 0..1. Dry run unless confirm=True. Not yet live-verified."""
+    from .session_players import set_session_player_params as _f
+
+    return _f(track_name=track_name, region_index=region_index, complexity=complexity, intensity=intensity,
+              fill_amount=fill_amount, fill_complexity=fill_complexity, swing=swing, feel=feel, dynamics=dynamics,
+              humanize=humanize, pattern=pattern, style=style, preset=preset, follow_chords=follow_chords,
+              confirm=confirm)
+
+
+# --- end midi / instruments / session players tools ---
+
 
 @mcp.tool()
 async def reload_server(ctx: Context = None) -> dict[str, Any]:

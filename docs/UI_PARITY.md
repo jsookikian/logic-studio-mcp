@@ -33,7 +33,7 @@ Implementation routes:
 | --- | --- | --- | --- | --- |
 | List tracks | Covered | `list_tracks_and_regions`, `get_mixer_state` | Mixer AX strips; MCU LCD | P1 |
 | Create audio track | Covered | `create_audio_track` | Menu bar Track > New Audio Track | P1 |
-| Create software instrument / external MIDI / drummer track | New (not yet live-verified) | `create_tracks` (software_instrument, external_midi; drummer/Session Player not yet) | Track > New Tracks... opens the New Tracks dialog (AX: choose type, count field, format/input/output pop-ups, Create button) | P1 |
+| Create software instrument / external MIDI / drummer track | New (not yet live-verified) | `create_tracks` (software_instrument, external_midi), `create_software_instrument_track` (software instrument / external MIDI), `create_session_player_track` (Drummer / Bass Player / Keyboard Player) | Track > New Tracks... opens the New Tracks dialog (AX: choose type, count field, format/input/output pop-ups, Create button) | P1 |
 | Delete track | Covered | `delete_track`, `delete_tracks` (new, confirm-gated, not yet live-verified) | Select header, menu bar Track > Delete Track; aux via Mixer Edit > Delete | P1 |
 | Duplicate track | New (not yet live-verified) | `duplicate_track` | Menu bar Track > Other > New Track with Duplicate Settings, or Track > New Track with Same Channel Strip/Instrument; verify track list | P1 |
 | Rename track | Covered | `rename_track` | Track > Rename Track, `AXValue` + `AXConfirm` | P1 |
@@ -229,7 +229,7 @@ Implementation routes:
 | Bounce project or section | Covered | `bounce_section`, `batch_bounce` | Bounce dialog + save panel | P1 |
 | Project Alternatives | Missing |  | File > Project Alternatives menu bar | P3 |
 | Export region / track as audio file | Missing |  | Menu bar File > Export > Region as Audio File / 1 Track as Audio File | P1 |
-| Import MIDI file | Missing |  | Menu bar File > Import > MIDI File, open panel | P2 |
+| Import MIDI file | New (not yet live-verified) | `import_midi_file` | Menu bar File > Import > MIDI File, open panel | P2 |
 | Project Management (consolidate, clean up, rename) | Missing |  | Menu bar File > Project Management submenu | P2 |
 | Revert to saved | Missing |  | Menu bar File > Revert to (destructive; confirm-gated) | P3 |
 | Share (Music app, AirDrop, Mail, Voice Memos) | Missing |  | Menu bar File > Share submenu, dialog AX | P3 |
@@ -240,7 +240,7 @@ Implementation routes:
 
 | Capability | Status | MCP tool(s) | Zero-keystroke route | Priority |
 | --- | --- | --- | --- | --- |
-| Region Inspector fields | Partial | `get_region_inspector`, gain/fades/delay/mute | Region Inspector AX; loop, quantize, transpose, flex fields missing | P1 |
+| Region Inspector fields | Partial | `get_region_inspector`, gain/fades/delay/mute, `get_region_midi_params`, `set_region_midi_params` (New) | Region Inspector AX; quantize, transpose and velocity added (not yet live-verified); loop and flex fields missing | P1 |
 | Track Inspector fields | Partial | routing, plugins, automation tools read Inspector strips | Inspector AX; expose a generic `get_track_inspector` | P1 |
 | Smart Controls (open, read, move knobs) | Missing |  | Smart Controls pane AX sliders/buttons | P2 |
 | Undo / redo | Covered | `undo`, `redo`, `get_undo_status` | Edit menu AX | P1 |
@@ -256,10 +256,27 @@ Implementation routes:
 | Step Editor | Missing |  | Menu bar Window > Open Step Editor | P3 |
 | Event List (regions and MIDI events, numeric position/length) | Missing |  | Menu bar Window > Open Event List; rows and position cells AXValue | P2 |
 | MIDI Transform window | Missing |  | Menu bar Functions > MIDI Transform | P3 |
-| MIDI quantize, transpose, velocity of regions | Missing |  | Region Inspector Quantize/Transpose/Velocity fields | P2 |
+| MIDI quantize, transpose, velocity of regions | New (not yet live-verified) | `set_region_midi_params`, `quantize_region`, `transpose_region`, `set_region_velocity`, `get_region_midi_params` | Region Inspector Quantize/Transpose/Velocity fields | P2 |
 | MIDI FX plug-ins (insert, parameters) | Partial | `insert_plugin`, `set_plugin_param` | MIDI FX slot popup on software instrument strips | P2 |
 | Step Sequencer / pattern regions | Missing |  | Step Sequencer editor; pattern region shortcut menu | P3 |
 | Audio File Editor (normalize, fade, reverse, silence, change gain, trim) | Missing |  | Menu bar Window > Open Audio File Editor; its Functions menu (destructive on the file) | P2 |
+
+## MIDI, instruments and Session Players
+
+| Capability | Status | MCP tool(s) | Zero-keystroke route | Priority |
+| --- | --- | --- | --- | --- |
+| Write MIDI file from notes/chords/controllers | New | `write_midi_file`, `read_midi_file` | Pure Python Standard MIDI File writer/parser | P2 |
+| Create MIDI region with notes | New | `create_midi_region`, `import_midi_file` | Generate .mid, select track, set playhead, File > Import > MIDI File... | P2 |
+| Read a region's notes | New | `read_region_notes`, `export_selection_as_midi` | Select region, File > Export > Selection as MIDI File..., parse | P2 |
+| Quantize / transpose / velocity of a MIDI region | New | `set_region_midi_params`, `quantize_region`, `transpose_region`, `set_region_velocity`, `get_region_midi_params` | Region Inspector fields (popup for Quantize, AXValue for numbers) | P2 |
+| Send MIDI in real time (notes, chords, CC, program, pitch bend, aftertouch, SysEx) | New | `send_midi`, `play_midi_sequence`, `open_midi_play_port`, `close_midi_play_port`, `list_midi_ports` | Second virtual MIDI source, separate from the MCU port | P2 |
+| Piano Roll / Event List note editing | Missing |  | Editor AX or export/modify/re-import the region | P2 |
+| Library / Browser patch list and load | New | `list_library_patches`, `load_library_patch` | Library/Browser pane rows AX; select or Quartz double click | P2 |
+| Instrument slot (insert instrument plugin) | New | `get_instrument_slot`, `insert_instrument_plugin` | Instrument slot popup menu | P2 |
+| Session Player styles | New | `list_session_player_styles` | New Tracks dialog Details > Style popup, then Cancel | P2 |
+| Session Player Editor parameters | New | `get_session_player_params`, `set_session_player_params` | Session Player Editor sliders/popups AX | P2 |
+
+All "New" rows in this section are not yet live-verified.
 
 ## Production features
 

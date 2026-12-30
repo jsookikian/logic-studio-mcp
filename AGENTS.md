@@ -189,3 +189,15 @@ Global tracks, automation, mastering and recording tools (not yet live-verified)
 - Recording settings: `get_recording_settings`, `set_count_in`, `get_metronome_settings`, `set_metronome`, `get_cycle_recording`, `set_cycle_recording`, `set_autopunch`, `get_monitoring_settings`, `set_monitoring_settings`, `set_low_latency_mode`
 
 When verifying these live, on a scratch project only, check: the Tempo List and Signature List columns and create buttons; both signature dialogs; the Smart Tempo, Recording, Metronome and Audio settings labels and window titles; the automation popup values including Trim; whether the Automation Event List opens without keystrokes; the Mastering Assistant slot, bypass polarity and controls; the Stem Splitter shortcuts and checkboxes; and the autopunch locator fields.
+
+## MIDI, instruments and Session Players (not yet live-verified)
+
+| Module | Responsibility |
+| --- | --- |
+| `midi_compose.py` | Standard MIDI File writer/parser, note/chord/position math, `write_midi_file`, `read_midi_file`, `import_midi_file`, `create_midi_region`, `export_selection_as_midi`, `read_region_notes`, Region Inspector MIDI parameters (`get_region_midi_params`, `set_region_midi_params`, `quantize_region`, `transpose_region`, `set_region_velocity`), and real-time MIDI on a second virtual port (`list_midi_ports`, `open_midi_play_port`, `close_midi_play_port`, `send_midi`, `play_midi_sequence`). |
+| `instruments.py` | `create_software_instrument_track`, `list_library_patches`, `load_library_patch`, `get_instrument_slot`, `insert_instrument_plugin`. |
+| `session_players.py` | `create_session_player_track`, `list_session_player_styles`, `get_session_player_params`, `set_session_player_params`. |
+
+These tools are registered in `server.py` in the block between `# --- midi / instruments / session players tools ---` and `# --- end midi / instruments / session players tools ---`. The real-time play port (default `LogicMCP Notes`) is stored on `_runtime` so it survives reloads; never reuse the MCU port name `LogicMCP`.
+
+Live checks needed, on a scratch project only: the exact File > Import > MIDI File and File > Export > Selection as MIDI File menu titles and dialogs (including any tempo prompt); whether an imported file lands on the selected track at the playhead; Region Inspector Quantize popup item titles and whether Transpose/Velocity accept `AXValue`; whether Logic receives from the second virtual port; the Library/Browser pane AX structure and whether selecting a patch row loads it; the Instrument slot's AX description; the New Tracks dialog's Session Player buttons, Details/Style controls; and which Session Player Editor controls are exposed to AX.
