@@ -844,6 +844,125 @@ def track_mapping(
     )
 
 
+# --- Templates, session organization, marker management (not yet live-verified) ---
+
+@mcp.tool()
+def create_template_from_project(
+    template_name: str,
+    source_project_path: str | None = None,
+    confirm: bool = False,
+    overwrite: bool = False,
+    reopen_source: bool = True,
+    allow_unsaved_changes: bool = False,
+) -> dict[str, Any]:
+    """Turn a mixed project into a Logic Project Template with all regions removed, working on a copy so the source is never modified or saved. confirm=False returns a dry-run plan. Not yet live-verified."""
+    from .templates import create_template_from_project as _f
+
+    return _f(
+        template_name=template_name,
+        source_project_path=source_project_path,
+        confirm=confirm,
+        overwrite=overwrite,
+        reopen_source=reopen_source,
+        allow_unsaved_changes=allow_unsaved_changes,
+    )
+
+
+@mcp.tool()
+def organize_session(
+    confirm: bool = False,
+    color_mode: str = "respect",
+    apply_icons: bool = True,
+    apply_stacks: bool = True,
+    apply_plugins: bool = True,
+) -> dict[str, Any]:
+    """Classify tracks (drums/bass/guitars/keys/vocals/fx/other) and plan or apply calm per-group colors (never red), icons, drum and vocal summing stacks, and starter plugin chains. color_mode: 'respect' (default, keep good existing colors), 'fill_missing', or 'recolor_all'. confirm=False returns the plan. Not yet live-verified."""
+    from .organize import organize_session as _f
+
+    return _f(confirm=confirm, color_mode=color_mode, apply_icons=apply_icons, apply_stacks=apply_stacks, apply_plugins=apply_plugins)
+
+
+@mcp.tool()
+def mix_to_template(
+    template_name: str,
+    confirm_organize: bool = False,
+    confirm_template: bool = False,
+    color_mode: str = "respect",
+    source_project_path: str | None = None,
+    overwrite: bool = False,
+) -> dict[str, Any]:
+    """Workflow helper: organize_session -> (mix the session) -> create_template_from_project. Returns plans unless confirm_organize / confirm_template are True; the template is only saved with confirm_template=True. Not yet live-verified."""
+    from .organize import mix_to_template as _f
+
+    return _f(
+        template_name=template_name,
+        confirm_organize=confirm_organize,
+        confirm_template=confirm_template,
+        color_mode=color_mode,
+        source_project_path=source_project_path,
+        overwrite=overwrite,
+    )
+
+
+@mcp.tool()
+def create_marker(bar: int, beat: int = 1, name: str | None = None, length_bars: int | None = None) -> dict[str, Any]:
+    """Create a marker at an explicit bar/beat (moves the playhead, Navigate > Create Marker, then renames/resizes). Not yet live-verified."""
+    from .marker_edit import create_marker as _f
+
+    return _f(bar=bar, beat=beat, name=name, length_bars=length_bars)
+
+
+@mcp.tool()
+def rename_marker(index_or_name: int | str, new_name: str) -> dict[str, Any]:
+    """Rename a marker (1-based index or name) via the Marker List. Not yet live-verified."""
+    from .marker_edit import rename_marker as _f
+
+    return _f(index_or_name=index_or_name, new_name=new_name)
+
+
+@mcp.tool()
+def edit_marker(
+    index_or_name: int | str,
+    new_bar: int | None = None,
+    new_beat: int | None = None,
+    new_length: int | None = None,
+    new_name: str | None = None,
+) -> dict[str, Any]:
+    """Move (new_bar/new_beat), resize (new_length in bars) and/or rename a marker. Not yet live-verified."""
+    from .marker_edit import edit_marker as _f
+
+    return _f(index_or_name=index_or_name, new_bar=new_bar, new_beat=new_beat, new_length=new_length, new_name=new_name)
+
+
+@mcp.tool()
+def delete_marker(index_or_name: int | str) -> dict[str, Any]:
+    """Delete one marker by 1-based index or name. Not yet live-verified."""
+    from .marker_edit import delete_marker as _f
+
+    return _f(index_or_name=index_or_name)
+
+
+@mcp.tool()
+def delete_markers(
+    indices_or_names: list[int | str] | None = None,
+    start_bar: int | None = None,
+    end_bar: int | None = None,
+    confirm: bool = False,
+) -> dict[str, Any]:
+    """Bulk-delete markers by indices/names and/or inclusive bar range. confirm=False returns the plan only. Not yet live-verified."""
+    from .marker_edit import delete_markers as _f
+
+    return _f(indices_or_names=indices_or_names, start_bar=start_bar, end_bar=end_bar, confirm=confirm)
+
+
+@mcp.tool()
+def create_markers_from_map(items: list[dict[str, Any]], confirm: bool = True) -> dict[str, Any]:
+    """Bulk-create markers from [{'bar': int, 'beat': int?, 'name': str?}], e.g. from track_mapping takes. Skips bars that already have a marker. confirm=False returns the plan. Not yet live-verified."""
+    from .marker_edit import create_markers_from_map as _f
+
+    return _f(items=items, confirm=confirm)
+
+
 def main() -> None:
     mcp.run(transport="stdio")
 

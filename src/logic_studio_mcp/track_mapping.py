@@ -439,6 +439,7 @@ def track_mapping(
 
     takes_out: list[dict[str, Any]] = []
     created_markers: list[dict[str, Any]] = []
+    pending_markers: list[dict[str, Any]] = []
 
     for idx, ent in enumerate(entries, 1):
         tk = ent["take"]
@@ -541,16 +542,9 @@ def track_mapping(
         takes_out.append(take_rec)
 
         if create_markers and act_start_bar is not None:
-            try:
-                from .regions import set_playhead
-                from .markers import create_marker_at_playhead
-                bar_int = max(1, int(round(act_start_bar)))
-                set_playhead(bar=bar_int, beat=1)
-                label = f"Take {tk}" if tk is not None else ent["region_name"]
-                mk_res = create_marker_at_playhead(name=label)
-                created_markers.append({"take": tk, "bar": bar_int, "result": mk_res})
-            except Exception as exc:
-                created_markers.append({"take": tk, "error": str(exc)})
+            bar_int = max(1, int(round(act_start_bar)))
+            label = f"Take {tk}" if tk is not None else ent["region_name"]
+            pending_markers.append({"take": tk, "bar": bar_int, "name": label})
 
     elapsed_sec = round(time.monotonic() - t0, 3)
     out: dict[str, Any] = {
@@ -563,5 +557,13 @@ def track_mapping(
         "takes": takes_out,
     }
     if create_markers:
+        try:
+            from .marker_edit import create_markers_from_map
+
+            bulk = create_markers_from_map([{"bar": m["bar"], "name": m["name"]} for m in pending_markers])
+            for pm, res in zip(pending_markers, bulk.get("results") or []):
+                created_markers.append({"take": pm["take"], "bar": pm["bar"], "result": res})
+        except Exception as exc:
+            created_markers.append({"error": str(exc)})
         out["created_markers"] = created_markers
     return out

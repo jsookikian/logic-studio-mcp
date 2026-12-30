@@ -1,0 +1,127 @@
+# AGENTS.md
+
+Guide for coding agents working on this repository. `CLAUDE.md` points here.
+
+## What this project is
+
+`logic-studio-mcp` is a Python MCP (Model Context Protocol) server that controls Logic Pro 11 on macOS for mixing work. It drives Logic without keystrokes, using Mackie Control Universal (MCU) MIDI, the macOS Accessibility API (PyObjC) and targeted Quartz mouse events. It talks to MCP clients over stdio. It was developed and tested with Logic Pro 11.2.2.
+
+## Architecture map
+
+All modules live in `src/logic_studio_mcp/`.
+
+| Module | Responsibility |
+| --- | --- |
+| `server.py` | FastMCP server. Registers every MCP tool and is the stdio entry point (`logic-studio-mcp`). |
+| `mcu.py` | MCU engine. Creates the virtual MIDI port `LogicMCP` and sends fader, pan, mute, solo, bank and V-Pot messages. Also holds the raw-to-dB fader table (`fader_db.json`). |
+| `plugins.py` | Plugin insert, remove, bypass, parameters and plugin windows through Mixer/Inspector AX. Shared helpers `_get_logic_app` and `_get_main_window`. |
+| `routing.py` | Inputs, outputs, sends, send levels and send bypass. Rejects Master. |
+| `regions.py` | Playhead, cycle range, track/region listing, region selection, and Region Inspector gain, fades and delay. |
+| `markers.py` | `list_markers`, `create_marker_at_playhead`, `jump_to_marker` through the Marker List. |
+| `marker_edit.py` | Marker management: create at a position, rename, move/resize, delete, bulk delete, bulk create from a map. Not yet live-verified. |
+| `history.py` | Undo/redo status and Edit > Undo/Redo through menu AX. |
+| `appearance.py` | Track colors, track icons and track renaming. Uses Quartz mouse clicks where AX cannot apply a choice, and screenshots to verify colors. |
+| `architecture.py` | Channel format, groups, creating and deleting tracks, summing/folder track stacks, aux tracks. Menu AX helpers such as `_press_app_menu_item`. |
+| `advanced.py` | Plugin sidechains, copy/paste channel strip settings, track power and freeze, plugin parameter rides, plugin reordering by Quartz drag. |
+| `automation.py` | Automation modes and timed fader/send rides. |
+| `bounce.py` | Bouncing a section through the Bounce dialog and save panel (AX). |
+| `sessions.py` | Project path resolution, tune detection by silence, batch bouncing, comparing bounced sections. |
+| `track_mapping.py` | Fast mapping of live-band takes: start/end points, active musical span, per-instrument levels, low-drum flag, nearby markers. |
+| `analyze.py`, `mono_ref.py`, `phase.py` | Offline audio analysis: loudness, true peak, stereo image, tonal balance, mono compatibility, reference A/B, phase/polarity alignment. |
+| `polarity.py` | Track polarity through the stock Gain plugin, and the Stereo Out mono check. |
+| `uad_dsp.py` | Offline UAD DSP inventory and native-plugin swap advice. |
+| `uad_console.py` | Strictly read-only client for Universal Audio's local mixer engine (Apollo status and monitoring). |
+| `save.py` | `get_open_project`, `open_project`, `close_project_without_saving`, `save_project`, and default-template resolution from local config. |
+| `templates.py` | `create_template_from_project`: makes a Logic Project Template from a mixed project, working on a copy. Not yet live-verified. |
+| `organize.py` | `organize_session` (classify tracks, plan colors/icons/stacks/starter chains) and `mix_to_template`. Not yet live-verified. |
+
+Control paths:
+- **MCU over the `LogicMCP` virtual MIDI port**: mixer faders, pans, mutes, solos and banking.
+- **Accessibility (PyObjC `ApplicationServices`/`AppKit`)**: menus (`AXPress`), reading UI state, setting values (`AXValue`), confirming text fields (`AXConfirm`).
+- **Quartz mouse events**: only where AX cannot apply an action, such as color swatches, icon cells, some popups and plugin drags.
+
+## Tool registration and direct calls
+
+Tools are functions in `server.py` decorated with `@mcp.tool()`. Each one usually delegates to a function in a feature module.
+
+To call a tool directly from Python without an MCP client:
+
+```python
+import logic_studio_mcp.server as srv
+T = lambda n, **k: srv.mcp._tool_manager._tools[n].fn(**k)
+print(sorted(srv.mcp._tool_manager._tools))
+print(T("get_open_project"))
+```
+
+Calling a tool this way controls the running Logic Pro just as an MCP client would. Only do it when live control is intended and safe.
+
+## Setup
+
+- macOS with Logic Pro 11.2.x.
+- Python 3.11 or newer, and `uv`.
+- Install with `uv sync`, which creates `.venv`.
+- Give the app that launches the server **Accessibility** permission (System Settings > Privacy & Security > Accessibility). Color and icon verification also needs **Screen Recording** permission.
+- Logic Pro must be running. Its Mackie Control surface connects to the virtual `LogicMCP` MIDI port, which the server creates when mixer control is first needed. Run only one server instance at a time, because they share that port name.
+- Run the server with `uv run logic-studio-mcp`.
+- Optional local settings live outside the repo in `~/.config/logic-studio-mcp/config.toml` (or `config.json`). See the README section "Local configuration".
+
+## Tests
+
+The unit tests are offline and do not control Logic:
+
+```bash
+.venv/bin/python -m unittest discover -s tests
+```
+
+Run the full suite before and after every change.
+
+## Hard rules for agents
+
+1. **Zero keystrokes.** Never send `System Events` `keystroke` or `key code`, and never synthesize keyboard events. Use MCU, AX and targeted Quartz mouse events only. A keystroke fallback is acceptable only if no zero-keystroke method works, and then only if it is easy, safe and documented in the tool and README.
+2. **Never save, close or revert a user's project without explicit confirmation.** Tools that close a project must close it without saving, and only when the caller asked for that.
+3. **Destructive or state-changing bulk tools default to dry run.** They return a plan unless `confirm=True` is passed.
+4. **Never touch the Master fader or Master channel.** Master is read-only.
+5. **Verify after every write.** Read the post-state back (AX value, marker list, track list, screenshot) and report whether it matches what was requested.
+6. **Never use red as a track color.** Use calm colors that match the instrument group.
+7. **Keep personal info out of the repo.** No personal names, band or song names, project names or dates, email addresses, machine names or absolute home paths. Put user-specific paths in the local config file instead.
+8. **Back up before overwriting** any project or template file.
+
+## Known Logic quirks and gotchas
+
+- Logic abbreviates names on the MCU LCD (for example a long vocal track name becomes a short form, and "Guitar 2" becomes "Gtr2"). Match names loosely and confirm against AX.
+- Color swatches: `AXPress` on a swatch reports success but does not change the color. A Quartz mouse click on the swatch center works. Icon cells likewise need a double mouse click. Colors and icons are not exposed as AX attributes, so verification reads pixels from a screenshot.
+- Regions: `AXPress` on a region deselects everything. Setting `AXSelected = True` selects one region, but it behaves as a toggle, and in a multi-selection it toggles items off. Use Edit > Select > Deselect All first.
+- Region Inspector fade mode/type popups do not open through AX actions. A mouse click opens them, then the items can be `AXPress`ed. Close menus with `AXCancel`.
+- Plugin slot numbering in the Mixer AX order is reversed compared with the Inspector. Prefer Inspector slot names when removing a specific slot.
+- Stereo Out is not on the Mackie Control banks, so plugins are inserted there through the Inspector slot menu.
+- The stock Gain plugin shows phase controls as radio buttons, which the generic parameter reader does not parse.
+- Modal sheets such as "Save changes?" block the calling thread, so menu presses that can open them run in a separate thread.
+- Opening top-level menus with `AXPress` triggers `menuNeedsUpdate:`, so menu items are read after opening the menu.
+- An unbounded AX tree walk can wander into browsers such as Apple Loops and take minutes. Use bounded searches (depth, node and time limits).
+- Track Power and Freeze buttons may be hidden until enabled in Track > Configure Track Header.
+- Track renaming works without keystrokes: Track > Rename Track, set the header name field's `AXValue`, then `AXConfirm`.
+- `create_marker_at_playhead` cannot name the new marker by itself. Marker List rows historically did not expose an inline editable text field.
+
+## Adding a new tool
+
+1. Put the implementation in the right feature module, or a new module, and keep pure logic (planning, validation, path handling) separate from UI code so it can be unit-tested.
+2. Register it in `server.py` with `@mcp.tool()` and a clear docstring, including its safety behavior.
+3. Add unit tests for the non-UI logic in `tests/`.
+4. Document it in `README.md`.
+5. Mark it **not yet live-verified** in the docstring and README until it has been checked against a running Logic Pro, then remove that note.
+6. Follow the hard rules above: zero keystrokes, dry run by default for destructive actions, Master untouched, post-state verified, no personal info.
+
+## Live-unverified tools
+
+These tools are implemented and unit-tested offline, but have not been verified against a running Logic Pro:
+
+- `create_template_from_project`
+- `organize_session`
+- `mix_to_template`
+- `create_marker`, `rename_marker`, `edit_marker`, `delete_marker`, `delete_markers`, `create_markers_from_map`
+- `track_mapping` with `create_markers=True`, which now creates markers through `create_markers_from_map`
+
+Things to check when verifying them live, on a scratch project only:
+- Template creation: whether Edit > Select > All selects regions in the Tracks area, whether Edit > Delete removes them, and the layout of the File > Save as Template dialog.
+- Markers: whether Marker List name, position and length cells accept `AXValue`, and whether Navigate > Other > Delete Marker or Edit > Delete removes the selected marker.
+- Organization: the exact palette swatches for brown/tan, navy, grey and slate, the icon names, and stack creation order.
