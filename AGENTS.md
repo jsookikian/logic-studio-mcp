@@ -42,6 +42,10 @@ All modules live in `src/logic_studio_mcp/`.
 | `stem_export.py`, `audio_verify.py` | Planned, verified and resumable stem exports with a file-to-track manifest. Not yet live-verified. |
 | `support.py`, `cli.py` | Redacted support bundles and the `logic-studio-mcp` console command (`serve`, `doctor`, `support-bundle`). |
 | `locale_strings.py` | Central table of Logic Pro interface strings and language detection. See `docs/LOCALIZATION.md`. |
+
+| `osc_surface.py` | Pure-Python OSC 1.0 codec, supervised Bonjour `_osc._udp` TouchOSC surface client, echo-proof silent plugin/EQ/send/track control, and setup/status/teardown tools. Not yet live-verified. |
+| `midi_keycmds.py` | Channel-16 MIDI-triggered key commands on dedicated virtual port `LogicMCP Keys`, AX-driven `Learn New Assignment`, and `~/.config/logic-studio-mcp/keycmd_bindings.json` catalog. Not yet live-verified. |
+| `routes.py` | Ordered route-selection layer (`osc` -> `ax_window`, `keycmd` -> `menu`/`mcu`) enforcing the no-double-action fallback invariant. Configurable via `config.toml` and env. |
 | `organize.py` | `organize_session` (classify tracks, plan colors/icons/stacks/starter chains) and `mix_to_template`. Not yet live-verified. |
 
 Control paths:
@@ -277,3 +281,20 @@ How it works:
 - Results are merged into `verify/status.json` and `docs/TOOL_STATUS.md`, with the Logic version and date.
 
 To add a case for a new tool, add a function decorated with `@case("<tool_name>", ...)` in one of the `src/logic_studio_mcp/verify/cases_*.py` modules (or a new `cases_*.py` module). Give it `requires=(...)` for fixtures, `destructive=True` if the tool has a confirm flag, and `changes_io=True` if it changes input/output routing.
+
+## Silent control routes (not yet live-verified)
+
+Added to the live-unverified list with verification case stubs for the live-verify harness (run on a scratch project only):
+
+- `osc_surface_status`: verify read-only status reports valid non-loopback `lan_ip`, `logic_running=True`, and `surface.connected` once paired.
+- `setup_osc_surface`: verify `confirm=False` is a pure dry run; with `confirm=True`, verify `dns-sd -P` advertises `"LogicStudioMCP [iPad] (TouchOSC)"`, Logic connects (pressing Connect once on the one-time OSC alert if shown), and `/3/trackname` echoes arrive.
+- `teardown_osc_surface`: verify `confirm=False` is a dry run; with `confirm=True` while Logic runs, verify marker is removed, socket closes, and Bonjour advert stays supervised so Logic does not crash.
+- `get_channel_eq_band` / `set_channel_eq_band`: on a scratch track with Channel EQ, read Peak 1 and set Peak 1 Gain / Low Shelf Q via OSC page 4 (`route="osc"`, `verified=True`) and confirm echo matches Logic's Channel EQ display; verify Master is refused.
+- `select_track`: switch between two scratch tracks via OSC (`/3/track+`/`/3/track-`) and AX header fallback, verifying Inspector updates to the selected track.
+- `list_key_command_bindings` / `bind_key_command` / `bind_default_key_commands` / `run_key_command` / `unbind_key_command`: verify dry-run defaults; bind `"Open Automation Event List"` and `"Pause"` via AX `Learn New Assignment` on `LogicMCP Keys` Ch 16, confirm assignment appears in Key Commands outline, trigger with `run_key_command(..., confirm=True)` and verify Automation Event List opens / transport pauses, then unbind cleanly.
+- `open_automation_event_list`: verify it opens the Automation Event List window via `keycmd` when bound and falls back to `menu` when unbound.
+- `get_routing_config`: verify active route table reflects `config.toml` and `LOGIC_MCP_DISABLE_OSC` / `LOGIC_MCP_DISABLE_KEYCMD`.
+- Regression checks on upgraded existing tools:
+  - `open_plugin`: call twice in a row on the same track/slot; confirm the second call returns `already_open=True` and leaves the window open instead of toggling it closed.
+  - `set_plugin_param` / `get_plugin_params` / `toggle_plugin_bypass`: verify `route="osc"` works silently with zero plugin windows opened, and `LOGIC_MCP_DISABLE_OSC=1` cleanly falls back to `route="ax_window"`.
+  - `set_send_level` / `toggle_send_bypass` / `add_track_send`: verify `set_send_level` converges via OSC `/3/sendlevelN`, `toggle_send_bypass` reports real bus name (not `"send button"`) with `verified=True`, and `add_track_send` on an unselected track auto-selects it before opening the Inspector send menu.

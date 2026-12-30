@@ -455,20 +455,121 @@ def toggle_region_mute(muted: bool | None = None) -> dict[str, Any]:
     }
 
 
-def split_at_playhead() -> dict[str, Any]:
-    """Split selected region(s) at playhead via Edit > Split > Regions at Playhead menu bar AX (zero keystrokes)."""
+def _select_track_header_ax(track_name: str) -> dict[str, Any]:
+    """Select a track in the Tracks area header via AX (zero keystrokes)."""
     _, app_el = _get_logic_app(activate=True)
-    ph = get_playhead()
-    mb = _attr(app_el, "AXMenuBar")
-    edit_mbi = [m for m in _children(mb) if _attr(m, "AXTitle") == _L("Edit")][0]
-    split_mi = [m for m in _children(_children(edit_mbi)[0]) if _attr(m, "AXTitle") == _L("Split")][0]
-    at_ph = [m for m in _children(_children(split_mi)[0]) if _attr(m, "AXTitle") == _L("Regions at Playhead")][0]
-    enabled = bool(_attr(at_ph, "AXEnabled"))
-    if not enabled:
-        return {"triggered": False, "menu_enabled": False, "playhead": ph["formatted"]}
-    _press(at_ph)
-    time.sleep(0.15)
-    return {"triggered": True, "menu_enabled": True, "playhead": ph["formatted"]}
+    win = _get_main_window(app_el)
+    q = track_name.strip().lower()
+    headers_el = None
+    stack = [(win, 0)]
+    visited = 0
+    while stack and visited < 3000:
+        el, depth = stack.pop()
+        visited += 1
+        desc = str(_attr(el, "AXDescription") or "")
+        role = str(_attr(el, "AXRole") or "")
+        if role == "AXLayoutArea" and "track" in desc.lower() and "header" in desc.lower():
+            headers_el = el
+            break
+        if depth < 8:
+            stack.extend((c, depth + 1) for c in _children(el))
+    if headers_el is None:
+        raise RuntimeError("Tracks header area not found via AX")
+
+    target_item = None
+    matched_name = None
+    for item in _children(headers_el):
+        if str(_attr(item, "AXRole") or "") != "AXLayoutItem":
+            continue
+        nm = str(_attr(item, "AXDescription") or _attr(item, "AXTitle") or "").strip()
+        if not nm:
+            for sub in _children(item):
+                sv = str(_attr(sub, "AXValue") or _attr(sub, "AXTitle") or "").strip()
+                if sv:
+                    nm = sv
+                    break
+        if nm.lower() == q:
+            target_item, matched_name = item, nm
+            break
+        if target_item is None and q and q in nm.lower():
+            target_item, matched_name = item, nm
+
+    if target_item is None:
+        raise ValueError(f"Track header {track_name!r} not found in Tracks area")
+
+    _set_attr(target_item, "AXSelected", True)
+    time.sleep(0.12)
+    selected = bool(_attr(target_item, "AXSelected"))
+    if not selected:
+        _press(target_item)
+        time.sleep(0.12)
+        selected = bool(_attr(target_item, "AXSelected"))
+    return {"track": matched_name, "verified": selected}
+
+
+def select_track(track_name: str) -> dict[str, Any]:
+    """Select a track in Logic Pro (TouchOSC silently when connected, else Tracks header AX).
+
+    Not yet live-verified.
+    """
+    from .routes import RouteResult, dispatch_route
+
+    def _via_osc() -> RouteResult:
+        try:
+            from .osc_surface import get_live_controller
+            ctrl = get_live_controller(auto_start=False)
+        except Exception:
+            ctrl = None
+        if ctrl is None:
+            return RouteResult(route="osc", status="not_applicable", sent=False, detail="OSC surface inactive")
+        return ctrl.select_track(track_name)
+
+    def _via_ax() -> RouteResult:
+        data = _select_track_header_ax(track_name)
+        return RouteResult(
+            route="ax_header",
+            status="confirmed" if data.get("verified") else "unverified",
+            sent=True,
+            data=data,
+        )
+
+    return dispatch_route("track.select", {"osc": _via_osc, "ax_header": _via_ax}).data
+
+
+def split_at_playhead() -> dict[str, Any]:
+    """Split selected region(s) at playhead (MIDI key command when bound, else Edit > Split menu AX)."""
+    from .midi_keycmds import try_run_key_command_route
+    from .routes import RouteResult, dispatch_route
+
+    def _via_keycmd() -> RouteResult:
+        return try_run_key_command_route("split_at_playhead")
+
+    def _via_menu() -> RouteResult:
+        _, app_el = _get_logic_app(activate=True)
+        ph = get_playhead()
+        mb = _attr(app_el, "AXMenuBar")
+        edit_mbi = [m for m in _children(mb) if _attr(m, "AXTitle") == _L("Edit")][0]
+        split_mi = [m for m in _children(_children(edit_mbi)[0]) if _attr(m, "AXTitle") == _L("Split")][0]
+        at_ph = [m for m in _children(_children(split_mi)[0]) if _attr(m, "AXTitle") == _L("Regions at Playhead")][0]
+        enabled = bool(_attr(at_ph, "AXEnabled"))
+        if not enabled:
+            return RouteResult(
+                route="menu",
+                status="failed",
+                sent=False,
+                data={"triggered": False, "menu_enabled": False, "playhead": ph["formatted"]},
+                detail="Edit > Split > Regions at Playhead menu item disabled",
+            )
+        _press(at_ph)
+        time.sleep(0.15)
+        return RouteResult(
+            route="menu",
+            status="confirmed",
+            sent=True,
+            data={"triggered": True, "menu_enabled": True, "playhead": ph["formatted"]},
+        )
+
+    return dispatch_route("region.split_at_playhead", {"keycmd": _via_keycmd, "menu": _via_menu}).data
 
 
 

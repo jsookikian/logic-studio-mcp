@@ -1912,6 +1912,121 @@ def set_session_player_params(
 
 # --- end midi / instruments / session players tools ---
 
+# --- silent control (OSC / MIDI key commands) ---
+
+@mcp.tool()
+def osc_surface_status() -> dict[str, Any]:
+    """Report TouchOSC silent control-surface configuration, Bonjour advert state, and recent Logic echoes (read-only; not yet live-verified)."""
+    from .osc_surface import osc_surface_status as _osc_surface_status
+    return _osc_surface_status()
+
+
+@mcp.tool()
+def setup_osc_surface(
+    confirm: bool = False,
+    port: int | None = None,
+    service_name: str | None = None,
+    auto_accept_connect_alert: bool = False,
+) -> dict[str, Any]:
+    """Set up and enable Logic Pro's TouchOSC silent control surface over Bonjour/UDP. Dry run by default (confirm=False); pass confirm=True to advertise and start. Not yet live-verified."""
+    from .osc_surface import setup_osc_surface as _setup_osc_surface
+    return _setup_osc_surface(
+        confirm=confirm,
+        port=port,
+        service_name=service_name,
+        auto_accept_connect_alert=auto_accept_connect_alert,
+    )
+
+
+@mcp.tool()
+def teardown_osc_surface(confirm: bool = False, force_stop_advert: bool = False) -> dict[str, Any]:
+    """Disable and stop the local TouchOSC control surface. Dry run by default (confirm=False). Keeps Bonjour advert supervised while Logic is running to prevent a Logic crash. Not yet live-verified."""
+    from .osc_surface import teardown_osc_surface as _teardown_osc_surface
+    return _teardown_osc_surface(confirm=confirm, force_stop_advert=force_stop_advert)
+
+
+@mcp.tool()
+def list_key_command_bindings(include_defaults: bool = True) -> dict[str, Any]:
+    """List saved MIDI key command bindings (Channel 16 on LogicMCP Keys) and the curated Logic 11 default command catalog (read-only; not yet live-verified)."""
+    from .midi_keycmds import list_key_command_bindings as _list_bindings
+    return _list_bindings(include_defaults=include_defaults)
+
+
+@mcp.tool()
+def bind_key_command(command: str, cc: int | None = None, confirm: bool = False) -> dict[str, Any]:
+    """Bind a Logic Pro key command to a MIDI CC on Channel 16 via AX 'Learn New Assignment' (zero keystrokes). Dry run by default (confirm=False). Not yet live-verified."""
+    from .midi_keycmds import bind_key_command as _bind_key_command
+    return _bind_key_command(command=command, cc=cc, confirm=confirm)
+
+
+@mcp.tool()
+def bind_default_key_commands(commands: list[str] | None = None, confirm: bool = False) -> dict[str, Any]:
+    """Bind the curated Logic Pro 11 key commands to MIDI CCs on Channel 16 via AX (zero keystrokes). Dry run by default (confirm=False). Not yet live-verified."""
+    from .midi_keycmds import bind_default_key_commands as _bind_defaults
+    return _bind_defaults(commands=commands, confirm=confirm)
+
+
+@mcp.tool()
+def run_key_command(command: str, confirm: bool = False, verify: bool = True) -> dict[str, Any]:
+    """Trigger a bound Logic Pro key command via MIDI CC on Channel 16 (zero keystrokes). Dry run by default (confirm=False). Not yet live-verified."""
+    from .midi_keycmds import run_key_command as _run_key_command
+    return _run_key_command(command=command, confirm=confirm, verify=verify)
+
+
+@mcp.tool()
+def unbind_key_command(command: str, confirm: bool = False, remove_in_logic: bool = False) -> dict[str, Any]:
+    """Remove a MIDI key command binding from the catalog (and optionally from Logic via AX). Dry run by default (confirm=False). Not yet live-verified."""
+    from .midi_keycmds import unbind_key_command as _unbind_key_command
+    return _unbind_key_command(command=command, confirm=confirm, remove_in_logic=remove_in_logic)
+
+
+@mcp.tool()
+def get_routing_config() -> dict[str, Any]:
+    """Return the active silent-control route priority table (osc / keycmd / mcu / ax) and env flags (read-only; not yet live-verified)."""
+    from .routes import get_routing_config as _get_routing_config
+    return _get_routing_config()
+
+
+@mcp.tool()
+def get_channel_eq_band(track_name: str, band: str) -> dict[str, Any]:
+    """Read a Channel EQ band's Frequency, Q, and Gain (TouchOSC page 4 silently when connected, else AX Controls view). Not yet live-verified."""
+    from .plugins import get_channel_eq_band as _get_eq
+    return _get_eq(track_name=track_name, band=band)
+
+
+@mcp.tool()
+def set_channel_eq_band(
+    track_name: str,
+    band: str,
+    parameter: str,
+    value: float | None = None,
+    value_display: str | float | None = None,
+) -> dict[str, Any]:
+    """Set a Channel EQ band parameter (Frequency, Q, or Gain) silently via TouchOSC page 4 or AX fallback. Refuses Master. Not yet live-verified."""
+    from .plugins import set_channel_eq_band as _set_eq
+    return _set_eq(
+        track_name=track_name,
+        band=band,
+        parameter=parameter,
+        value=value,
+        value_display=value_display,
+    )
+
+
+@mcp.tool()
+def select_track(track_name: str) -> dict[str, Any]:
+    """Select a track in Logic Pro (TouchOSC silently when connected, else Tracks header AX). Not yet live-verified."""
+    from .regions import select_track as _select_track
+    return _select_track(track_name=track_name)
+
+
+@mcp.tool()
+def open_automation_event_list() -> dict[str, Any]:
+    """Open Logic Pro's Automation Event List via MIDI key command (when bound) or Window menu AX. Not yet live-verified."""
+    from .automation import open_automation_event_list as _open_ael
+    return _open_ael()
+
+# --- end silent control (OSC / MIDI key commands) ---
 
 @mcp.tool()
 async def reload_server(ctx: Context = None) -> dict[str, Any]:
