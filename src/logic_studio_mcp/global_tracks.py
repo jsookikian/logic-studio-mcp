@@ -1342,10 +1342,10 @@ def _apply(operation: str, kind: str, bar: int, beat: int, value: Any, confirm: 
         after = read_events(b, pane, list_kind)
         hit = _find(after, plan)
         ok = hit is not None and same_value(kind, hit["value"], plan["value"])
-        out = ui.result(operation, ok and error is None, plan=plan,
+        out = ui.result(operation, ok, plan=plan,
                         after=[public(e) for e in after if e["kind"] == kind])
         if error:
-            out["error"] = error
+            out["warning" if ok else "error"] = error
         return out
 
 
