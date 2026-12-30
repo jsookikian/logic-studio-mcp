@@ -1279,6 +1279,7 @@ def _parse_fader_level_db(title: str | None) -> float | None:
     s = str(title)
     if "-∞" in s or "-inf" in s.lower():
         return float("-inf")
+    import re
     m = re.search(r"([+-]?\d+(?:\.\d+)?)\s*dB", s, re.IGNORECASE)
     return float(m.group(1)) if m else None
 

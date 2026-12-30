@@ -472,7 +472,7 @@ def import_audio_file(path: str, track_name: str | None = None, bar: int | None 
     b.sleep(0.5)
     for _ in range(4):
         follow = None
-        for w in (b.attr(app, "AXWindows") or []):
+        for w in (b.attr(b.app, "AXWindows") or []):
             if b.attr(w, "AXSubrole") == "AXDialog" or b.role(w) == "AXSheet":
                 follow = w
                 break
