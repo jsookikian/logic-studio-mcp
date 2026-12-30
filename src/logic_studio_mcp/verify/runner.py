@@ -687,6 +687,48 @@ def _run_resources(run_dir: Path, scratch: Path, fixtures: dict, fixture_status:
     return out
 
 
+def _per_case_hygiene() -> None:
+    """Per-case fresh-state hygiene: clear unknown-state write latch, dismiss stray dialogs/plugin windows, keep Logic frontmost."""
+    try:
+        from .. import outcome as _out
+        if hasattr(_out, "clear_unknown_state"):
+            _out.clear_unknown_state()
+        elif hasattr(_out, "_UNKNOWN_STATE"):
+            _out._UNKNOWN_STATE.clear()
+    except Exception:
+        pass
+    try:
+        import AppKit, ApplicationServices as AS
+        ws = AppKit.NSWorkspace.sharedWorkspace()
+        ls = [a for a in ws.runningApplications() if a.localizedName() == "Logic Pro"]
+        if not ls:
+            return
+        logic = ls[0]
+        if ws.frontmostApplication() is None or ws.frontmostApplication().localizedName() != "Logic Pro":
+            logic.activateWithOptions_(AppKit.NSApplicationActivateIgnoringOtherApps)
+        app = AS.AXUIElementCreateApplication(logic.processIdentifier())
+        _, wins = AS.AXUIElementCopyAttributeValue(app, "AXWindows", None)
+        for w in (wins or []):
+            _, wt = AS.AXUIElementCopyAttributeValue(w, "AXTitle", None)
+            _, kids = AS.AXUIElementCopyAttributeValue(w, "AXChildren", None)
+            for c in (kids or []):
+                _, cr = AS.AXUIElementCopyAttributeValue(c, "AXRole", None)
+                if cr in ("AXSheet", "AXDialog"):
+                    _, sk = AS.AXUIElementCopyAttributeValue(c, "AXChildren", None)
+                    for b in (sk or []):
+                        _, br = AS.AXUIElementCopyAttributeValue(b, "AXRole", None)
+                        _, bt = AS.AXUIElementCopyAttributeValue(b, "AXTitle", None)
+                        if br == "AXButton" and bt in ("Cancel", "Close", "Don’t Save", "Don't Save"):
+                            AS.AXUIElementPerformAction(b, "AXPress")
+                            break
+            if wt and "Tracks" not in str(wt) and "Control Surface" not in str(wt):
+                _, cb = AS.AXUIElementCopyAttributeValue(w, "AXCloseButton", None)
+                if cb:
+                    AS.AXUIElementPerformAction(cb, "AXPress")
+    except Exception:
+        pass
+
+
 def _ui_preflight_check() -> dict[str, Any]:
     """Start-cautiously UI preflight: activate Logic, raise main Tracks window, verify menus enabled (no stuck modal)."""
     import AppKit, ApplicationServices as AS
@@ -819,6 +861,12 @@ def run(options: Any) -> tuple[int, dict[str, Any]]:
 
     selected = select_tools(sorted(tools), cases, options.only, options.module, options.since_failed, runs_dir)
     ordered = [c.tool for c in order_cases([cases[t] for t in selected if t in cases])]
+    start_at = getattr(options, "start_at", None)
+    if start_at:
+        if start_at in ordered:
+            ordered = ordered[ordered.index(start_at):]
+        else:
+            print(f"WARNING: --start-at {start_at!r} not in ordered cases; running full list")
     if options.list:
         for t in ordered:
             c = cases[t]
@@ -896,6 +944,7 @@ def run(options: Any) -> tuple[int, dict[str, Any]]:
         _cb_bucket: str | None = None
         _cb_streak = 0
         for tool in logic_sel:
+            _per_case_hygiene()
             case = cases[tool]
             try:
                 guard.reopen_scratch_if_closed()

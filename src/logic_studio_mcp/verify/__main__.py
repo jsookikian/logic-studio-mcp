@@ -14,6 +14,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--only", action="append", help="run only these tools (repeatable or comma-separated)")
     p.add_argument("--module", action="append", help="run only cases from these case modules, e.g. cases_tracks")
     p.add_argument("--since-failed", action="store_true", help="rerun only tools that failed or were skipped in the last run")
+    p.add_argument("--start-at", metavar="CASE", help="resume run starting from this case name in ordered list")
     g = p.add_mutually_exclusive_group()
     g.add_argument("--stop-on-fail", action="store_true", help="stop at the first failing case")
     g.add_argument("--continue-on-fail", action="store_true", help="keep going after failures (default)")
