@@ -160,7 +160,9 @@ def create_session_player_track(player: str = "drummer", name: str | None = None
         if len(after) > len(before):
             break
         time.sleep(0.15)
-    new = [n for n in after if n not in before]
+    from collections import Counter as _Counter
+    _diff = _Counter(after) - _Counter(before)
+    new = list(_diff.elements())
     res["track_count_before"], res["track_count_after"] = len(before), len(after)
     if not new:
         res.update({"ok": False, "verified": False, "error": "no new track appeared"})

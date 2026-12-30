@@ -280,7 +280,8 @@ def _automation_visible(b: Any) -> bool | None:
     if "hide automation" in titles:
         return True
     if "show automation" in titles:
-        return False
+        # Logic Pro 11.2.2 keeps the title "Show Automation" and toggles its checkmark.
+        return bool(titles["show automation"]["checked"])
     if "show/hide automation" in titles:
         return bool(titles["show/hide automation"]["checked"])
     return None

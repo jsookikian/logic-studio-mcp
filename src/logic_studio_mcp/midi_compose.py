@@ -879,6 +879,9 @@ def _import_midi_live(p: Path, track_name: str | None, bar: int | None, beat: fl
     if bar is not None:
         from .regions import set_playhead
         result["playhead"] = set_playhead(int(bar), int(beat))
+    from collections import Counter as _Counter
+    before_tracks = track_names()
+    before_on_target = len(lane_regions(track_name)) if track_name else 0
     before = all_lane_counts()
     b, _ = fo._app()
     menu = fo.find_menu_bar_path(b, [["File", "Import", "MIDI File"], ["File", "Import", "MIDI File..."]])
@@ -891,17 +894,43 @@ def _import_midi_live(p: Path, track_name: str | None, bar: int | None, beat: fl
     result["panel"] = fo.choose_file_in_panel(b, dlg, p, ["Import", "Open", "Choose"])
     # Tempo / track-creation follow-ups: keep the project tempo and accept placement defaults.
     result["follow_ups"] = dismiss_follow_ups(b, ["No", "Keep", "Don't Import", "Don’t Import", "Import", "OK"], exclude=[dlg])
-    b.sleep(0.8)
+    b.sleep(0.6)
+    after_tracks = track_names()
+    created_tracks = list((_Counter(after_tracks) - _Counter(before_tracks)).elements())
     after = all_lane_counts()
     new_regions = {t: after.get(t, 0) - before.get(t, 0) for t in set(before) | set(after)
                    if after.get(t, 0) != before.get(t, 0)}
-    result["region_count_changes"] = new_regions
+    result["created_tracks"] = created_tracks
     if track_name:
+        cur_on_target = lane_regions(track_name)
+        if len(cur_on_target) <= before_on_target and created_tracks:
+            # Logic's File > Import > MIDI File... creates a new track for the MIDI file.
+            # Move the imported region onto the requested track_name and delete the temporary track.
+            from . import region_ops as _ro, tracks_mgmt as _tm
+            src_track = created_tracks[-1]
+            try:
+                _ro.copy_regions(tracks=[src_track], use_current_selection=False)
+                _ro.paste_regions(track=track_name, bar=int(bar or 1), beat=int(beat or 1))
+                b.sleep(0.25)
+                _tm.delete_track(src_track, confirm=True)
+                b.sleep(0.25)
+                result["moved_from_created_track"] = src_track
+            except Exception as e:
+                result["move_error"] = str(e)
         try:
-            result["regions_on_track"] = lane_regions(track_name)
+            cur_on_target = lane_regions(track_name)
+            result["regions_on_track"] = cur_on_target
         except Exception as e:
+            cur_on_target = []
             result["regions_on_track_error"] = str(e)
-    result["verified"] = any(v > 0 for v in new_regions.values())
+        after = all_lane_counts()
+        new_regions = {t: after.get(t, 0) - before.get(t, 0) for t in set(before) | set(after)
+                       if after.get(t, 0) != before.get(t, 0)}
+        result["region_count_changes"] = new_regions
+        result["verified"] = len(cur_on_target) > before_on_target
+    else:
+        result["region_count_changes"] = new_regions
+        result["verified"] = any(v > 0 for v in new_regions.values()) or bool(created_tracks)
     return result
 
 
