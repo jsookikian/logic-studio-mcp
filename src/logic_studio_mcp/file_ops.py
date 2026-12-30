@@ -1,0 +1,549 @@
+"""File-level Logic operations built from menu-bar AX presses and dialog AX: zero keystrokes.
+
+- import_audio_file(path, track_name=None, bar=None, beat=1, confirm=False):
+  select the track, move the playhead, then File > Import > Audio File... and
+  choose the file in the open panel.
+- export_all_tracks(output_dir, start_bar=None, end_bar=None, ...):
+  optionally set the cycle range, then File > Export > All Tracks as Audio Files...
+- save_channel_strip_setting(track_name, name, confirm=False) and
+  load_channel_strip_setting(track_name, setting, confirm=False) through the
+  channel strip Setting menu.
+- list_undo_history(): open Edit > Undo History, read its rows, close it.
+
+All state-changing tools default to a dry run (confirm=False) that returns the
+plan. Existing files are never overwritten unless overwrite=True, and then they
+are backed up first. Master is rejected.
+
+Not yet live-verified.
+"""
+from __future__ import annotations
+
+import shutil
+import time
+from pathlib import Path
+from typing import Any, Sequence
+
+from . import popup_menu as pm
+
+LIVE_VERIFIED = False
+AUDIO_EXTS = {".wav", ".wave", ".aif", ".aiff", ".mp3", ".m4a", ".caf", ".flac"}
+BACKUP_DIR = Path("~/logic-mcp-backups/file-ops")
+
+
+# ---------------------------------------------------------------------------
+# Pure planning helpers
+# ---------------------------------------------------------------------------
+
+def validate_audio_path(path: str) -> Path:
+    p = Path(str(path)).expanduser()
+    if p.suffix.lower() not in AUDIO_EXTS:
+        raise ValueError(f"Not a supported audio file ({sorted(AUDIO_EXTS)}): {p.name}")
+    if not p.is_file():
+        raise FileNotFoundError(f"Audio file not found: {p}")
+    return p.resolve()
+
+
+def plan_import(path: str, track_name: str | None, bar: int | None, beat: int = 1) -> dict[str, Any]:
+    p = validate_audio_path(path)
+    if bar is not None and int(bar) < 1:
+        raise ValueError("bar must be >= 1")
+    if int(beat) < 1:
+        raise ValueError("beat must be >= 1")
+    steps = []
+    if track_name:
+        if pm.norm(track_name) == "master":
+            raise ValueError("Master is read-only")
+        steps.append(f"Select track {track_name!r}")
+    if bar is not None:
+        steps.append(f"Move playhead to bar {int(bar)} beat {int(beat)} (Navigate > Go To > Position)")
+    steps += [
+        "File > Import > Audio File...",
+        f"Choose {p.name!r} in the open panel and press Open/Import",
+        "Dismiss any follow-up dialog (e.g. tempo information) with its default non-destructive button",
+        "Verify a new region named after the file appears on the target track",
+    ]
+    return {"file": str(p), "track": track_name, "bar": bar, "beat": beat, "steps": steps}
+
+
+def plan_export_tracks(output_dir: str, start_bar: int | None, end_bar: int | None,
+                       start_beat: int = 1, end_beat: int = 1) -> dict[str, Any]:
+    d = Path(str(output_dir)).expanduser()
+    if (start_bar is None) != (end_bar is None):
+        raise ValueError("Give both start_bar and end_bar, or neither")
+    if start_bar is not None:
+        if int(start_bar) < 1 or (int(end_bar), int(end_beat)) <= (int(start_bar), int(start_beat)):
+            raise ValueError("Export range must start at bar >= 1 and end after it starts")
+    existing = sorted(x.name for x in d.glob("*") if x.suffix.lower() in AUDIO_EXTS) if d.is_dir() else []
+    steps = []
+    if start_bar is not None:
+        steps.append(f"Set cycle range to bars {start_bar}.{start_beat} - {end_bar}.{end_beat}")
+    steps += [
+        "File > Export > All Tracks as Audio Files...",
+        "Set the destination folder in the save panel" if True else "",
+        "Enable 'Export Cycle Range Only' when a range is given" if start_bar is not None else "Export the full project length",
+        "Press Save/Export and wait for the files",
+        "Verify new audio files exist in the output folder",
+    ]
+    return {"output_dir": str(d), "range": None if start_bar is None else
+            {"start_bar": int(start_bar), "start_beat": int(start_beat), "end_bar": int(end_bar), "end_beat": int(end_beat)},
+            "existing_audio_files": existing, "steps": [s for s in steps if s]}
+
+
+def backup_existing(paths: Sequence[Path], tag: str) -> list[str]:
+    dest = BACKUP_DIR.expanduser() / f"{tag}-{int(time.time())}"
+    out = []
+    for p in paths:
+        if p.exists():
+            dest.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(p, dest / p.name)
+            out.append(str(dest / p.name))
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Live AX helpers
+# ---------------------------------------------------------------------------
+
+def _app() -> tuple[pm.AXBackend, Any]:
+    from .plugins import _get_logic_app
+    _, app = _get_logic_app(activate=True)
+    return pm.AXBackend(app), app
+
+
+def _menu_bar_item(b: pm.AXBackend, path: Sequence[str]) -> tuple[Any | None, list[str]]:
+    """Find a menu-bar item by path. Opens parent menus with AXPress so menuNeedsUpdate runs."""
+    mb = b.attr(b.app, "AXMenuBar")
+    level = b.children(mb)
+    item = None
+    opened: list[Any] = []
+    for i, seg in enumerate(path):
+        want = pm.norm(seg)
+        m = next((x for x in level if pm.norm(b.title(x)) == want), None)
+        if m is None:
+            m = next((x for x in level if pm.norm(b.title(x)).startswith(want)), None)
+        if m is None:
+            avail = [b.title(x) for x in level if b.title(x)]
+            for o in reversed(opened):
+                b.perform(o, "AXCancel")
+            return None, avail
+        item = m
+        if i < len(path) - 1:
+            b.perform(m, "AXPress")
+            b.sleep(0.25)
+            opened.append(m)
+            subs = b.children(m)
+            level = b.children(subs[0]) if subs else []
+    return item, []
+
+
+def _close_menu_bar(b: pm.AXBackend) -> None:
+    mb = b.attr(b.app, "AXMenuBar")
+    for m in b.children(mb):
+        for sub in b.children(m):
+            try:
+                b.perform(sub, "AXCancel", timeout=1.0)
+            except Exception:
+                pass
+
+
+def press_menu_bar_path(b: pm.AXBackend, path: Sequence[str]) -> dict[str, Any]:
+    item, avail = _menu_bar_item(b, path)
+    if item is None:
+        raise RuntimeError(f"Menu item {' > '.join(path)} not found. Available: {avail}")
+    title = b.title(item)
+    if b.attr(item, "AXEnabled") is False:
+        _close_menu_bar(b)
+        return {"path": list(path), "title": title, "enabled": False, "pressed": False}
+    b.perform(item, "AXPress")
+    b.sleep(0.5)
+    _close_menu_bar(b)
+    return {"path": list(path), "title": title, "enabled": True, "pressed": True}
+
+
+def find_menu_bar_path(b: pm.AXBackend, candidates: Sequence[Sequence[str]]) -> list[str] | None:
+    for c in candidates:
+        item, _ = _menu_bar_item(b, c)
+        _close_menu_bar(b)
+        if item is not None:
+            return list(c)
+    return None
+
+
+def _dialogs(b: pm.AXBackend) -> list[Any]:
+    out = []
+    for w in b.windows():
+        sub = str(b.attr(w, "AXSubrole") or "")
+        ident = str(b.attr(w, "AXIdentifier") or "")
+        if sub in ("AXDialog", "AXSystemDialog") or ident in ("open-panel", "save-panel"):
+            out.append(w)
+        for ch in b.children(w):
+            if b.role(ch) == "AXSheet":
+                out.append(ch)
+    return out
+
+
+def _wait_dialog(b: pm.AXBackend, timeout: float = 6.0, exclude: Sequence[Any] = ()) -> Any | None:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        for d in _dialogs(b):
+            if not any(d == e for e in exclude):
+                return d
+        b.sleep(0.15)
+    return None
+
+
+def _walk(b: pm.AXBackend, el: Any, depth: int = 10) -> list[Any]:
+    out = [el]
+    if depth <= 0:
+        return out
+    for c in b.children(el):
+        out.extend(_walk(b, c, depth - 1))
+    return out
+
+
+def _buttons(b: pm.AXBackend, dlg: Any) -> list[tuple[str, Any]]:
+    return [(b.title(n), n) for n in _walk(b, dlg) if b.role(n) == "AXButton"]
+
+
+def _press_button(b: pm.AXBackend, dlg: Any, titles: Sequence[str]) -> str | None:
+    want = [pm.norm(t) for t in titles]
+    for t, n in _buttons(b, dlg):
+        if pm.norm(t) in want and b.attr(n, "AXEnabled") is not False:
+            b.perform(n, "AXPress")
+            b.sleep(0.4)
+            return t
+    return None
+
+
+def _cancel_dialog(b: pm.AXBackend, dlg: Any) -> None:
+    _press_button(b, dlg, ["Cancel"])
+    try:
+        b.perform(dlg, "AXCancel", timeout=1.0)
+    except Exception:
+        pass
+
+
+def _find_named_row(b: pm.AXBackend, dlg: Any, filename: str) -> Any | None:
+    want = pm.norm(filename)
+    stem = pm.norm(Path(filename).stem)
+    rows = []
+    for n in _walk(b, dlg, 12):
+        if b.role(n) in ("AXRow", "AXCell", "AXTextField", "AXStaticText", "AXImage"):
+            vals = [b.attr(n, "AXValue"), b.title(n), b.attr(n, "AXDescription")]
+            txt = [pm.norm(v) for v in vals if isinstance(v, str)]
+            if want in txt or stem in txt:
+                rows.append(n)
+    return rows[0] if rows else None
+
+
+def choose_file_in_panel(b: pm.AXBackend, dlg: Any, path: Path, accept: Sequence[str]) -> dict[str, Any]:
+    """Select a file in an open panel without keystrokes.
+
+    Tries, in order: a filename text field (AXValue + AXConfirm), then selecting the
+    file's row in the browser. Then presses the accept button.
+    """
+    method = None
+    nodes = _walk(b, dlg, 12)
+    field = next((n for n in nodes if b.role(n) in ("AXTextField", "AXComboBox")
+                  and str(b.attr(n, "AXIdentifier") or "") in ("PathTextField",)), None)
+    if field is None:
+        field = next((n for n in nodes if b.role(n) == "AXTextField"
+                      and pm.norm(b.attr(n, "AXDescription") or "") in ("filename", "name", "path")), None)
+    if field is not None:
+        b.set_attr(field, "AXValue", str(path))
+        b.perform(field, "AXConfirm")
+        b.sleep(0.4)
+        method = "filename_field"
+    else:
+        row = _find_named_row(b, dlg, path.name)
+        if row is not None:
+            target = row
+            if b.role(row) == "AXCell":
+                par = b.attr(row, "AXParent")
+                target = par if par is not None and b.role(par) == "AXRow" else row
+            b.set_attr(target, "AXSelected", True)
+            b.sleep(0.3)
+            method = "browser_row"
+    if method is None:
+        _cancel_dialog(b, dlg)
+        raise pm.PopupMenuError(
+            "Could not select the file in the open panel without keystrokes (no filename field, file row not visible)")
+    pressed = _press_button(b, dlg, accept)
+    if pressed is None:
+        _cancel_dialog(b, dlg)
+        raise pm.PopupMenuError(f"None of the buttons {list(accept)} found in the panel")
+    return {"selection_method": method, "accept_button": pressed}
+
+
+def _regions_on_track(track: str | None) -> list[str]:
+    try:
+        from .regions import list_tracks_and_regions
+        data = list_tracks_and_regions()
+    except Exception:
+        return []
+    names: list[str] = []
+    for t in data.get("tracks", []) if isinstance(data, dict) else []:
+        if track and pm.norm(t.get("name")) != pm.norm(track) and pm.norm(track) not in pm.norm(t.get("name")):
+            continue
+        for r in t.get("regions", []) or []:
+            names.append(str(r.get("name") if isinstance(r, dict) else r))
+    return names
+
+
+# ---------------------------------------------------------------------------
+# Tools
+# ---------------------------------------------------------------------------
+
+def import_audio_file(path: str, track_name: str | None = None, bar: int | None = None, beat: int = 1,
+                      confirm: bool = False) -> dict[str, Any]:
+    """Import an audio file onto a track at a bar position (File > Import > Audio File...).
+
+    Dry run unless confirm=True. Not yet live-verified.
+    """
+    plan = plan_import(path, track_name, bar, beat)
+    if not confirm:
+        return {"ok": True, "dry_run": True, "plan": plan, "live_verified": LIVE_VERIFIED}
+    b, _app_el = _app()
+    result: dict[str, Any] = {"dry_run": False, "plan": plan, "live_verified": LIVE_VERIFIED}
+    if track_name:
+        from .architecture import _select_headers
+        result["selected"] = _select_headers(b.app, [track_name])
+    if bar is not None:
+        from .regions import set_playhead
+        result["playhead"] = set_playhead(int(bar), int(beat))
+    before = _regions_on_track(track_name)
+    menu = find_menu_bar_path(b, [["File", "Import", "Audio File"], ["File", "Import", "Audio File..."]])
+    if menu is None:
+        raise RuntimeError("File > Import > Audio File... not found")
+    result["menu"] = press_menu_bar_path(b, menu)
+    dlg = _wait_dialog(b)
+    if dlg is None:
+        raise RuntimeError("Import open panel did not appear")
+    result["panel"] = choose_file_in_panel(b, dlg, Path(plan["file"]), ["Open", "Import", "Add", "Choose"])
+    follow = _wait_dialog(b, timeout=2.0)
+    if follow is not None:
+        # e.g. "Import tempo information?" - decline so the project tempo is untouched.
+        result["follow_up_button"] = _press_button(b, follow, ["No", "Don't Import", "Cancel", "OK"])
+    b.sleep(0.8)
+    after = _regions_on_track(track_name)
+    stem = pm.norm(Path(plan["file"]).stem)
+    result["regions_before"] = len(before)
+    result["regions_after"] = len(after)
+    result["verified"] = len(after) > len(before) or any(stem in pm.norm(n) for n in after if n not in before)
+    result["ok"] = result["verified"]
+    return result
+
+
+def export_all_tracks(output_dir: str, start_bar: int | None = None, end_bar: int | None = None,
+                      start_beat: int = 1, end_beat: int = 1, confirm: bool = False,
+                      overwrite: bool = False) -> dict[str, Any]:
+    """Export every track as an audio file (File > Export > All Tracks as Audio Files...), optionally for a bar range.
+
+    Dry run unless confirm=True. Existing audio files in output_dir block the export unless
+    overwrite=True, in which case they are backed up first. Not yet live-verified.
+    """
+    plan = plan_export_tracks(output_dir, start_bar, end_bar, start_beat, end_beat)
+    out_dir = Path(plan["output_dir"])
+    if plan["existing_audio_files"] and not overwrite:
+        plan["blockers"] = ["output_dir already contains audio files; pass overwrite=True to back them up and continue"]
+    if not confirm:
+        return {"ok": "blockers" not in plan, "dry_run": True, "plan": plan, "live_verified": LIVE_VERIFIED}
+    if "blockers" in plan:
+        return {"ok": False, "dry_run": False, "plan": plan, "live_verified": LIVE_VERIFIED}
+    backups = []
+    if plan["existing_audio_files"]:
+        backups = backup_existing([out_dir / n for n in plan["existing_audio_files"]], "export-tracks")
+    out_dir.mkdir(parents=True, exist_ok=True)
+    result: dict[str, Any] = {"dry_run": False, "plan": plan, "backups": backups, "live_verified": LIVE_VERIFIED}
+    if start_bar is not None:
+        from .regions import set_cycle_range
+        result["cycle"] = set_cycle_range(int(start_bar), int(end_bar), enabled=True)
+    b, _ = _app()
+    menu = find_menu_bar_path(b, [["File", "Export", "All Tracks as Audio Files"],
+                                  ["File", "Export", "All Tracks as Audio Files..."]])
+    if menu is None:
+        raise RuntimeError("File > Export > All Tracks as Audio Files... not found")
+    before = {p.name for p in out_dir.iterdir()}
+    result["menu"] = press_menu_bar_path(b, menu)
+    dlg = _wait_dialog(b)
+    if dlg is None:
+        raise RuntimeError("Export dialog did not appear")
+    try:
+        if start_bar is not None:
+            for n in _walk(b, dlg, 10):
+                if b.role(n) == "AXCheckBox" and "cycle" in pm.norm(b.title(n) or b.attr(n, "AXDescription")):
+                    if not bool(b.attr(n, "AXValue")):
+                        b.perform(n, "AXPress")
+                        b.sleep(0.2)
+                    result["cycle_only_checkbox"] = bool(b.attr(n, "AXValue"))
+                    break
+        nodes = _walk(b, dlg, 12)
+        field = next((n for n in nodes if b.role(n) in ("AXTextField", "AXComboBox")
+                      and str(b.attr(n, "AXIdentifier") or "") == "PathTextField"), None)
+        if field is not None:
+            b.set_attr(field, "AXValue", str(out_dir))
+            b.perform(field, "AXConfirm")
+            b.sleep(0.4)
+            result["destination_method"] = "path_field"
+        else:
+            result["destination_method"] = "panel_default (path field not exposed)"
+        pressed = _press_button(b, dlg, ["Save", "Export", "OK"])
+        if pressed is None:
+            raise pm.PopupMenuError("Save/Export button not found in export dialog")
+        result["accept_button"] = pressed
+    except Exception:
+        _cancel_dialog(b, dlg)
+        raise
+    deadline = time.monotonic() + 180.0
+    while time.monotonic() < deadline:
+        if not _dialogs(b):
+            break
+        b.sleep(0.5)
+    new = sorted(p.name for p in out_dir.iterdir() if p.name not in before and p.suffix.lower() in AUDIO_EXTS)
+    result["new_files"] = new
+    result["verified"] = bool(new)
+    result["ok"] = bool(new)
+    return result
+
+
+# ---------------- Channel strip settings ----------------
+
+def _setting_button(track_name: str) -> tuple[pm.AXBackend, Any, str]:
+    from .architecture import _find_strip_child, _get_strip_for_track, _reject_master
+    _reject_master(track_name)
+    app, strip, resolved = _get_strip_for_track(track_name)
+    _reject_master(resolved)
+    btn = _find_strip_child(strip, "setting", "AXButton")
+    if btn is None:
+        raise RuntimeError(f"'setting' button not found on channel strip for {resolved!r}")
+    return pm.AXBackend(app), btn, resolved
+
+
+def list_channel_strip_settings(track_name: str) -> dict[str, Any]:
+    """List the channel strip Setting menu (commands and saved settings) for a track. Read-only. Not yet live-verified."""
+    b, btn, resolved = _setting_button(track_name)
+    r = pm.read_popup(b, btn, probe_submenus=True)
+    return {"track": resolved, "items": r["items"], "checked": [pm.path_str(p) for p in r["checked_paths"]],
+            "menu_closed": r["menu_closed"], "live_verified": LIVE_VERIFIED}
+
+
+def load_channel_strip_setting(track_name: str, setting: str | Sequence[str], confirm: bool = False) -> dict[str, Any]:
+    """Load a saved Channel Strip Setting by its menu path in the strip's Setting menu.
+
+    Dry run unless confirm=True. Verifies by comparing the insert chain before and after.
+    Not yet live-verified.
+    """
+    b, btn, resolved = _setting_button(track_name)
+    from .advanced import _read_plugin_names
+    before_plugins = _read_plugin_names(resolved)
+    if not confirm:
+        r = pm.read_popup(b, btn, probe_submenus=True)
+        matched, err = None, None
+        try:
+            matched = pm.path_str(pm.match_path(r["items"], setting)["path"])
+        except ValueError as exc:
+            err = str(exc)
+        return {"track": resolved, "dry_run": True, "requested": setting, "matched": matched, "error": err,
+                "available": [it["path_str"] for it in r["items"]], "plugins_before": before_plugins,
+                "live_verified": LIVE_VERIFIED}
+    sel = pm.select_popup_path(b, btn, setting, verify=False, probe_submenus=True)
+    b.sleep(0.5)
+    after_plugins = _read_plugin_names(resolved)
+    return {"track": resolved, "dry_run": False, "requested": setting, "matched": pm.path_str(sel.get("matched_path")),
+            "plugins_before": before_plugins, "plugins_after": after_plugins,
+            "changed": before_plugins != after_plugins, "live_verified": LIVE_VERIFIED,
+            "note": "Insert chain read back; an unchanged chain can still be correct if the setting has the same plugins."}
+
+
+def save_channel_strip_setting(track_name: str, name: str, confirm: bool = False, overwrite: bool = False) -> dict[str, Any]:
+    """Save a track's channel strip as a Channel Strip Setting (Setting menu > Save Channel Strip Setting As...).
+
+    Dry run unless confirm=True. Not yet live-verified.
+    """
+    name = str(name).strip()
+    if not name or "/" in name or ":" in name:
+        raise ValueError("Setting name must be non-empty and contain no '/' or ':'")
+    b, btn, resolved = _setting_button(track_name)
+    plan = {"track": resolved, "name": name,
+            "steps": ["Open the channel strip Setting menu", "Press 'Save Channel Strip Setting As...'",
+                      "Set the name in the save panel and press Save", "Verify the setting appears in the Setting menu"]}
+    if not confirm:
+        r = pm.read_popup(b, btn, probe_submenus=True)
+        plan["existing_menu_items"] = [it["path_str"] for it in r["items"]]
+        return {"dry_run": True, "plan": plan, "live_verified": LIVE_VERIFIED}
+    menu, _ = pm.open_popup(b, btn)
+    items = pm.walk_menu(b, menu)
+    target = next((it for it in items if pm.norm(it["title"]).startswith("save channel strip setting")), None)
+    if target is None:
+        pm.close_menus(b)
+        raise RuntimeError(f"'Save Channel Strip Setting As...' not found. Items: {[it['title'] for it in items]}")
+    b.perform(target["_el"], "AXPress")
+    b.sleep(0.6)
+    pm.close_menus(b)
+    dlg = _wait_dialog(b)
+    if dlg is None:
+        raise RuntimeError("Save Channel Strip Setting panel did not appear")
+    nodes = _walk(b, dlg, 10)
+    field = next((n for n in nodes if b.role(n) == "AXTextField"
+                  and str(b.attr(n, "AXIdentifier") or "") == "saveAsNameTextField"), None)
+    if field is None:
+        field = next((n for n in nodes if b.role(n) == "AXTextField"), None)
+    if field is None:
+        _cancel_dialog(b, dlg)
+        raise RuntimeError("Name field not found in the save panel")
+    b.set_attr(field, "AXValue", name)
+    b.sleep(0.2)
+    if _press_button(b, dlg, ["Save"]) is None:
+        _cancel_dialog(b, dlg)
+        raise RuntimeError("Save button not found")
+    repl = _wait_dialog(b, timeout=1.5, exclude=[dlg])
+    replaced = False
+    if repl is not None:
+        if overwrite:
+            replaced = _press_button(b, repl, ["Replace"]) is not None
+        else:
+            _cancel_dialog(b, repl)
+            _cancel_dialog(b, dlg)
+            return {"ok": False, "dry_run": False, "plan": plan, "error": "A setting with this name exists; pass overwrite=True to replace it",
+                    "live_verified": LIVE_VERIFIED}
+    b.sleep(0.5)
+    after = pm.read_popup(b, btn, probe_submenus=True)
+    present = any(pm.norm(it["title"]) == pm.norm(name) or pm.norm(it["title"]) == pm.norm(name + ".cst") for it in after["items"])
+    return {"ok": present, "dry_run": False, "plan": plan, "replaced": replaced, "verified": present,
+            "menu_items_after": [it["path_str"] for it in after["items"]], "live_verified": LIVE_VERIFIED}
+
+
+# ---------------- Undo history ----------------
+
+def list_undo_history(close: bool = True) -> dict[str, Any]:
+    """Open Edit > Undo History, read the listed steps, and close the window. Read-only. Not yet live-verified."""
+    b, _ = _app()
+    before = set(map(id, b.windows()))
+    menu = find_menu_bar_path(b, [["Edit", "Undo History"], ["Edit", "Undo History..."]])
+    if menu is None:
+        raise RuntimeError("Edit > Undo History not found")
+    press_menu_bar_path(b, menu)
+    win = None
+    for _ in range(30):
+        win = next((w for w in b.windows() if id(w) not in before or "undo" in pm.norm(b.attr(w, "AXTitle"))), None)
+        if win is not None:
+            break
+        b.sleep(0.1)
+    if win is None:
+        raise RuntimeError("Undo History window did not open")
+    steps = []
+    for n in _walk(b, win, 10):
+        if b.role(n) == "AXRow":
+            texts = [str(b.attr(c, "AXValue") or b.title(c) or "") for c in _walk(b, n, 3)
+                     if b.role(c) in ("AXStaticText", "AXTextField")]
+            texts = [t for t in texts if t]
+            steps.append({"text": " | ".join(texts), "selected": bool(b.attr(n, "AXSelected"))})
+    closed = False
+    if close:
+        btn = b.attr(win, "AXCloseButton")
+        if btn is not None:
+            b.perform(btn, "AXPress")
+            b.sleep(0.3)
+            closed = not any(w == win for w in b.windows())
+    return {"steps": steps, "count": len(steps), "closed": closed, "live_verified": LIVE_VERIFIED}
+

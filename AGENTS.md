@@ -133,3 +133,18 @@ Things to check when verifying them live, on a scratch project only:
 - Template creation: whether Edit > Select > All selects regions in the Tracks area, whether Edit > Delete removes them, and the layout of the File > Save as Template dialog.
 - Markers: whether Marker List name, position and length cells accept `AXValue`, and whether Navigate > Other > Delete Marker or Edit > Delete removes the selected marker.
 - Organization: the exact palette swatches for brown/tan, navy, grey and slate, the icon names, and stack creation order.
+
+## Popup-menu pattern
+
+When Logic hides a control's value from accessibility, open the control's popup menu and read or press its items. `popup_menu.py` provides `open_popup`, `read_popup`, `walk_menu`, `select_popup_path` and `close_menus` for this. Close menus with `AXCancel`, never with a keystroke. `docs/UI_PARITY.md` tracks which Logic UI capabilities are covered.
+
+Added to the live-unverified list (see `docs/UI_PARITY.md`):
+
+- `get_track_io` (now menu-based), `list_track_io_options`
+- `set_track_input`, `set_track_output` (now menu-based; MCU versions kept as `set_track_input_mcu`, `set_track_output_mcu`)
+- `set_send_destination`
+- `import_audio_file`, `export_all_tracks`
+- `list_channel_strip_settings`, `load_channel_strip_setting`, `save_channel_strip_setting`
+- `list_undo_history`
+
+When verifying them live, on a scratch project only, check: that the Input/Output slot buttons open their menus with `AXPress`; that submenu children are exposed (or need `probe_submenus` hovering); that the open and save panels let a file or folder be chosen through a text field or browser row without keystrokes; and the exact menu titles for import, export and channel strip settings.

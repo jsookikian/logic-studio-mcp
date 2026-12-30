@@ -396,9 +396,17 @@ def toggle_send_bypass(track_name: str, send_index_or_bus: int | str, bypassed: 
 
 
 @mcp.tool()
-def get_track_io(track_name: str) -> dict[str, Any]:
-    """Read a track's Input, Output, and channel mode (Mono/Stereo) from its Mixer channel strip."""
-    return _get_track_io(track_name=track_name)
+def get_track_io(track_name: str, include_choices: bool = False) -> dict[str, Any]:
+    """Read a track's Input, Output and channel format by opening the channel-strip Input/Output slot popup menus and reading the checked menu item (AXMenuItemMarkChar), then closing the menus with AXCancel. Logic often hides the assignment from the slot button's accessibility description, but the popup menu exposes it. Also returns the slot descriptions and, with include_choices=True, every available choice. Zero keystrokes. Not yet live-verified."""
+    from .track_io import get_track_io as _get_track_io_menu
+    return _get_track_io_menu(track_name=track_name, include_choices=include_choices)
+
+
+@mcp.tool()
+def list_track_io_options(track_name: str, which: str = "both") -> dict[str, Any]:
+    """List every Input and/or Output choice (which='both'|'input'|'output') in a track's slot popup menus, with the current checked choice. Read-only, zero keystrokes. Not yet live-verified."""
+    from .track_io import list_track_io_options as _f
+    return _f(track_name=track_name, which=which)
 
 
 # --- Phase 4: Multi-Tune Rehearsal Markers (3) ---
@@ -619,15 +627,78 @@ def remove_plugin(track_name: str, slot_or_name: str | int) -> dict[str, Any]:
 
 
 @mcp.tool()
-def set_track_output(track_name: str, output: str) -> dict[str, Any]:
-    """Set a track output via MCU Track shortcut and V-Pot push, verified by Inspector AX."""
+def set_track_output(track_name: str, path: str | list[str] | None = None, confirm: bool = True, output: str | None = None) -> dict[str, Any]:
+    """Set a track output by choosing it in the Output slot popup menu (e.g. 'Stereo Output', 'Bus > Bus 12', 'Output 3-4', 'No Output'), zero keystrokes. confirm=False returns a dry-run plan. Verifies by reopening the menu and reading the checked item. Rejects Master. Not yet live-verified."""
+    from .track_io import set_track_output as _f
+    return _f(track_name=track_name, path=path, confirm=confirm, output=output)
+
+
+@mcp.tool()
+def set_track_input(track_name: str, path: str | list[str] | None = None, confirm: bool = True, input_source: str | None = None) -> dict[str, Any]:
+    """Set a track input by choosing it in the Input slot popup menu (e.g. 'Input 3', 'Input 3-4', 'Bus > Bus 5'), zero keystrokes. confirm=False returns a dry-run plan. Verifies by reopening the menu and reading the checked item. Rejects Master. Not yet live-verified."""
+    from .track_io import set_track_input as _f
+    return _f(track_name=track_name, path=path, confirm=confirm, input_source=input_source)
+
+
+@mcp.tool()
+def set_track_output_mcu(track_name: str, output: str) -> dict[str, Any]:
+    """Legacy: set a track output via MCU Track shortcut and V-Pot push, verified by Inspector AX. Prefer set_track_output."""
     return _set_track_output(track_name=track_name, output=output)
 
 
 @mcp.tool()
-def set_track_input(track_name: str, input_source: str) -> dict[str, Any]:
-    """Set a track input via MCU Track shortcut and V-Pot push, verified by Inspector AX."""
+def set_track_input_mcu(track_name: str, input_source: str) -> dict[str, Any]:
+    """Legacy: set a track input via MCU Track shortcut and V-Pot push, verified by Inspector AX. Prefer set_track_input."""
     return _set_track_input(track_name=track_name, input_source=input_source)
+
+
+@mcp.tool()
+def set_send_destination(track_name: str, slot: int, bus: str | int, confirm: bool = False) -> dict[str, Any]:
+    """Change the bus an existing send slot (1..8) points to, via the Inspector send-slot popup menu. Dry run unless confirm=True. Verifies the slot's bus afterwards. Rejects Master. Not yet live-verified."""
+    from .track_io import set_send_destination as _f
+    return _f(track_name=track_name, slot=slot, bus=bus, confirm=confirm)
+
+
+@mcp.tool()
+def import_audio_file(path: str, track_name: str | None = None, bar: int | None = None, beat: int = 1, confirm: bool = False) -> dict[str, Any]:
+    """Import an audio file onto a track (optionally selecting track_name and moving the playhead to bar/beat first) via File > Import > Audio File... and the open panel, zero keystrokes. Dry run unless confirm=True. Verifies a new region appeared. Not yet live-verified."""
+    from .file_ops import import_audio_file as _f
+    return _f(path=path, track_name=track_name, bar=bar, beat=beat, confirm=confirm)
+
+
+@mcp.tool()
+def export_all_tracks(output_dir: str, start_bar: int | None = None, end_bar: int | None = None, start_beat: int = 1, end_beat: int = 1, confirm: bool = False, overwrite: bool = False) -> dict[str, Any]:
+    """Export every track as an audio file via File > Export > All Tracks as Audio Files..., optionally limiting to a bar range (cycle range + 'Export Cycle Range Only'). Dry run unless confirm=True. Refuses a folder that already has audio files unless overwrite=True (then backs them up). Verifies new files appeared. Not yet live-verified."""
+    from .file_ops import export_all_tracks as _f
+    return _f(output_dir=output_dir, start_bar=start_bar, end_bar=end_bar, start_beat=start_beat, end_beat=end_beat, confirm=confirm, overwrite=overwrite)
+
+
+@mcp.tool()
+def list_channel_strip_settings(track_name: str) -> dict[str, Any]:
+    """List the channel strip Setting menu for a track (commands and saved settings). Read-only. Not yet live-verified."""
+    from .file_ops import list_channel_strip_settings as _f
+    return _f(track_name=track_name)
+
+
+@mcp.tool()
+def load_channel_strip_setting(track_name: str, setting: str | list[str], confirm: bool = False) -> dict[str, Any]:
+    """Load a saved Channel Strip Setting by its path in the strip's Setting menu. Dry run unless confirm=True. Reads the insert chain before and after. Rejects Master. Not yet live-verified."""
+    from .file_ops import load_channel_strip_setting as _f
+    return _f(track_name=track_name, setting=setting, confirm=confirm)
+
+
+@mcp.tool()
+def save_channel_strip_setting(track_name: str, name: str, confirm: bool = False, overwrite: bool = False) -> dict[str, Any]:
+    """Save a track's channel strip as a Channel Strip Setting named `name` (Setting menu > Save Channel Strip Setting As...). Dry run unless confirm=True. An existing setting is only replaced with overwrite=True. Verifies the setting appears in the menu. Not yet live-verified."""
+    from .file_ops import save_channel_strip_setting as _f
+    return _f(track_name=track_name, name=name, confirm=confirm, overwrite=overwrite)
+
+
+@mcp.tool()
+def list_undo_history(close: bool = True) -> dict[str, Any]:
+    """Open Edit > Undo History, read the listed undo steps, and close the window. Read-only. Not yet live-verified."""
+    from .file_ops import list_undo_history as _f
+    return _f(close=close)
 
 
 @mcp.tool()
