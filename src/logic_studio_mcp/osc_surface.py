@@ -947,8 +947,17 @@ class TouchOSCController:
         value: float,
         display_addr: str | None = None,
     ) -> tuple[bool, float | None, str | None, str]:
-        """Send a 0..1 float to control_addr and prove Logic echoed it back."""
+        """Send a 0..1 float to control_addr and prove Logic echoed it back.
+
+        Logic does not echo when a control is sent its current (quantized) value;
+        if the cached value already matches target within tolerance, accept it.
+        """
         target = expected_landing(control_addr, value)
+        cur = self._latest_num(control_addr)
+        if cur is not None and abs(cur - target) <= CONTROL_ECHO_TOLERANCE:
+            disp = self._latest_text(display_addr) if display_addr else None
+            if display_addr is None or disp is not None:
+                return True, cur, disp, "already_at_target"
         seq = self.link.sequence()
         if not self.link.send(control_addr, [float(target)]):
             return False, None, None, "UDP send failed"
@@ -956,6 +965,9 @@ class TouchOSCController:
         self.link.wait_quiet(after_seq=seq, quiet_s=self.quiet_window_s, max_wait_s=self.quiet_max_s)
         disp = self._latest_text(display_addr) if display_addr else None
         if echo is None or echo.number is None:
+            cur_after = self._latest_num(control_addr)
+            if cur_after is not None and abs(cur_after - target) <= CONTROL_ECHO_TOLERANCE:
+                return True, cur_after, disp, "no_change_echo_matches"
             return False, None, disp, f"No echo received on {control_addr}"
         echoed = echo.number
         if abs(echoed - target) > CONTROL_ECHO_TOLERANCE:
@@ -971,13 +983,19 @@ class TouchOSCController:
         tolerance_ratio: float = 0.02,
         max_iters: int = 12,
     ) -> tuple[bool, float | None, str | None, str]:
-        """Binary-search 0..1 on control_addr until display_addr matches target_display."""
+        """Solve 0..1 on control_addr until display_addr matches target_display."""
         target_str = str(target_display).strip()
         target_num, target_unit = parse_display_number(target_str)
         if target_num is not None and math.isinf(target_num) and target_num < 0:
             return self._write_control_with_echo(control_addr, 0.0, display_addr)
         if target_num is None:
             return False, None, self._latest_text(display_addr), f"Non-numeric display target {target_str!r}"
+
+        tol = max(0.15 if target_unit == "dB" else 0.05, abs(target_num) * tolerance_ratio)
+        cur_disp = self._latest_text(display_addr)
+        cur_num_init, _ = parse_display_number(cur_disp)
+        if cur_num_init is not None and abs(cur_num_init - target_num) <= tol:
+            return True, self._latest_num(control_addr), cur_disp, "already_at_display"
 
         lo, hi = 0.0, 1.0
         ok_lo, _, disp_lo, detail_lo = self._write_control_with_echo(control_addr, lo, display_addr)
@@ -994,13 +1012,17 @@ class TouchOSCController:
             return False, None, disp_hi, "Could not parse echoed display numbers"
 
         increasing = num_hi >= num_lo
-        tol = max(0.15 if target_unit == "dB" else 0.05, abs(target_num) * tolerance_ratio)
         best_val: float | None = None
         best_disp: str | None = None
         best_err = float("inf")
 
-        for _ in range(max_iters):
-            mid = (lo + hi) * 0.5
+        for it in range(max_iters):
+            if it % 2 == 0 and num_hi != num_lo:
+                frac = (target_num - num_lo) / (num_hi - num_lo)
+                frac = max(0.05, min(0.95, frac))
+                mid = lo + frac * (hi - lo)
+            else:
+                mid = (lo + hi) * 0.5
             ok, echoed, disp, detail = self._write_control_with_echo(control_addr, mid, display_addr)
             if not ok:
                 return False, echoed, disp, detail
@@ -1016,8 +1038,10 @@ class TouchOSCController:
                 return True, echoed, disp, "display_confirmed"
             if (cur_num < target_num) == increasing:
                 lo = mid
+                num_lo = cur_num
             else:
                 hi = mid
+                num_hi = cur_num
 
         return (best_err <= tol * 2.0), best_val, best_disp, (
             "display_converged" if best_err <= tol * 2.0 else f"Did not converge to {target_str!r} (got {best_disp!r})"
