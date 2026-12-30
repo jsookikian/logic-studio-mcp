@@ -280,8 +280,10 @@ def set_automation_mode(track_name: str, mode: str) -> dict[str, Any]:
     finally:
         if did_select:
             try:
-                mcu._send_button(0x2A)
-                time.sleep(0.08)
+                from .routing import _is_mcu_mixer_names, _ensure_mcu_mixer_names
+                st_cur = mcu.get_mixer_state(wait_s=0.15)
+                if not _is_mcu_mixer_names(st_cur):
+                    _ensure_mcu_mixer_names(mcu, wait_s=0.3)
             except Exception:
                 pass
         if own:
@@ -307,29 +309,11 @@ def set_automation_mode(track_name: str, mode: str) -> dict[str, Any]:
     return out
 
 
-def _find_mcu_channel(mcu: LogicMcu, track_name: str, max_banks: int = 5) -> int:
-    """Bank Mackie Control to locate track_name (exact, prefix, or 6-char LCD abbreviation) and return 1-based channel 1..8.
-
-    Refuses ambiguity when multiple channels tie for the best match.
-    """
-    from .mcu import resolve_mcu_channel_in_bank
-    from .routing import _ensure_mcu_mixer_names
-    st = _ensure_mcu_mixer_names(mcu, wait_s=0.5)
-    hit = resolve_mcu_channel_in_bank(st["channels"], track_name)
-    if hit is not None:
-        return hit
-    prev_names = [c["name"] for c in st["channels"]]
-    for direction in ("left", "right"):
-        for _ in range(max_banks):
-            st = mcu.bank_channels(direction, step=8)
-            hit = resolve_mcu_channel_in_bank(st["channels"], track_name)
-            if hit is not None:
-                return hit
-            cur_names = [c["name"] for c in st["channels"]]
-            if cur_names == prev_names:
-                break
-            prev_names = cur_names
-    raise ValueError(f"Track {track_name!r} not found across Mackie Control banks")
+def _find_mcu_channel(mcu: LogicMcu, track_name: str, max_banks: int = 8) -> int:
+    """Locate track_name across ALL Mackie Control banks, refusing cross-bank ambiguity. Returns 1..8."""
+    from .mcu import find_mcu_channel_for_track
+    ch, _moved = find_mcu_channel_for_track(mcu, track_name, max_banks=max_banks)
+    return ch
 
 
 @with_preconditions(Preconditions(transport_stopped=True, restore_transport=False, focus_main_window=True, preserve_windows=True, mcu_mixer_view=True))
@@ -379,27 +363,43 @@ def write_fader_ride(
 
     # Locate channel on MCU before arming automation
     ch_num = _find_mcu_channel(mcu, track_name)
-    idx = ch_num - 1
 
     # Position playhead and arm automation mode
     set_playhead(start_bar, 1)
     set_automation_mode(track_name, mode)
 
+    # Freshly verify channel mapping & snapshot Master right before touching fader
+    pre_st = mcu.verify_channel_for_fader_write(ch_num, expected_track=track_name)
+    master_before = int((pre_st.get("master_readonly") or {}).get("fader_raw", 0))
+
     updates_sent = 0
-    touch_note = Note.FADER_TOUCH + idx
     try:
-        mcu.transport("play")
-        t0 = time.monotonic()
-        mcu._send(bytes([0x90, touch_note, 0x7F]))
-        # Send the initial endpoint immediately on touch so the start level is captured cleanly.
+        # Touch & pre-position fader to start level BEFORE starting transport so bar start_bar
+        # captures the exact start endpoint immediately without a pre-touch baseline lag.
         raw0 = mcu.fader_table.db_to_raw(sorted_pts[0][1])
-        mcu._send(bytes([0xE0 | idx, raw0 & 0x7F, (raw0 >> 7) & 0x7F]))
+        mcu.send_fader_touch(ch_num, True)
+        mcu.send_fader_raw(ch_num, raw0)
         updates_sent += 1
+        time.sleep(0.025)
+        # Start playback directly without the 0.4s get_mixer_state stall in mcu.transport("play")
+        mcu._send_button(Note.PLAY)
+        t0 = time.monotonic()
+        # Re-assert start endpoint right after play engages so Touch writes an event at start_bar
+        time.sleep(0.02)
+        mcu.send_fader_raw(ch_num, raw0)
+        updates_sent += 1
+        next_vertex = 1
         while True:
             elapsed = time.monotonic() - t0
             if elapsed >= total_dur:
                 break
             cur_bar = start_bar + elapsed / sec_per_bar
+            # Explicitly hit any interior vertex/extreme we reached or crossed so peaks/troughs are never skipped
+            while next_vertex < len(sorted_pts) - 1 and cur_bar >= sorted_pts[next_vertex][0]:
+                v_raw = mcu.fader_table.db_to_raw(sorted_pts[next_vertex][1])
+                mcu.send_fader_raw(ch_num, v_raw)
+                updates_sent += 1
+                next_vertex += 1
             # Linear interpolation across sorted_pts
             if cur_bar <= sorted_pts[0][0]:
                 db = sorted_pts[0][1]
@@ -413,24 +413,34 @@ def write_fader_ride(
                         db = d0 + (d1 - d0) * frac
                         break
             raw = mcu.fader_table.db_to_raw(db)
-            mcu._send(bytes([0xE0 | idx, raw & 0x7F, (raw >> 7) & 0x7F]))
+            mcu.send_fader_raw(ch_num, raw)
             updates_sent += 1
-            time.sleep(0.045)
-        # Ensure the final endpoint is written before releasing fader touch.
+            time.sleep(0.025)
+        # Flush any remaining interior vertices and hold final endpoint before stopping transport
+        while next_vertex < len(sorted_pts) - 1:
+            v_raw = mcu.fader_table.db_to_raw(sorted_pts[next_vertex][1])
+            mcu.send_fader_raw(ch_num, v_raw)
+            updates_sent += 1
+            next_vertex += 1
         raw_end = mcu.fader_table.db_to_raw(sorted_pts[-1][1])
-        mcu._send(bytes([0xE0 | idx, raw_end & 0x7F, (raw_end >> 7) & 0x7F]))
+        mcu.send_fader_raw(ch_num, raw_end)
         updates_sent += 1
-        time.sleep(0.04)
+        time.sleep(0.06)
+        # Stop transport BEFORE releasing fader touch so Touch mode does not write a trailing return-to-baseline jump.
+        mcu.transport("stop")
     finally:
-        try:
-            mcu._send(bytes([0x90, touch_note, 0x00]))
-        except Exception:
-            pass
         try:
             mcu.transport("stop")
         except Exception:
             pass
+        try:
+            mcu.send_fader_touch(ch_num, False)
+        except Exception:
+            pass
         restored = set_automation_mode(track_name, restore_mode)
+
+    # Freshly verify Master did not move during the ride (fails loudly if it did)
+    mcu.assert_master_unchanged(master_before, context=f"write_fader_ride({track_name!r})")
 
     return {
         "track": track_name,
@@ -444,6 +454,7 @@ def write_fader_ride(
         "write_mode": mode,
         "restored_mode": restored["after"],
         "restore_verified": restored["verified"],
+        "master_unchanged": True,
     }
 
 
@@ -549,10 +560,11 @@ def write_send_ride(
             raise RuntimeError("MCU Flip did not engage in Send view")
         set_playhead(int(start), 1)
         mode_set = set_automation_mode(nm, "Touch")
-        touch = Note.FADER_TOUCH + idx
+        pre_master_st = mcu.get_mixer_state(wait_s=0.15)
+        master_before_send = int((pre_master_st.get("master_readonly") or {}).get("fader_raw", 0))
         mcu.transport("play")
         t0 = time.monotonic()
-        mcu._send(bytes([0x90, touch, 0x7F]))
+        mcu.send_fader_touch(ch_num, True, allow_flip=True)
         total = (end - start) * sec_per_bar
         try:
             while True:
@@ -561,20 +573,24 @@ def write_send_ride(
                     break
                 db = interp(start + el / sec_per_bar)
                 raw = 0 if db <= -60 else int(mcu.fader_table.db_to_raw(db))
-                mcu._send(bytes([0xE0 | idx, raw & 0x7F, (raw >> 7) & 0x7F]))
+                mcu.send_fader_raw(ch_num, raw, allow_flip=True)
                 updates += 1
                 time.sleep(0.033)
         finally:
-            mcu._send(bytes([0x90, touch, 0x00]))
+            mcu.send_fader_touch(ch_num, False, allow_flip=True)
             time.sleep(0.08)
             mcu.transport("stop")
             time.sleep(0.1)
+        mcu.assert_master_unchanged(master_before_send, context=f"write_send_ride({track_name!r}, slot={slot})")
     except Exception as exc:
+        from .mcu import MasterFaderMovedError, MasterWriteRefusedError
+        if isinstance(exc, (MasterFaderMovedError, MasterWriteRefusedError)):
+            raise
         error = str(exc)
     finally:
         try:
-            if idx is not None:
-                mcu._send(bytes([0x90, Note.FADER_TOUCH + idx, 0x00]))
+            if ch_num is not None:
+                mcu.send_fader_touch(ch_num, False, allow_flip=True)
             mcu.transport("stop")
         except Exception:
             pass

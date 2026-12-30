@@ -140,7 +140,7 @@ def set_fader_db(channel: int, db: float, track_name: str | None = None) -> dict
         out["route"] = "inspector_ax"
         return out
     try:
-        res = _mcu.set_fader_db(channel=channel, db=db)
+        res = _mcu.set_fader_db(channel=channel, db=db, expected_track=track_name)
         res["route"] = "mcu"
         if fb and track_name:
             mcu_db = (res.get("strip") or {}).get("fader_db")
@@ -152,7 +152,10 @@ def set_fader_db(channel: int, db: float, track_name: str | None = None) -> dict
                     out["route"] = "inspector_ax"
                     return out
         return res
-    except Exception:
+    except Exception as _exc:
+        from .mcu import MasterFaderMovedError, MasterWriteRefusedError
+        if isinstance(_exc, (MasterFaderMovedError, MasterWriteRefusedError)):
+            raise
         if fb and track_name:
             from .routing import set_inspector_fader_db
             out = set_inspector_fader_db(track_name, db)

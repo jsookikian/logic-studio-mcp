@@ -317,6 +317,12 @@ class CoreMidiVirtualPort:
     def send(self, data: bytes) -> None:
         if self._closed or not data:
             return
+        # Lowest-layer hard guard: never transmit MCU Master fader (0xE8) or Master touch (0x70).
+        b0 = data[0]
+        if ((b0 & 0xF0) == 0xE0 and (b0 & 0x0F) >= 8) or (
+            (b0 & 0xF0) in (0x80, 0x90) and len(data) >= 2 and data[1] == 0x70
+        ):
+            raise ValueError(f"Refusing to transmit MCU Master fader/touch MIDI: {bytes(data).hex()}")
         with self._lock:
             if self._closed:
                 return
@@ -453,6 +459,12 @@ class McuDaemonServer:
                 return {"ok": True, "state": self.state.to_dict()}
         if cmd == "send":
             raw = bytes.fromhex(str(req.get("hex") or ""))
+            if raw:
+                b0 = raw[0]
+                if ((b0 & 0xF0) == 0xE0 and (b0 & 0x0F) >= 8) or (
+                    (b0 & 0xF0) in (0x80, 0x90) and len(raw) >= 2 and raw[1] == 0x70
+                ):
+                    return {"ok": False, "error": f"Refusing to send MCU Master fader/touch MIDI: {raw.hex()}"}
             if self._port is not None and raw:
                 self._port.send(raw)
             return {"ok": True, "sent": len(raw)}

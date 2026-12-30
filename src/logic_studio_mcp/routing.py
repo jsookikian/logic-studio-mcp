@@ -243,33 +243,9 @@ def _ensure_mcu_mixer_names(mcu: Any, wait_s: float = 0.5) -> dict[str, Any]:
 
 
 def _locate_mcu_channel(mcu: Any, track_name: str) -> tuple[int, int]:
-    """Return (1-based visible channel, banks moved right) for track_name. Banks right if needed."""
-    q = _norm(track_name)
-    moved = 0
-
-    from .mcu import resolve_mcu_channel_in_bank
-
-    def match(st: dict[str, Any]) -> int | None:
-        return resolve_mcu_channel_in_bank(st["channels"], track_name)
-
-    # Ensure LCD is showing multi-channel mixer track names without blindly toggling Pan out of multi-channel mode.
-    st = _ensure_mcu_mixer_names(mcu)
-    hit = match(st)
-    if hit:
-        return hit, 0
-    for _ in range(4):
-        st = mcu.bank_channels("right", step=8)
-        moved += 1
-        hit = match(st)
-        if hit:
-            return hit, moved
-    for _ in range(moved + 4):
-        st = mcu.bank_channels("left", step=8)
-        moved -= 1
-        hit = match(st)
-        if hit:
-            return hit, moved
-    raise ValueError(f"Track {track_name!r} not found on Mackie Control banks")
+    """Return (1-based visible channel, net banks moved right) for track_name across ALL banks."""
+    from .mcu import find_mcu_channel_for_track
+    return find_mcu_channel_for_track(mcu, track_name, max_banks=8)
 
 
 def _goto_send_level_page(mcu: Any) -> str:
@@ -325,15 +301,18 @@ def _restore_mcu_view(mcu: Any, banks_moved: int) -> dict[str, Any]:
 
 
 def _move_flipped_fader(mcu: Any, idx: int, raw: int) -> None:
-    if idx == 8:
-        raise ValueError("Master fader is strictly read-only")
-    touch = 0x68 + idx
-    mcu._send(bytes([0x90, touch, 0x7F]))
+    if not (0 <= idx <= 7):
+        raise ValueError("channel index must be 0..7 (Master fader is strictly read-only)")
+    ch = idx + 1
+    pre_st = mcu.get_mixer_state(wait_s=0.15)
+    master_before = int((pre_st.get("master_readonly") or {}).get("fader_raw", 0))
+    mcu.send_fader_touch(ch, True, allow_flip=True)
     time.sleep(0.03)
-    mcu._send(bytes([0xE0 | idx, raw & 0x7F, (raw >> 7) & 0x7F]))
+    mcu.send_fader_raw(ch, raw, allow_flip=True)
     time.sleep(0.05)
-    mcu._send(bytes([0x90, touch, 0x00]))
+    mcu.send_fader_touch(ch, False, allow_flip=True)
     time.sleep(0.22)
+    mcu.assert_master_unchanged(master_before, context=f"_move_flipped_fader(ch={ch})")
 
 
 def _read_send(track_name: str, send_index_or_bus: int | str) -> tuple[str, dict[str, Any]]:
@@ -1427,6 +1406,9 @@ def set_inspector_fader_db(track_name: str, db: float) -> dict[str, Any]:
         raise ValueError("Master fader is strictly read-only")
     target = max(-96.0, min(6.0, float(db)))
     _, insp, matched = _inspector_strip(track_name)
+    if matched.strip().lower() == "master":
+        from .mcu import MasterWriteRefusedError
+        raise MasterWriteRefusedError("Master fader is strictly read-only")
     fader = next((c for c in _children(insp) if _attr(c, "AXRole") == "AXSlider" and str(_attr(c, "AXDescription") or "").strip().lower() == "volume fader"), None)
     level = next((c for c in _children(insp) if _attr(c, "AXRole") == "AXTextField" and str(_attr(c, "AXDescription") or "").strip().lower() == "volume fader level"), None)
     if fader is None or level is None:

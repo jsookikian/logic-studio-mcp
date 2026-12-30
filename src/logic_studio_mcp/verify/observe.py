@@ -177,6 +177,11 @@ def mcu_state(wait_s: float = 0.25) -> dict[str, Any]:
 
 def master_fader() -> dict[str, Any]:
     m = mcu()
+    if getattr(m, "_use_daemon", False):
+        try:
+            m._pull_daemon_state()
+        except Exception:
+            pass
     st = getattr(m, "state", None)
     if st is not None and getattr(st, "rx_count", 0) > 0:
         raw = int(st.faders[8])

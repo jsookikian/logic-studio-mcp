@@ -571,12 +571,18 @@ def check(name: str, kw: dict[str, Any], result: Any, before: dict[str, Any] | N
 
     if name == "write_fader_ride":
         # Read the written volume automation points in [start_bar, end_bar] via the Automation Event List
-        # and verify actual levels match the requested ride endpoints/range within tolerance.
+        # and verify actual levels match the nearest achievable step of Logic's 7-bit AEL volume table (<= 1 step).
         sb, eb = kw.get("start_bar"), kw.get("end_bar")
         req_pts = kw.get("points") or []
-        tol_db = 1.5
         try:
-            from .automation_ext import read_automation_points
+            from .automation_ext import read_automation_points, _db_to_fader, _fader_to_db
+
+            def _one_step_tol(target_db: float) -> float:
+                s = _db_to_fader(target_db)
+                lo = _fader_to_db(max(0, s - 1))
+                hi = _fader_to_db(min(127, s + 1))
+                cur = _fader_to_db(s)
+                return round(max(abs(target_db - lo), abs(hi - target_db), abs(hi - cur), abs(cur - lo)) + 0.05, 2)
             r = read_automation_points(
                 track_name=str(track),
                 parameter="volume",
@@ -637,11 +643,20 @@ def check(name: str, kw: dict[str, Any], result: Any, before: dict[str, Any] | N
                 req_end = sorted_req[-1][1]
                 req_min = min(d for _, d in sorted_req)
                 req_max = max(d for _, d in sorted_req)
-                # Touch mode writes a pre-ride baseline anchor at start_bar before fader touch engages (~50-100ms).
-                # Trim leading baseline points when a subsequent point matches req_start better.
+                start_tol = _one_step_tol(req_start)
+                end_tol = _one_step_tol(req_end)
+                min_tol = _one_step_tol(req_min)
+                max_tol = _one_step_tol(req_max)
+                # Touch mode may write a pre-ride baseline anchor at start_bar before fader touch registers (~25-80ms).
+                # Trim leading baseline points when a subsequent point hits req_start within 1 AEL step.
                 ride_dbs = list(parsed_dbs)
                 trimmed = 0
-                while trimmed < 3 and len(ride_dbs) >= 2 and abs(ride_dbs[0] - req_start) > tol_db and any(abs(x - req_start) <= tol_db for x in ride_dbs[1:4]):
+                while (
+                    trimmed < 3
+                    and len(ride_dbs) >= 2
+                    and abs(ride_dbs[0] - req_start) > start_tol
+                    and any(abs(x - req_start) <= start_tol for x in ride_dbs[1:4])
+                ):
                     ride_dbs.pop(0)
                     trimmed += 1
                 act_start = ride_dbs[0]
@@ -652,10 +667,21 @@ def check(name: str, kw: dict[str, Any], result: Any, before: dict[str, Any] | N
                 end_err = round(abs(act_end - req_end), 2)
                 min_err = round(abs(act_min - req_min), 2)
                 max_err = round(abs(act_max - req_max), 2)
-                level_ok = (start_err <= tol_db and end_err <= tol_db and min_err <= tol_db and max_err <= tol_db)
+                level_ok = (
+                    start_err <= start_tol
+                    and end_err <= end_tol
+                    and min_err <= min_tol
+                    and max_err <= max_tol
+                )
                 return _verdict(
                     name,
-                    {"start_db": req_start, "end_db": req_end, "min_db": req_min, "max_db": req_max, "tol_db": tol_db},
+                    {
+                        "start_db": req_start,
+                        "end_db": req_end,
+                        "min_db": req_min,
+                        "max_db": req_max,
+                        "tol_db": {"start": start_tol, "end": end_tol, "min": min_tol, "max": max_tol},
+                    },
                     {
                         "count": len(pts),
                         "actual_start_db": act_start,
@@ -664,13 +690,19 @@ def check(name: str, kw: dict[str, Any], result: Any, before: dict[str, Any] | N
                         "actual_max_db": act_max,
                         "start_err_db": start_err,
                         "end_err_db": end_err,
+                        "min_err_db": min_err,
+                        "max_err_db": max_err,
                         "sample": pts[:3] + (pts[-2:] if len(pts) > 3 else []),
                     },
                     "automation_event_list_ax",
                     True,
                     level_ok,
                     t0,
-                    note=None if level_ok else f"Ride levels outside +/-{tol_db} dB tolerance (start_err={start_err}, end_err={end_err}, min_err={min_err}, max_err={max_err})",
+                    note=None if level_ok else (
+                        f"Ride levels outside 1-step AEL tolerance "
+                        f"(start_err={start_err}/{start_tol}, end_err={end_err}/{end_tol}, "
+                        f"min_err={min_err}/{min_tol}, max_err={max_err}/{max_tol})"
+                    ),
                 )
             return _verdict(name, f"volume automation points in bars {sb}..{eb}", None,
                             "automation_event_list_ax", False, False, t0,

@@ -30,16 +30,47 @@ class Note:
     MUTE = 0x10
     SELECT = 0x18
     VPOT_PUSH = 0x20
+    SEND = 0x29
     PAN = 0x2A
     BANK_LEFT = 0x2E
     BANK_RIGHT = 0x2F
     CHANNEL_LEFT = 0x30
     CHANNEL_RIGHT = 0x31
+    FLIP = 0x32
     CYCLE = 0x56
     STOP = 0x5D
     PLAY = 0x5E
     RECORD = 0x5F
     FADER_TOUCH = 0x68  # + 0..7 (8 = Master, NEVER written)
+    MASTER_FADER_TOUCH = 0x70  # NEVER written
+
+
+class MasterWriteRefusedError(ValueError):
+    """Raised whenever any layer attempts to target the read-only Master fader/channel."""
+
+
+class MasterFaderMovedError(RuntimeError):
+    """Raised when the Master fader changes unexpectedly during a write (never silently reverted)."""
+
+
+def assert_not_master_midi(data: bytes) -> None:
+    """Lowest-layer hard guard: refuse any MIDI message that touches or moves the MCU Master fader."""
+    if not data:
+        return
+    b0 = data[0]
+    kind = b0 & 0xF0
+    # Pitchwheel on channel 8 (0xE8 = MCU Master fader) or any channel outside 0..7
+    if kind == 0xE0 and (b0 & 0x0F) >= 8:
+        raise MasterWriteRefusedError(
+            f"Refusing to send MCU pitchwheel on channel {(b0 & 0x0F) + 1} (0x{b0:02X}): "
+            "Master fader is strictly read-only"
+        )
+    # Note On/Off for Master fader touch (0x70 = FADER_TOUCH + 8)
+    if kind in (0x80, 0x90) and len(data) >= 2 and data[1] == Note.MASTER_FADER_TOUCH:
+        raise MasterWriteRefusedError(
+            f"Refusing to send MCU Master fader touch (0x{b0:02X} 0x{data[1]:02X}): "
+            "Master fader is strictly read-only"
+        )
 
 
 class FaderTable:
@@ -247,12 +278,14 @@ class LogicMcu:
 
     @_log.traced("mcu", "mcu.send", args=(0,), method=True)
     def _send(self, data: bytes) -> None:
+        raw = bytes(data)
+        assert_not_master_midi(raw)
         if self._use_daemon:
             from .mcu_daemon import daemon_rpc
-            daemon_rpc({"cmd": "send", "hex": bytes(data).hex()})
+            daemon_rpc({"cmd": "send", "hex": raw.hex()})
             return
         if self._midi_out is not None:
-            self._midi_out.send_message(list(data))
+            self._midi_out.send_message(list(raw))
 
     def _send_button(self, note: int, hold_s: float = 0.03) -> None:
         self._send(bytes([0x90, note, 0x7F]))
@@ -378,7 +411,7 @@ class LogicMcu:
 
     def _validate_channel(self, channel: int) -> int:
         if not 1 <= channel <= 8:
-            raise ValueError("channel must be 1..8 (Master fader is strictly read-only)")
+            raise MasterWriteRefusedError("channel must be 1..8 (Master fader is strictly read-only)")
         return channel - 1
 
     def _assert_assigned_channel(self, idx: int, st: dict[str, Any]) -> str:
@@ -388,25 +421,124 @@ class LogicMcu:
                 f"MCU channel {idx + 1} is empty/unassigned on the current bank; refusing to write "
                 f"(writing to an empty MCU slot can create an unwanted Empty track in Logic)."
             )
-        if name.lower() == "master":
-            raise ValueError("Master fader is strictly read-only")
+        nl = name.lower()
+        if nl == "master" or nl == "mst":
+            raise MasterWriteRefusedError("Master fader is strictly read-only")
         return name
 
-    def set_fader_db(self, channel: int, db: float) -> dict[str, Any]:
+    def _is_verified_mixer_state(self, st: dict[str, Any], *, allow_flip: bool = False) -> tuple[bool, str]:
+        """Return (ok, reason) verifying MCU is synced and showing real mixer track names (not alert/plugin/surround/flip)."""
+        if int(st.get("rx_messages", 0)) <= 0:
+            return False, "MCU has received 0 feedback messages"
+        row1 = str(st.get("lcd_row1") or "")
+        row2 = str(st.get("lcd_row2") or "")
+        if not row1.strip():
+            return False, "MCU LCD row1 is blank"
+        bad_r1 = ("Destination", "Plug", "Ins1", "parameter:", "Pan/Sur", "not found", "Standby", "WARNING")
+        if any(tok.lower() in row1.lower() for tok in bad_r1):
+            return False, f"MCU LCD row1 is not in mixer track-name view: {row1!r}"
+        bad_r2 = ("Angle", "Divers", "Spread", "CStrip", "Ang/Dv")
+        if any(tok.lower() in row2.lower() for tok in bad_r2):
+            return False, f"MCU LCD row2 is not in mixer track-name view: {row2!r}"
+        names = [str(ch.get("name") or "").strip() for ch in st.get("channels", [])]
+        if len(names) >= 2 and names[0] == "Pan" and names[1] in ("-", ""):
+            return False, f"MCU LCD is in single-channel Pan view: {row1!r}"
+        if not allow_flip:
+            with self._lock:
+                flip_on = bool(self.state.leds.get(Note.FLIP, False))
+            if flip_on:
+                return False, "MCU Flip mode LED is engaged; refusing unverified fader write"
+        return True, "ok"
+
+    def verify_channel_for_fader_write(
+        self,
+        channel: int,
+        expected_track: str | None = None,
+        *,
+        allow_flip: bool = False,
+    ) -> dict[str, Any]:
+        """Freshly verify MCU state and channel mapping before any fader write. Returns fresh mixer state."""
         idx = self._validate_channel(channel)
+        if expected_track and str(expected_track).strip().lower() == "master":
+            raise MasterWriteRefusedError("Master fader is strictly read-only")
         self.ensure_synced()
         self._assert_handshake_ready()
         pre_st = self.get_mixer_state(wait_s=0.3)
-        self._assert_assigned_channel(idx, pre_st)
+        if not allow_flip:
+            # Logic briefly flashes "Volume <dB>" on LCD slots 1-2 for ~1.5s after a fader touch.
+            # Wait for that transient overlay to clear before validating the channel mapping.
+            if any(str(c.get("name") or "").strip() == "Volume" for c in pre_st.get("channels", [])):
+                dl = time.monotonic() + 2.2
+                while time.monotonic() < dl:
+                    time.sleep(0.1)
+                    pre_st = self.get_mixer_state(wait_s=0.05)
+                    if not any(str(c.get("name") or "").strip() == "Volume" for c in pre_st.get("channels", [])):
+                        break
+            ok, reason = self._is_verified_mixer_state(pre_st, allow_flip=False)
+            if not ok:
+                raise RuntimeError(f"Unverified MCU channel mapping: {reason}")
+            slot_name = self._assert_assigned_channel(idx, pre_st)
+            if expected_track is not None and mcu_name_match_score(slot_name, expected_track) <= 0:
+                raise ValueError(
+                    f"MCU channel {channel} mapping mismatch: LCD shows {slot_name!r}, "
+                    f"expected {expected_track!r}; refusing unverified fader write"
+                )
+        return pre_st
+
+    def send_fader_touch(self, channel: int, touched: bool, *, allow_flip: bool = False) -> None:
+        """Guarded lowest-layer fader touch write for channels 1..8 only."""
+        idx = self._validate_channel(channel)
+        if self.state.rx_count <= 0:
+            raise RuntimeError("MCU feedback not ready (rx_count=0); refusing fader touch write")
+        if not allow_flip:
+            with self._lock:
+                if bool(self.state.leds.get(Note.FLIP, False)):
+                    raise RuntimeError("MCU Flip mode is engaged; refusing fader touch write")
+        touch = Note.FADER_TOUCH + idx
+        self._send(bytes([0x90, touch, 0x7F if touched else 0x00]))
+
+    def send_fader_raw(self, channel: int, raw: int, *, allow_flip: bool = False) -> None:
+        """Guarded lowest-layer 14-bit fader write for channels 1..8 only."""
+        idx = self._validate_channel(channel)
+        if self.state.rx_count <= 0:
+            raise RuntimeError("MCU feedback not ready (rx_count=0); refusing fader raw write")
+        if not allow_flip:
+            with self._lock:
+                if bool(self.state.leds.get(Note.FLIP, False)):
+                    raise RuntimeError("MCU Flip mode is engaged; refusing fader raw write")
+        val = max(0, min(16383, int(raw)))
+        self._send(bytes([0xE0 | idx, val & 0x7F, (val >> 7) & 0x7F]))
+
+    def assert_master_unchanged(self, master_raw_before: int | None, context: str = "fader write") -> dict[str, Any]:
+        """Freshly read Master fader from Logic/daemon and fail loudly if it moved (never silently revert)."""
+        st = self.get_mixer_state(wait_s=0.15)
+        after_raw = int((st.get("master_readonly") or {}).get("fader_raw", 0))
+        if master_raw_before is not None and after_raw != int(master_raw_before):
+            db_before = self.fader_table.raw_to_db(int(master_raw_before))
+            db_after = self.fader_table.raw_to_db(after_raw)
+            raise MasterFaderMovedError(
+                f"Master fader changed during {context}: raw {master_raw_before} ({db_before} dB) "
+                f"-> {after_raw} ({db_after} dB). Failing loudly without silently moving Master back."
+            )
+        return {
+            "master_raw_before": master_raw_before,
+            "master_raw_after": after_raw,
+            "master_unchanged": True,
+        }
+
+    def set_fader_db(self, channel: int, db: float, expected_track: str | None = None) -> dict[str, Any]:
+        idx = self._validate_channel(channel)
+        pre_st = self.verify_channel_for_fader_write(channel, expected_track=expected_track)
+        master_before = int((pre_st.get("master_readonly") or {}).get("fader_raw", 0))
         count_before = _count_logic_tracks()
         raw = self.fader_table.db_to_raw(db)
-        touch = Note.FADER_TOUCH + idx
-        self._send(bytes([0x90, touch, 0x7F]))
+        self.send_fader_touch(channel, True)
         time.sleep(0.02)
-        self._send(bytes([0xE0 | idx, raw & 0x7F, (raw >> 7) & 0x7F]))
+        self.send_fader_raw(channel, raw)
         time.sleep(0.03)
-        self._send(bytes([0x90, touch, 0x00]))
+        self.send_fader_touch(channel, False)
         time.sleep(0.12)
+        self.assert_master_unchanged(master_before, context=f"set_fader_db(channel={channel}, db={db})")
         st = self.get_mixer_state(wait_s=0.3)
         count_after = _count_logic_tracks()
         unexpected = (
@@ -419,6 +551,7 @@ class LogicMcu:
             "requested_db": db,
             "sent_raw": raw,
             "strip": st["channels"][idx],
+            "master_unchanged": True,
             "track_count_before": count_before,
             "track_count_after": count_after,
             "track_count_unchanged": not unexpected,
@@ -536,7 +669,7 @@ class LogicMcu:
             time.sleep(0.05)
             st = self.get_mixer_state(wait_s=0.05)
             cur_names = [c.get("name") for c in st.get("channels", [])]
-            if cur_names != before_names:
+            if cur_names != before_names and "Volume" not in cur_names:
                 break
         _log.decision(
             "mcu.bank_channels",
@@ -664,6 +797,9 @@ def mcu_name_match_score(lcd: Any, track: Any) -> int:
     if n == q:
         return 4
     if len(n) >= 4 and len(q) > len(n) and q.startswith(n):
+        # Never match "Aux 1" -> "Aux 10" or "Track 1" -> "Track 12" when a trailing number continues.
+        if n[-1].isdigit() and q[len(n)].isdigit():
+            return 0
         return 3
     if 4 <= len(n) <= 7 and len(q) > len(n) and n[0] == q[0] and _is_subsequence(n, q):
         words = re.findall(r"[a-z0-9]+", track_s.lower())
@@ -695,3 +831,145 @@ def resolve_mcu_channel_in_bank(channels: list[dict[str, Any]], track_name: str)
         cands = [(int(c["channel"]), str(c.get("name", ""))) for c in winners]
         raise ValueError(f"Ambiguous MCU channel match for {track_name!r}: candidates={cands}")
     return int(winners[0]["channel"])
+
+
+def _bank_overlap(prev_names: list[str], cur_names: list[str]) -> int:
+    """Return overlap count k (0..7) where prev_names[8-k:] == cur_names[:k] after banking right."""
+    n = min(len(prev_names), len(cur_names))
+    for k in range(n - 1, 0, -1):
+        if prev_names[n - k :] == cur_names[:k]:
+            return k
+    return 0
+
+
+def resolve_mcu_channel_across_banks(
+    bank_snapshots: list[tuple[int, list[dict[str, Any]]]],
+    track_name: str,
+) -> tuple[int, int]:
+    """Resolve track_name across ordered (bank_offset, channels) snapshots from leftmost to rightmost bank.
+
+    Deduplicates overlapping channels at the rightmost bank boundary using exact global strip index,
+    picks the single highest-scoring strip across ALL banks, and raises ValueError if multiple distinct
+    strips tie for the best score (even if they are in different banks).
+    Returns (bank_offset, channel_1_to_8).
+    """
+    if str(track_name).strip().lower() == "master":
+        raise MasterWriteRefusedError("Master fader is strictly read-only")
+    global_strips: dict[int, tuple[int, int, str, int]] = {}
+    prev_names: list[str] | None = None
+    bank_start = 0
+    for bank_offset, channels in bank_snapshots:
+        cur_names = [str(c.get("name") or "").strip() for c in channels]
+        if prev_names is not None:
+            overlap = _bank_overlap(prev_names, cur_names)
+            bank_start += len(cur_names) - overlap
+        for idx, ch in enumerate(channels):
+            gidx = bank_start + idx
+            nm = str(ch.get("name") or "").strip()
+            if not nm:
+                continue
+            sc = mcu_name_match_score(nm, track_name)
+            if gidx not in global_strips:
+                global_strips[gidx] = (bank_offset, int(ch["channel"]), nm, sc)
+        prev_names = cur_names
+
+    best = 0
+    winners: list[tuple[int, int, int, str]] = []
+    for gidx, (boff, ch_num, nm, sc) in global_strips.items():
+        if sc > best:
+            best = sc
+            winners = [(gidx, boff, ch_num, nm)]
+        elif sc == best and sc > 0:
+            winners.append((gidx, boff, ch_num, nm))
+    if best == 0:
+        raise ValueError(f"Track {track_name!r} not found across Mackie Control banks")
+    if len(winners) > 1:
+        cands = [{"strip_index": g + 1, "bank_offset": b, "channel": c, "lcd": nm} for g, b, c, nm in winners]
+        raise ValueError(f"Ambiguous MCU channel match for {track_name!r} across banks: candidates={cands}")
+    _, win_bank, win_ch, _ = winners[0]
+    return win_bank, win_ch
+
+
+def _ax_track_names_best_effort() -> list[str] | None:
+    """Read full Logic Mixer strip names via AX (fast, read-only) for cross-track collision checks."""
+    try:
+        from .routing import _get_logic_app, _list_mixer_strip_names
+        _, app_el = _get_logic_app(activate=False)
+        names = _list_mixer_strip_names(app_el)
+        return [str(n) for n in names if str(n).strip()] if names else None
+    except Exception:
+        return None
+
+
+def find_mcu_channel_for_track(mcu: LogicMcu, track_name: str, max_banks: int = 8) -> tuple[int, int]:
+    """Locate track_name across ALL Mackie Control banks, refusing cross-bank ambiguity.
+
+    Returns (1-based channel 1..8, net banks moved right from starting bank).
+    Fast path: if the current bank has a unique exact (score 4) match AND AX Mixer confirms no other
+    track in the project collides with it, returns immediately without banking.
+    Otherwise scans all banks from leftmost to rightmost, checks ambiguity globally, and banks to the winner.
+    """
+    if str(track_name).strip().lower() == "master":
+        raise MasterWriteRefusedError("Master fader is strictly read-only")
+    from .routing import _ensure_mcu_mixer_names
+
+    st0 = _ensure_mcu_mixer_names(mcu, wait_s=0.5)
+    if any(str(c.get("name") or "").strip() == "Volume" for c in st0.get("channels", [])):
+        dl = time.monotonic() + 2.2
+        while time.monotonic() < dl:
+            time.sleep(0.1)
+            st0 = mcu.get_mixer_state(wait_s=0.05)
+            if not any(str(c.get("name") or "").strip() == "Volume" for c in st0.get("channels", [])):
+                break
+    # Fast path only when current bank has a unique EXACT (score 4) match AND full track list has no duplicate/collision.
+    cur_exact = [c for c in st0["channels"] if mcu_name_match_score(c.get("name"), track_name) == 4]
+    if len(cur_exact) == 1:
+        ax_names = _ax_track_names_best_effort()
+        if ax_names is not None:
+            q_norm = "".join(c for c in str(track_name).lower() if c.isalnum())
+            exact_ax = [n for n in ax_names if "".join(c for c in n.lower() if c.isalnum()) == q_norm]
+            if len(exact_ax) <= 1:
+                return int(cur_exact[0]["channel"]), 0
+
+    # Full cross-bank scan: bank to leftmost, then sweep right across every bank.
+    cur_offset = 0
+    st = st0
+    prev_names = [str(c.get("name") or "").strip() for c in st["channels"]]
+    for _ in range(max_banks):
+        st_l = mcu.bank_channels("left", step=8)
+        l_names = [str(c.get("name") or "").strip() for c in st_l["channels"]]
+        if l_names == prev_names:
+            break
+        cur_offset -= 1
+        st = st_l
+        prev_names = l_names
+
+    snapshots: list[tuple[int, list[dict[str, Any]]]] = [(cur_offset, list(st["channels"]))]
+    for _ in range(max_banks * 2):
+        st_r = mcu.bank_channels("right", step=8)
+        r_names = [str(c.get("name") or "").strip() for c in st_r["channels"]]
+        if r_names == prev_names:
+            break
+        cur_offset += 1
+        st = st_r
+        prev_names = r_names
+        snapshots.append((cur_offset, list(st["channels"])))
+
+    win_bank, win_ch = resolve_mcu_channel_across_banks(snapshots, track_name)
+
+    # Bank back from cur_offset to win_bank
+    while cur_offset > win_bank:
+        st = mcu.bank_channels("left", step=8)
+        cur_offset -= 1
+    while cur_offset < win_bank:
+        st = mcu.bank_channels("right", step=8)
+        cur_offset += 1
+
+    # Verify the landed channel still matches track_name
+    landed_name = str(st["channels"][win_ch - 1].get("name") or "").strip()
+    if mcu_name_match_score(landed_name, track_name) <= 0:
+        raise RuntimeError(
+            f"MCU bank positioning verification failed for {track_name!r}: "
+            f"channel {win_ch} shows {landed_name!r}"
+        )
+    return win_ch, cur_offset
