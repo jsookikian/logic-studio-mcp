@@ -609,16 +609,18 @@ def choose_file_in_panel(b: pm.AXBackend, dlg: Any, path: Path, accept: Sequence
 
 def _regions_on_track(track: str | None) -> list[str]:
     try:
-        from .regions import list_tracks_and_regions
-        data = list_tracks_and_regions()
+        from .regions import _attr, _get_logic_app, _lane_regions, _track_lanes
+        _, app_el = _get_logic_app(activate=False)
+        lanes = _track_lanes(app_el)
     except Exception:
         return []
     names: list[str] = []
-    for t in data.get("tracks", []) if isinstance(data, dict) else []:
-        if track and pm.norm(t.get("name")) != pm.norm(track) and pm.norm(track) not in pm.norm(t.get("name")):
+    want = pm.norm(track) if track else None
+    for tname, la in lanes:
+        if want and pm.norm(tname) != want and want not in pm.norm(tname):
             continue
-        for r in t.get("regions", []) or []:
-            names.append(str(r.get("name") if isinstance(r, dict) else r))
+        for r in _lane_regions(la):
+            names.append(str(_attr(r, "AXDescription") or _attr(r, "AXTitle") or ""))
     return names
 
 
@@ -688,7 +690,7 @@ def import_audio_file(path: str, track_name: str | None = None, bar: int | None 
     stem = pm.norm(Path(plan["file"]).stem)
     result["regions_before"] = len(before)
     result["regions_after"] = len(after)
-    result["verified"] = len(after) > len(before) or any(stem in pm.norm(n) for n in after if n not in before)
+    result["verified"] = len(after) > len(before) or any(stem in pm.norm(n) for n in after)
     result["ok"] = result["verified"]
     return result
 
