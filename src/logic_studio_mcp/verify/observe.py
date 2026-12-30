@@ -194,14 +194,14 @@ def mcu_channel_for(track: str) -> int | None:
     if found is not None:
         return found
     for _ in range(4):
-        m.bank("left")
+        m.bank_channels("left")
         _time.sleep(0.25)
         st = mcu_state(0.1)
         found = _match(st)
         if found is not None:
             return found
     for _ in range(4):
-        m.bank("right")
+        m.bank_channels("right")
         _time.sleep(0.25)
         st = mcu_state(0.1)
         found = _match(st)

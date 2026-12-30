@@ -502,12 +502,25 @@ def _select_track_header_ax(track_name: str) -> dict[str, Any]:
         raise ValueError(f"Track header {track_name!r} not found in Tracks area")
 
     AS.AXUIElementSetAttributeValue(target_item, "AXSelected", True)
-    time.sleep(0.12)
+    time.sleep(0.1)
     selected = bool(_attr(target_item, "AXSelected"))
     if not selected:
-        _press(target_item)
-        time.sleep(0.12)
-        selected = bool(_attr(target_item, "AXSelected"))
+        try:
+            AS.AXUIElementPerformAction(target_item, "AXScrollToVisible")
+            time.sleep(0.08)
+        except Exception:
+            pass
+        from .plugins import _quartz_click, _rect
+        r = _rect(target_item)
+        if r is not None and r[2] > 20 and r[3] > 10:
+            # Click the track-name/icon area (upper-left interior, avoiding M/S/R/I buttons)
+            _quartz_click(r[0] + min(80.0, r[2] * 0.28), r[1] + min(16.0, r[3] * 0.28))
+            time.sleep(0.2)
+            selected = bool(_attr(target_item, "AXSelected"))
+        if not selected:
+            _press(target_item)
+            time.sleep(0.12)
+            selected = bool(_attr(target_item, "AXSelected"))
     return {"track": matched_name, "verified": selected}
 
 

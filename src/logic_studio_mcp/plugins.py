@@ -1450,20 +1450,48 @@ def _insert_plugin_via_ax(
     close_window: bool = True,
 ) -> dict[str, Any]:
     _, app_el = _get_logic_app(activate=True)
-    strip, matched = _find_channel_strip(app_el, track_name, strict=True)
-    before_slots = _get_strip_plugins(strip)
-    before_count = len(before_slots)
-    fmt = channel_format or _strip_channel_mode(strip)
-    candidate_paths = _build_plugin_menu_paths(plugin_name, fmt)
+    strip_sources: list[tuple[str, Any]] = []
+    matched = track_name
+    primary_strip = None
 
-    strip_sources: list[tuple[str, Any]] = [("ax_mixer_menu", strip)]
+    # Inspector-first: select the target track and use the fixed-location Inspector strip
     try:
         from .routing import _inspector_strip
-        _, insp_strip, _ = _inspector_strip(matched)
+        _, insp_strip, insp_name = _inspector_strip(track_name)
         if insp_strip is not None:
+            deadline = time.monotonic() + 2.0
+            while not _empty_insert_buttons(insp_strip) and not _get_strip_plugins(insp_strip) and time.monotonic() < deadline:
+                time.sleep(0.15)
+                try:
+                    _, insp_strip, insp_name = _inspector_strip(track_name)
+                except Exception:
+                    break
             strip_sources.append(("ax_inspector_menu", insp_strip))
+            primary_strip = insp_strip
+            matched = insp_name
     except Exception:
         pass
+
+    # Mixer fallback (with AXScrollToVisible)
+    try:
+        mx_strip, mx_name = _find_channel_strip(app_el, matched, strict=True)
+        if mx_strip is not None:
+            try:
+                AS.AXUIElementPerformAction(mx_strip, "AXScrollToVisible")
+            except Exception:
+                pass
+            strip_sources.append(("ax_mixer_menu", mx_strip))
+            if primary_strip is None:
+                primary_strip = mx_strip
+                matched = mx_name
+    except Exception:
+        if primary_strip is None:
+            raise
+
+    before_slots = _get_strip_plugins(primary_strip)
+    before_count = len(before_slots)
+    fmt = channel_format or _strip_channel_mode(primary_strip)
+    candidate_paths = _build_plugin_menu_paths(plugin_name, fmt)
 
     last_err = None
     picked_path: list[str] = []
@@ -1503,7 +1531,15 @@ def _insert_plugin_via_ax(
                                 close_plugin_windows()
                             except Exception:
                                 pass
-                        strip_after, _ = _find_channel_strip(app_el, matched, strict=True)
+                        strip_after = None
+                        if used_method == "ax_inspector_menu":
+                            try:
+                                from .routing import _inspector_strip
+                                _, strip_after, _ = _inspector_strip(matched)
+                            except Exception:
+                                strip_after = None
+                        if strip_after is None:
+                            strip_after, _ = _find_channel_strip(app_el, matched, strict=True)
                         after_slots = _get_strip_plugins(strip_after)
                         after_count = len(after_slots)
                         verified = (after_count == before_count) if replacing else (after_count > before_count)

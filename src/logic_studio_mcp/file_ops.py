@@ -315,14 +315,46 @@ def _navigate_column_view(b: pm.AXBackend, dlg: Any, path: Path) -> bool:
         return False
 
     for idx, part in enumerate(rel_parts):
-        cols = [n for n in _walk(b, browser, 4) if b.role(n) in ("AXScrollArea", "AXList", "AXOutline", "AXTable")]
-        picked = None
-        for col in reversed(cols):
-            picked = _select_row_by_name(b, col, part)
-            if picked is not None:
-                break
-        if picked is None:
+        want = part.strip().lower()
+        candidates: list[tuple[float, Any]] = []
+        for n in _walk(b, browser, 8):
+            if b.role(n) not in ("AXTextField", "AXStaticText"):
+                continue
+            val = str(b.attr(n, "AXValue") or b.title(n) or "").strip().lower()
+            if val != want:
+                continue
+            # Walk up to AXRow
+            cur = n
+            row = None
+            for _ in range(5):
+                cur = b.attr(cur, "AXParent")
+                if cur is None:
+                    break
+                if b.role(cur) == "AXRow":
+                    row = cur
+                    break
+            target = row if row is not None else n
+            # Prefer rightmost column (largest x position)
+            pos = b.attr(target, "AXPosition")
+            x = 0.0
+            if pos is not None:
+                try:
+                    import re as _re
+                    m = _re.search(r"x:([-\d.]+)", str(pos))
+                    if m:
+                        x = float(m.group(1))
+                except Exception:
+                    pass
+            candidates.append((x, target))
+        if not candidates:
             return False
+        candidates.sort(key=lambda t: t[0], reverse=True)
+        chosen = candidates[0][1]
+        try:
+            b.perform(chosen, "AXScrollToVisible")
+        except Exception:
+            pass
+        b.set_attr(chosen, "AXSelected", True)
         b.sleep(0.35 if idx < len(rel_parts) - 1 else 0.25)
     return True
 

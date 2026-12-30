@@ -195,6 +195,12 @@ def _recover_after_timeout() -> list[str]:
             pass
     except Exception as exc:
         notes.append(f"recovery_err:{exc}")
+    try:
+        from ..outcome import clear_state_unknown
+        if clear_state_unknown("verify_timeout_recovery"):
+            notes.append("cleared_unknown_state_guard")
+    except Exception:
+        pass
     return notes
 
 
