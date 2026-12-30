@@ -302,7 +302,7 @@ def mono_check(audio_path: str, start_sec: float | None = None, end_sec: float |
         if flagged:
             msg = f"{label}: " + ", ".join(flags)
             if low:
-                msg += " -- LOW-END WIDTH WARNING: bass/kick lose level and focus on mono club/PA and phone playback; keep <120 Hz mono (narrow the stereo bass, check polarity of bass/DI vs amp mic, watch stereo wideners/chorus on bass)."
+                msg += " -- LOW-END WIDTH WARNING: low frequencies lose level and focus on mono club/PA and phone playback; keep <120 Hz mono (narrow low-frequency sources, check polarity between related sources, watch stereo wideners/chorus on low-frequency content)."
                 low_problem = True
             warnings.append(msg)
         bands[key] = {
@@ -328,7 +328,7 @@ def mono_check(audio_path: str, start_sec: float | None = None, end_sec: float |
     elif low_problem:
         verdict = (
             f"NOT mono safe in the low end: correlation {corr:.2f}, overall mono loss {loss_rms:.2f} dB. "
-            "Fix bass/kick width or polarity before worrying about top-end width."
+            "Fix low-frequency width or polarity before worrying about top-end width."
         )
     else:
         verdict = (
@@ -450,13 +450,13 @@ def ab_reference(
     low_d = max(deltas["sub"], deltas["bass"]) if match_lufs else max(rel["sub"], rel["bass"])
     low_min = min(deltas["sub"], deltas["bass"]) if match_lufs else min(rel["sub"], rel["bass"])
     if low_d >= 1.5:
-        recs.append("Low end is heavier than the reference: tighten kick/bass (HPF non-bass tracks, control 60-120 Hz) rather than turning the master up.")
+        recs.append("Low end is heavier than the reference: tighten low-frequency sources (high-pass tracks that do not need low end, control 60-120 Hz) rather than turning the master up.")
     elif low_min <= -1.5:
-        recs.append("Low end is lighter than the reference: check kick/bass balance and low-end phase before adding broad bass boost.")
+        recs.append("Low end is lighter than the reference: check low-frequency balance and low-end phase before adding a broad low-frequency boost.")
 
     crest_d = mix["crest_factor_db"] - ref["crest_factor_db"]
     if crest_d <= -2.0:
-        recs.append(f"Dynamics: mix crest factor {mix['crest_factor_db']:.1f} dB is {abs(crest_d):.1f} dB lower than the reference ({ref['crest_factor_db']:.1f} dB) - more squashed; ease bus compression/limiting to keep drum punch.")
+        recs.append(f"Dynamics: mix crest factor {mix['crest_factor_db']:.1f} dB is {abs(crest_d):.1f} dB lower than the reference ({ref['crest_factor_db']:.1f} dB) - more squashed; ease bus compression/limiting to preserve transient punch.")
     elif crest_d >= 2.0:
         recs.append(f"Dynamics: mix crest factor {mix['crest_factor_db']:.1f} dB is {crest_d:.1f} dB higher than the reference ({ref['crest_factor_db']:.1f} dB) - more dynamic/less glued; gentle bus compression or tape may help it sit like the reference.")
     else:
@@ -468,7 +468,7 @@ def ab_reference(
 
     w_d = mix["side_to_mid_db"] - ref["side_to_mid_db"]
     if w_d <= -2.0 or mix["stereo_correlation"] - ref["stereo_correlation"] >= 0.15:
-        recs.append(f"Stereo width: mix is narrower than the reference (Side-Mid {mix['side_to_mid_db']:.1f} vs {ref['side_to_mid_db']:.1f} dB, corr {mix['stereo_correlation']:.2f} vs {ref['stereo_correlation']:.2f}); consider wider guitar/keys panning or stereo FX returns.")
+        recs.append(f"Stereo width: mix is narrower than the reference (Side-Mid {mix['side_to_mid_db']:.1f} vs {ref['side_to_mid_db']:.1f} dB, corr {mix['stereo_correlation']:.2f} vs {ref['stereo_correlation']:.2f}); consider wider panning of individual sources or stereo FX returns.")
     elif w_d >= 2.0 or ref["stereo_correlation"] - mix["stereo_correlation"] >= 0.15:
         recs.append(f"Stereo width: mix is wider than the reference (Side-Mid {mix['side_to_mid_db']:.1f} vs {ref['side_to_mid_db']:.1f} dB, corr {mix['stereo_correlation']:.2f} vs {ref['stereo_correlation']:.2f}); check mono compatibility of the sides.")
     else:

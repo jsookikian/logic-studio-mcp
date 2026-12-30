@@ -16,7 +16,6 @@ import numpy as np
 from .analyze import analyze_mix
 from .bounce import bounce_section
 
-PREFERRED_STEM_KEYWORDS = ("overhead", "kick", "guitar 1", "guitar 2", "snare", "bass", "main vocals")
 TAKE_RE = re.compile(r"^(.*)#(\d+)\.wav$", re.IGNORECASE)
 
 
@@ -115,14 +114,58 @@ def _read_wav_rms_envelope(path: Path, frame_sec: float = 0.5) -> tuple[np.ndarr
         return np.array(rms_list, dtype=np.float32), duration_s, peak_db, sr
 
 
+def _match_reference_stem(files: list[Path], query: str) -> Path | None:
+    """Match a user-selected audio file by filename, full stem, name without take number, or substring."""
+    q = query.strip().lower()
+    if not q:
+        return None
+    for f in files:
+        m = TAKE_RE.match(f.name)
+        names = {f.name.lower(), f.stem.lower()}
+        if m:
+            names.add(m.group(1).strip().lower())
+        if q in names:
+            return f
+    return next((f for f in files if q in f.name.lower()), None)
+
+
+def _auto_rank_stems(files: list[Path]) -> list[Path]:
+    """Rank audio files by whether they contain sound, then duration, then loudness, regardless of name."""
+    from .track_mapping import fast_wav_rms_envelope_10hz
+
+    ranked: list[tuple[tuple[int, float, float], int, Path]] = []
+    for i, f in enumerate(files):
+        try:
+            env, dur = fast_wav_rms_envelope_10hz(f, hz=10.0)
+            rms = float(np.sqrt(np.mean(env.astype(np.float64) ** 2))) if env.size else 0.0
+            score = (1 if rms > 1e-7 else 0, round(float(dur), 1), rms)
+        except Exception:
+            score = (-1, 0.0, float(f.stat().st_size))
+        ranked.append((score, i, f))
+    ranked.sort(key=lambda x: (-x[0][0], -x[0][1], -x[0][2], x[1]))
+    return [f for _, _, f in ranked]
+
+
 def detect_tunes(
     project_path: str | None = None,
     silence_thresh_db: float = -45.0,
     min_silence_sec: float = 8.0,
     min_tune_sec: float = 45.0,
     bpm: float | None = None,
+    reference_stems: list[str] | None = None,
+    max_stems: int = 3,
 ) -> dict[str, Any]:
-    """Scan a .logicx rehearsal project's Media/Audio Files to detect distinct tunes/takes separated by silence."""
+    """Scan a .logicx project's Media/Audio Files to detect distinct tunes/takes separated by silence.
+
+    reference_stems optionally names the audio files to use (track name without take number works).
+    Otherwise auto-picks up to max_stems non-silent files per take, preferring the longest, then the loudest.
+    """
+    if isinstance(reference_stems, str):
+        raise ValueError("reference_stems must be a list of names, not a string.")
+    if reference_stems is not None and (not reference_stems or any(not str(q).strip() for q in reference_stems)):
+        raise ValueError("reference_stems must contain at least one non-empty name.")
+    if max_stems < 1:
+        raise ValueError("max_stems must be at least 1.")
     proj = resolve_active_project_path(project_path)
     audio_dir = proj / "Media" / "Audio Files"
     if not audio_dir.is_dir():
@@ -165,6 +208,12 @@ def detect_tunes(
         take_id = f"#{m.group(2)}" if m else p.stem
         takes.setdefault(take_id, []).append(p)
 
+    if reference_stems is not None:
+        all_files = [f for fs in takes.values() for f in fs]
+        missing = [q for q in reference_stems if _match_reference_stem(all_files, q) is None]
+        if missing:
+            raise ValueError(f"No audio files match reference_stems: {missing}")
+
     frame_sec = 0.5
     thresh_lin = 10.0 ** (silence_thresh_db / 20.0)
     min_sil_frames = max(1, int(round(min_silence_sec / frame_sec)))
@@ -183,14 +232,15 @@ def detect_tunes(
 
         takes_scanned += 1
         chosen: list[Path] = []
-        for kw in PREFERRED_STEM_KEYWORDS:
-            match = next((f for f in files if kw in f.name.lower() and f not in chosen), None)
-            if match is not None:
-                chosen.append(match)
-            if len(chosen) >= 3:
-                break
+        if reference_stems is not None:
+            for q in reference_stems:
+                match = _match_reference_stem(files, q)
+                if match is not None and match not in chosen:
+                    chosen.append(match)
+        else:
+            chosen = _auto_rank_stems(files)[:max_stems]
         if not chosen:
-            chosen = sorted(files, key=lambda f: f.stat().st_size, reverse=True)[:2]
+            continue
 
         envelopes: list[np.ndarray] = []
         durations: list[float] = []
@@ -204,8 +254,10 @@ def detect_tunes(
         if not envelopes:
             continue
 
-        min_len = min(e.size for e in envelopes)
-        combined = np.max(np.stack([e[:min_len] for e in envelopes], axis=0), axis=0)
+        span_len = max(e.size for e in envelopes)
+        combined = np.zeros(span_len, dtype=np.float32)
+        for e in envelopes:
+            combined[: e.size] = np.maximum(combined[: e.size], e)
         active = combined >= thresh_lin
 
         n = active.size
@@ -392,9 +444,11 @@ def batch_bounce(
                     "bass_rel_db": bass,
                     "low_mid_mud_rel_db": mud,
                     "mids_rel_db": mids,
-                    "vocal_rel_db": voc,
+                    "upper_mid_rel_db": voc,
+                    "vocal_rel_db": voc,  # deprecated compatibility key
                     "presence_rel_db": pres,
-                    "vocal_minus_mud_db": round(voc - mud, 2),
+                    "upper_mid_minus_mud_db": round(voc - mud, 2),
+                    "vocal_minus_mud_db": round(voc - mud, 2),  # deprecated compatibility key
                     "flags": a["flags"],
                 }
             )
@@ -423,15 +477,15 @@ def batch_bounce(
                 )
             if mud_spread > 2.0:
                 consistency_notes.append(
-                    f"Low-mid room shift ({mud_spread:.1f} dB spread in 120-350 Hz): '{muddiest['name']}' carries more rehearsal-room weight — consider a dynamic EQ dip around 180-300 Hz on guitars/overheads."
+                    f"Low-mid shift ({mud_spread:.1f} dB spread in 120-350 Hz): '{muddiest['name']}' carries more low-mid weight — consider a dynamic EQ dip around 180-300 Hz on the sources contributing most in that range."
                 )
             if voc_spread > 2.0:
                 consistency_notes.append(
-                    f"Vocal/guitar presence shifts ({voc_spread:.1f} dB spread in 1-3.5 kHz): '{clearest_vocal['name']}' cuts through cleanest (vocal-vs-mud {clearest_vocal['vocal_minus_mud_db']:+.1f} dB)."
+                    f"Upper-mid presence shifts ({voc_spread:.1f} dB spread in 1-3.5 kHz): '{clearest_vocal['name']}' cuts through cleanest (upper-mid vs low-mid {clearest_vocal['vocal_minus_mud_db']:+.1f} dB)."
                 )
             if bass_spread > 2.5:
                 consistency_notes.append(
-                    f"Low-end foundation varies ({bass_spread:.1f} dB spread in 60-120 Hz) — check bass/kick level consistency between tunes."
+                    f"Low-end foundation varies ({bass_spread:.1f} dB spread in 60-120 Hz) — check low-frequency level consistency between tunes."
                 )
 
         comparison = {
@@ -442,6 +496,7 @@ def batch_bounce(
                 "lufs_spread_db": lufs_spread,
                 "hottest_peak_tune": f"{hottest['name']} ({hottest['true_peak_dbtp']} dBTP)",
                 "muddiest_tune": f"{muddiest['name']} (120-350 Hz at {muddiest['low_mid_mud_rel_db']:+.2f} dB rel)",
+                "clearest_upper_mid_cut": f"{clearest_vocal['name']} (1-3.5 kHz vs 120-350 Hz: {clearest_vocal['vocal_minus_mud_db']:+.2f} dB)",
                 "clearest_vocal_cut": f"{clearest_vocal['name']} (1-3.5 kHz vs 120-350 Hz: {clearest_vocal['vocal_minus_mud_db']:+.2f} dB)",
                 "widest_stereo": f"{widest['name']} (corr {widest['stereo_correlation']}, Side-Mid {widest['side_minus_mid_db']} dB)",
                 "most_dynamic_tune": f"{most_dynamic['name']} ({most_dynamic['crest_factor_db']} dB crest)",

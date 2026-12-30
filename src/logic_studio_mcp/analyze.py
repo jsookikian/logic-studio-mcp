@@ -197,7 +197,7 @@ def _compute_single(path: Path) -> dict[str, Any]:
 
     # 7-band tonal balance (4th-order Butterworth bandpass)
     nyq = sr / 2.0
-    bands_out: dict[str, dict[str, float]] = {}
+    bands_out: dict[str, dict[str, Any]] = {}
     for name, lo, hi in BANDS:
         hi_clamped = min(hi, nyq * 0.95)
         sos = signal.butter(4, [lo / nyq, hi_clamped / nyq], btype="bandpass", output="sos")
@@ -210,7 +210,10 @@ def _compute_single(path: Path) -> dict[str, Any]:
             "relative_db": round(b_db - rms_dbfs, 2),
         }
 
-    # Actionable live-band mix-engineer diagnostics (tailored for a live band: drums, bass, guitars, vocals)
+    # Generic name for the 1-3.5 kHz band; keep the old key for compatibility.
+    bands_out["upper_mid"] = dict(bands_out["upper_mid_vocal"])
+
+    # Generic mix diagnostics applicable to any source or genre.
     flags: list[str] = []
     if clipped_samples > 0 or true_peak_dbtp > -0.1:
         flags.append(f"Clipping/intersample peak risk: true peak {true_peak_dbtp} dBTP ({clipped_samples} clipped samples) — pull Stereo Out/limiter ceiling to -1.0 dBTP.")
@@ -220,16 +223,16 @@ def _compute_single(path: Path) -> dict[str, Any]:
         flags.append(f"Conservative peak level ({true_peak_dbtp} dBTP) — plenty of headroom for tape drive or bus compression.")
 
     if crest_factor_db < 8.5:
-        flags.append(f"Over-compressed/squashed dynamics (crest factor {crest_factor_db} dB) — back off bus comp/limiter so kick and snare keep live groove punch.")
+        flags.append(f"Over-compressed/squashed dynamics (crest factor {crest_factor_db} dB) — back off bus compression/limiting to restore punch and transients.")
     elif crest_factor_db > 15.0:
-        flags.append(f"Raw/unglued live transients (crest factor {crest_factor_db} dB) — snare/drum peaks poke out; 2-3 dB of gentle mix-bus compression or tape glue can pull the band together without flattening groove.")
+        flags.append(f"Raw/unglued transients (crest factor {crest_factor_db} dB) — transient peaks poke out; 2-3 dB of gentle mix-bus compression or tape glue can pull the mix together without flattening it.")
     else:
-        flags.append(f"Healthy live-band drum punch & bus glue (crest factor {crest_factor_db} dB).")
+        flags.append(f"Healthy balance of transient punch and bus glue (crest factor {crest_factor_db} dB).")
 
     if corr < 0.0:
-        flags.append(f"Phase cancellation risk: negative stereo correlation ({corr:.2f}) — check overhead/room polarity and guitar mic phase.")
+        flags.append(f"Phase cancellation risk: negative stereo correlation ({corr:.2f}) — check polarity and alignment between related sources and microphones.")
     elif n_ch >= 2 and (corr > 0.85 or side_minus_mid_db < -11.0):
-        flags.append(f"Narrow twin-guitar stereo spread (correlation {corr:.2f}, Side {side_minus_mid_db} dB vs Mid) — mono room bleed or conservative L/R panning keeps the stage tight; wider guitar pan or cleaner HPF on room/vocal mics can open it up.")
+        flags.append(f"Narrow stereo spread (correlation {corr:.2f}, Side {side_minus_mid_db} dB vs Mid) — check panning, mono bleed and stereo placement; wider panning or a stereo effect can open up the mix.")
 
     sub_rel = bands_out["sub"]["relative_db"]
     bass_rel = bands_out["bass"]["relative_db"]
@@ -240,17 +243,17 @@ def _compute_single(path: Path) -> dict[str, Any]:
     air_rel = bands_out["air"]["relative_db"]
 
     if mud_rel > -6.5:
-        flags.append(f"Rehearsal-room low-mid buildup (120-350 Hz at {mud_rel:+.1f} dB rel): guitar cabs, bass, and drum room mics are stacking — try gentle 180-300 Hz cuts on guitars/overheads to clear space.")
+        flags.append(f"Low-mid buildup across sources (120-350 Hz at {mud_rel:+.1f} dB rel) — try gentle 180-300 Hz cuts on the sources that overlap in this range to clear space.")
     if (vocal_rel - mud_rel) < -3.0 or (vocal_rel - mids_rel) < -4.0:
-        flags.append(f"Vocal/guitar masking in 1-3.5 kHz ({vocal_rel:+.1f} dB rel, {vocal_rel - mud_rel:+.1f} dB vs 120-350 Hz): vocals/lead guitar sit behind the rhythm section — carve 1.5-2.5 kHz on rhythm guitars or lift lead vocal presence.")
+        flags.append(f"Upper-mid masking (1-3.5 kHz at {vocal_rel:+.1f} dB rel, {vocal_rel - mud_rel:+.1f} dB vs 120-350 Hz) — foreground sources may sit behind the rest; cut 1.5-2.5 kHz on background sources or reduce overlapping low mids.")
     if harsh_rel > vocal_rel + 1.0:
-        flags.append(f"Upper-presence / cymbal harshness tilt (3.5-8 kHz at {harsh_rel:+.1f} dB rel exceeds 1-3.5 kHz) — check overhead cymbals and amp bite.")
+        flags.append(f"Upper-presence harshness tilt (3.5-8 kHz at {harsh_rel:+.1f} dB rel exceeds 1-3.5 kHz) — check bright or saturated sources for harshness.")
     if sub_rel > bass_rel - 2.0:
-        flags.append(f"Loose sub-lows (20-60 Hz at {sub_rel:+.1f} dB vs 60-120 Hz at {bass_rel:+.1f} dB) — tighten kick/bass with a 35-45 Hz HPF on non-bass tracks.")
+        flags.append(f"Loose sub-lows (20-60 Hz at {sub_rel:+.1f} dB vs 60-120 Hz at {bass_rel:+.1f} dB) — tighten the low end with a 35-45 Hz high-pass filter on sources that do not need sub content.")
     elif bass_rel < -10.5:
-        flags.append(f"Lean low-end foundation (60-120 Hz at {bass_rel:+.1f} dB rel) — kick/bass could carry more groove weight.")
+        flags.append(f"Lean low-end foundation (60-120 Hz at {bass_rel:+.1f} dB rel) — low-frequency sources could carry more weight.")
     if air_rel < -18.5:
-        flags.append(f"Dark top end (8-16 kHz at {air_rel:+.1f} dB rel) — tape/room roll-off is heavy; a light high-shelf on vocals or overheads could restore air.")
+        flags.append(f"Dark top end (8-16 kHz at {air_rel:+.1f} dB rel) — tape or room roll-off may be heavy; a light high shelf on an appropriate source or bus could restore air.")
 
     return {
         "path": str(path),

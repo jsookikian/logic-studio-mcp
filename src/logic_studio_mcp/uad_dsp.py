@@ -28,7 +28,7 @@ UAD_DSP_TABLE: dict[str, dict[str, Any]] = {
     "studer_a800": {"display": "UAD Studer A800", "aliases": ["studer a800", "studer"],
                     "dsp_stereo": 15.4, "dsp_mono": None, "uadx_native": True,
                     "logic_stock": "ChromaGlow (tape style) on tracks; UADx Native Studer A800 if owned",
-                    "high_leverage": False, "high_leverage_note": "Possible drum-bus/hero tape candidate (nominal -12 dBFS)"},
+                    "high_leverage": False, "high_leverage_note": "Possible group-bus or foreground-track tape candidate (nominal -12 dBFS)"},
     "ssl_g_bus": {"display": "UAD SSL G Bus Compressor", "aliases": ["ssl g bus compressor", "ssl g bus", "ssl bus compressor"],
                   "dsp_stereo": 17.7, "dsp_mono": None, "uadx_native": True,
                   "logic_stock": "Compressor - Vintage VCA model", "high_leverage": False,

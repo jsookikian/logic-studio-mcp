@@ -2,7 +2,7 @@
 
 Tools:
 - set_plugin_sidechain(track, slot_or_name, source): Route a plugin's Side Chain
-  popup ('None'/'Internal', 'Bus 3', 'Kick', 'Audio > Kick', 'Bus > Bus 3', etc.).
+  popup ('None'/'Internal', 'Bus 3', 'Track 1', 'Audio > Track 1', 'Bus > Bus 3', etc.).
 - copy_channel_strip_setting(from_track, to_track): Copy/Paste Channel Strip
   Setting via Inspector/Mixer 'setting' button menu (zero keystrokes).
 - set_track_power(track, enabled, restore_header_config=False): Toggle Track
@@ -95,8 +95,8 @@ def _match_sidechain_item(menu: Any, source: str) -> tuple[Any | None, str | Non
 
     Supports:
       - 'None' / 'Off' / 'Internal' -> top-level 'Internal'
-      - 'Audio > Kick', 'Bus > Bus 3', 'Input > Input 1'
-      - 'Kick', 'Bus 3', 'Input 1' (searches submenus automatically)
+      - 'Audio > Track 1', 'Bus > Bus 3', 'Input > Input 1'
+      - 'Track 1', 'Bus 3', 'Input 1' (searches submenus automatically)
     """
     raw = source.strip()
     n = _norm(raw)

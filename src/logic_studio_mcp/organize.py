@@ -147,7 +147,7 @@ def palette_for(group: str, role: str, palette: dict[str, str]) -> str:
     key = {
         "deep": f"{group}_deep",
         "light": f"{group}_light",
-        "lead": f"{group}_lead" if group != "vocals" else "vocals",
+        "lead": f"{group}_lead",
         "backing": f"{group}_backing",
         "bus": f"{group}_bus",
     }.get(role, group)
@@ -305,6 +305,21 @@ def plan_colors(
     return rows
 
 
+STACK_GROUPS = ("drums", "bass", "guitars", "keys", "vocals")
+ALL_STACK_GROUPS = STACK_GROUPS + ("fx", "other")
+
+
+def _validate_stack_groups(stack_groups: list[str] | None) -> list[str]:
+    if stack_groups is None:
+        return list(STACK_GROUPS)
+    if isinstance(stack_groups, str):
+        raise ValueError("stack_groups must be a list of group names, not a string.")
+    unknown = [g for g in stack_groups if g not in ALL_STACK_GROUPS]
+    if unknown:
+        raise ValueError(f"Unknown stack group(s): {unknown}. Valid groups: {', '.join(ALL_STACK_GROUPS)}.")
+    return list(dict.fromkeys(stack_groups))
+
+
 def build_session_plan(
     track_names: list[str],
     colors: dict[str, Any] | None = None,
@@ -313,7 +328,9 @@ def build_session_plan(
     apply_icons: bool = True,
     apply_stacks: bool = True,
     apply_plugins: bool = True,
+    stack_groups: list[str] | None = None,
 ) -> dict[str, Any]:
+    selected_stacks = _validate_stack_groups(stack_groups)
     colors = colors or {}
     plugins = plugins or {}
     tracks = [{"name": n, "color_rgb": colors.get(n)} for n in track_names]
@@ -325,10 +342,10 @@ def build_session_plan(
     existing_buses = {r["group"] for r in color_rows if r["role"] == "bus"}
     stacks = []
     if apply_stacks:
-        if len(groups.get("drums", [])) >= 2 and "drums" not in existing_buses:
-            stacks.append({"action": "create_track_stack", "stack_type": "summing", "name": "Drums", "tracks": groups["drums"]})
-        if len(groups.get("vocals", [])) >= 2 and "vocals" not in existing_buses:
-            stacks.append({"action": "create_track_stack", "stack_type": "summing", "name": "Vocals", "tracks": groups["vocals"]})
+        for g in selected_stacks:
+            if len(groups.get(g, [])) >= 2 and g not in existing_buses:
+                name = "FX" if g == "fx" else g.title()
+                stacks.append({"action": "create_track_stack", "stack_type": "summing", "name": name, "tracks": groups[g]})
     icons = []
     if apply_icons:
         for r in color_rows:
@@ -388,14 +405,19 @@ def organize_session(
     apply_icons: bool = True,
     apply_stacks: bool = True,
     apply_plugins: bool = True,
+    stack_groups: list[str] | None = None,
 ) -> dict[str, Any]:
-    """Plan (confirm=False) or apply (confirm=True) grouping colors, icons, drum/vocal summing stacks and starter chains.
+    """Plan (confirm=False) or apply (confirm=True) grouping colors, icons, per-group summing stacks and starter chains.
+
+    stack_groups selects which groups get a summing stack when they have two or more tracks.
+    Default: every classified instrument group (not fx or unclassified tracks).
 
     Composes existing tools: set_track_color, set_track_icon, create_track_stack, insert_plugin.
     Never touches Master. NOT YET LIVE-VERIFIED.
     """
+    _validate_stack_groups(stack_groups)
     names, colors, plugins = _read_tracks_live()
-    plan = build_session_plan(names, colors, plugins, color_mode, apply_icons, apply_stacks, apply_plugins)
+    plan = build_session_plan(names, colors, plugins, color_mode, apply_icons, apply_stacks, apply_plugins, stack_groups=stack_groups)
     if not confirm:
         return {"dry_run": True, "live_verified": False, "plan": plan}
     from .appearance import set_track_color, set_track_icon
@@ -440,6 +462,7 @@ def mix_to_template(
     color_mode: str = "respect",
     source_project_path: str | None = None,
     overwrite: bool = False,
+    stack_groups: list[str] | None = None,
 ) -> dict[str, Any]:
     """Orchestrate: organize_session -> (agent mixes) -> create_template_from_project.
 
@@ -453,11 +476,14 @@ def mix_to_template(
         "live_verified": False,
         "workflow": [
             "1. organize_session(confirm=False) to review grouping, colors, icons, stacks and starter chains; then confirm_organize=True",
-            "2. Mix the session (static balance, EQ, dynamics, vocal reverb, etc.)",
+            "2. Mix the session (static balance, EQ, dynamics, reverb where needed, etc.)",
             "3. create_template_from_project(template_name, confirm=False) to review; then confirm_template=True to save the template",
         ],
     }
-    out["organize"] = organize_session(confirm=confirm_organize, color_mode=color_mode)
+    if stack_groups is None:
+        out["organize"] = organize_session(confirm=confirm_organize, color_mode=color_mode)
+    else:
+        out["organize"] = organize_session(confirm=confirm_organize, color_mode=color_mode, stack_groups=stack_groups)
     out["template"] = create_template_from_project(
         template_name=template_name,
         source_project_path=source_project_path,

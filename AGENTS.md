@@ -26,12 +26,13 @@ All modules live in `src/logic_studio_mcp/`.
 | `automation.py` | Automation modes and timed fader/send rides. |
 | `bounce.py` | Bouncing a section through the Bounce dialog and save panel (AX). |
 | `sessions.py` | Project path resolution, tune detection by silence, batch bouncing, comparing bounced sections. |
-| `track_mapping.py` | Fast mapping of live-band takes: start/end points, active musical span, per-instrument levels, low-drum flag, nearby markers. |
+| `track_mapping.py` | Fast mapping of multitrack takes: finds each take's active playing span from the combined loudness envelope, measures every instrument group's average RMS over that span, and marks groups as ok, low (12+ dB below the loudest other group, adjustable) or absent (below -42 dBFS, mostly bleed). Also returns nearby markers. |
 | `analyze.py`, `mono_ref.py`, `phase.py` | Offline audio analysis: loudness, true peak, stereo image, tonal balance, mono compatibility, reference A/B, phase/polarity alignment. |
 | `polarity.py` | Track polarity through the stock Gain plugin, and the Stereo Out mono check. |
 | `uad_dsp.py` | Offline UAD DSP inventory and native-plugin swap advice. |
 | `uad_console.py` | Strictly read-only client for Universal Audio's local mixer engine (Apollo status and monitoring). |
 | `save.py` | `get_open_project`, `open_project`, `close_project_without_saving`, `save_project`, and default-template resolution from local config. |
+| `hot_reload.py`, `_runtime.py` | Transactional hot reload, automatic file watching, and process-lifetime state (the running server and MIDI connection) that survives reloads. |
 | `templates.py` | `create_template_from_project`: makes a Logic Project Template from a mixed project, working on a copy. Not yet live-verified. |
 | `organize.py` | `organize_session` (classify tracks, plan colors/icons/stacks/starter chains) and `mix_to_template`. Not yet live-verified. |
 
@@ -54,6 +55,12 @@ print(T("get_open_project"))
 ```
 
 Calling a tool this way controls the running Logic Pro just as an MCP client would. Only do it when live control is intended and safe.
+
+## Reloading after edits
+
+After editing code in this repository, call the `reload_server` tool instead of restarting the client or server. It reloads all modules in dependency order, with `server.py` last, and atomically replaces the tools in the existing MCP server. On failure it restores the previous modules and tools and returns the errors. `LOGIC_MCP_AUTORELOAD=1` enables a debounced background watcher.
+
+Put any new long-lived connection or other state that must survive a reload in `_runtime.py`, which is never reloaded. Do not open connections or register exit handlers repeatedly at import time. A submodule can add tools by defining `register_mcp_tools(mcp)`; these are registered at startup and on reload.
 
 ## Setup
 
@@ -85,6 +92,7 @@ Run the full suite before and after every change.
 6. **Never use red as a track color.** Use calm colors that match the instrument group.
 7. **Keep personal info out of the repo.** No personal names, band or song names, project names or dates, email addresses, machine names or absolute home paths. Put user-specific paths in the local config file instead.
 8. **Back up before overwriting** any project or template file.
+9. **Generic by default; instrument-specific only where the job inherently is.** Tools, checks and descriptions must work for any track or group. Choose reference audio from the user's selection or from signal properties such as duration and loudness, and phrase analysis in terms of frequencies, transients and sources. Exceptions are things that are inherently per instrument, such as the name-to-group classifier and per-instrument-type processing chains, colors and icons.
 
 ## Known Logic quirks and gotchas
 

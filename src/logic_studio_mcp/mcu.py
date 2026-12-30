@@ -163,7 +163,7 @@ class LogicMcu:
             midi_in.open_virtual_port(self.port_name)
             midi_out = rtmidi.MidiOut()
             midi_out.open_virtual_port(self.port_name)
-            midi_in.set_callback(self._on_midi)
+            midi_in.set_callback(lambda event, data=None: self._on_midi(event, data))
             self._midi_in = midi_in
             self._midi_out = midi_out
             self._connected = True

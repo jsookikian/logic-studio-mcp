@@ -124,7 +124,7 @@ def check_phase_alignment(
     end_sec: float | None = None,
     lowpass_hz: float | None = None,
 ) -> dict[str, Any]:
-    """Check polarity and time alignment between two audio files (e.g. kick in/out, snare top/bottom, OH vs close).
+    """Check polarity and time alignment between two audio files (e.g. two recordings of the same source or distant vs close microphones).
 
     See sign_convention in the result: positive best_lag => file_b arrives AFTER file_a.
     """
@@ -155,7 +155,7 @@ def check_phase_alignment(
         return max(d["peak_correlation_same_polarity"], d["peak_correlation_inverted_polarity"])
 
     # polarity: judged on the optional low-passed band if given, else on whichever of
-    # full-band / low-end has the clearer peak (low end decides for drum mics).
+    # full-band / low-end has the clearer peak (low end decides for sources dominated by low frequencies).
     pol = extra if extra is not None else (low if clarity(low) >= clarity(full) - 0.05 else full)
     invert = bool(
         pol["peak_correlation_inverted_polarity"] > pol["peak_correlation_same_polarity"] + MATERIAL

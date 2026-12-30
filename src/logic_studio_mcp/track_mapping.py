@@ -347,15 +347,20 @@ def _index_audio_files_by_take(audio_dir: Path) -> dict[int, list[Path]]:
 
 
 def _pick_representative_stems(files: list[Path]) -> dict[str, Path]:
-    """Pick at most 1 representative WAV per instrument group (drums, bass, guitars, vocals, keys)."""
+    """Pick at most 1 representative WAV per instrument group: the loudest readable file (ties: longest)."""
     picked: dict[str, Path] = {}
-    # Prefer Overhead/Kick for drums, Guitar 1 for guitars, Main Vocals for vocals
-    priority = ("overhead", "kick", "bass", "guitar 1", "main vocal", "piano")
-    ordered = sorted(files, key=lambda p: (0 if any(k in p.stem.lower() for k in priority) else 1, p.name.lower()))
-    for f in ordered:
+    best: dict[str, tuple[float, float]] = {}
+    for f in sorted(files, key=lambda p: p.name.lower()):
         grp = _classify_instrument(f.stem)
-        if grp not in picked:
+        try:
+            env, dur = fast_wav_rms_envelope_10hz(f, hz=10.0)
+        except Exception:
+            continue
+        # The loudest, then the longest. Independent of track names.
+        score = (_envelope_rms(env), float(dur))
+        if grp not in picked or score > best[grp]:
             picked[grp] = f
+            best[grp] = score
     return picked
 
 
@@ -386,23 +391,109 @@ def _nearby_markers(markers_list: list[dict[str, Any]], start_bar: float | None,
     return out
 
 
+LEVEL_GROUPS = ("drums", "bass", "guitars", "keys", "vocals", "other")
+
+
+def _check_groups(names: list[str] | tuple[str, ...], param: str) -> None:
+    if isinstance(names, str):
+        raise ValueError(f"{param} must be a list of group names, not a string.")
+    unknown = [n for n in names if n not in LEVEL_GROUPS]
+    if unknown:
+        raise ValueError(f"Unknown group(s) in {param}: {unknown}. Valid groups: {', '.join(LEVEL_GROUPS)}.")
+
+
+def _resolve_level_margins(
+    level_margin_db: float = 12.0,
+    level_margins: dict[str, float] | None = None,
+    drum_low_margin_db: float | None = None,
+) -> dict[str, float]:
+    """Resolve each group's margin: per-group override > deprecated drums alias > default."""
+    margins = {g: float(level_margin_db) for g in LEVEL_GROUPS}
+    if drum_low_margin_db is not None:
+        margins["drums"] = float(drum_low_margin_db)
+    if level_margins:
+        _check_groups(list(level_margins), "level_margins")
+        for g, value in level_margins.items():
+            margins[g] = float(value)
+    for g, value in margins.items():
+        if not math.isfinite(value) or value < 0:
+            raise ValueError(f"Level margin for {g} must be a finite number >= 0 dB.")
+    return margins
+
+
+def _compute_levels(
+    inst_rms: dict[str, float],
+    margins: dict[str, float] | None = None,
+    absent_thresh_db: float = -42.0,
+) -> dict[str, dict[str, Any]]:
+    """Classify every measured group as absent, low or ok and report its gap to the loudest group."""
+    margins = margins or {}
+    present = {g: v for g, v in inst_rms.items() if v >= absent_thresh_db}
+    loudest = max(present.values()) if present else (max(inst_rms.values()) if inst_rms else None)
+    levels: dict[str, dict[str, Any]] = {}
+    for g, v in inst_rms.items():
+        if v < absent_thresh_db:
+            status = "absent"
+        else:
+            others = [ov for og, ov in present.items() if og != g]
+            margin = margins.get(g, 12.0)
+            status = "low" if others and round(max(others) - v, 6) >= margin else "ok"
+        levels[g] = {
+            "rms_db": v,
+            "gap_db": round(float(loudest) - v, 2) if loudest is not None else 0.0,
+            "status": status,
+        }
+    return levels
+
+
+def _envelope_rms(env: np.ndarray) -> float:
+    return float(np.sqrt(np.mean(env.astype(np.float64) ** 2))) if env.size else 0.0
+
+
 def track_mapping(
     project_path: str | None = None,
     reference_track: str | None = None,
     bpm: float | None = None,
     active_thresh_db: float = -36.0,
     min_active_sec: float = 8.0,
-    drum_low_margin_db: float = 12.0,
+    drum_low_margin_db: float | None = None,
     create_markers: bool = False,
+    level_margin_db: float = 12.0,
+    level_margins: dict[str, float] | None = None,
+    absent_thresh_db: float = -42.0,
+    analysis_groups: list[str] | None = None,
 ) -> dict[str, Any]:
-    """Fast track-mapping for live-band Logic Pro sessions.
+    """Map takes in a multitrack Logic Pro session and report the level of every instrument group.
 
-    Uses ONE reference track's regions (auto-picked or user-specified) for take boundaries,
-    computes 10 Hz strided WAV RMS envelopes across 2-3 key instruments to find each take's
-    active musical start/end (trimming silent lead-in/tail and brief tuning), reports per-instrument
-    RMS + drum_low flag + nearby markers, and optionally creates markers (off by default).
+    Take boundaries come from one reference track (chosen by the caller, or the track with the
+    most regions), falling back to recorded WAV files. For each take, the tool combines all
+    present instrument groups (or the groups listed in analysis_groups) into one loudness
+    envelope and finds the active playing span: the stretch where that envelope stays above
+    active_thresh_db (default -36 dBFS) for at least min_active_sec (default 8 s). Quiet
+    count-ins, short tuning bursts and dead air at either end are left out.
+
+    Over that same span it measures the average RMS level of each group (drums, bass, guitars,
+    keys, vocals, other), using the loudest recorded file in each group. Each group is:
+    - "absent": below absent_thresh_db (default -42 dBFS), i.e. silence or mostly bleed.
+    - "low": level_margin_db (default 12 dB) or more below the loudest other present group.
+      level_margins sets a different margin per group, e.g. {"bass": 8}.
+    - "ok": neither of the above.
+    This shows before mixing which takes need an instrument pushed up or rebuilt from other mics.
+
+    Each take returns levels {group: {rms_db, gap_db, status}}, where gap_db is how many dB the
+    group is below the loudest group, plus low_groups, absent_groups and nearby markers.
+    drum_low_margin_db is a deprecated alias for the drums margin (level_margins["drums"] wins
+    if both are set). drum_low is kept for compatibility and is true when drums are low or absent.
+    create_markers=True also creates markers at the active starts; by default it is read-only.
     """
     t0 = time.monotonic()
+    margins = _resolve_level_margins(level_margin_db, level_margins, drum_low_margin_db)
+    if not math.isfinite(float(absent_thresh_db)):
+        raise ValueError("absent_thresh_db must be a finite number.")
+    if analysis_groups is not None:
+        _check_groups(analysis_groups, "analysis_groups")
+        if not analysis_groups:
+            raise ValueError("analysis_groups must contain at least one group when provided.")
     proj = resolve_active_project_path(project_path)
     eff_bpm = _read_project_bpm(proj, bpm)
     sec_per_bar = 4.0 * 60.0 / eff_bpm
@@ -444,37 +535,45 @@ def track_mapping(
     for idx, ent in enumerate(entries, 1):
         tk = ent["take"]
         files: list[Path] = ent["files"]
-        reps = _pick_representative_stems(files)
-
-        # Compute 10 Hz envelopes for representative stems (2-3 key tracks for band sum + per-instrument RMS)
+        # Compute 10 Hz envelopes and keep the loudest readable file in each group (ties: longest).
         envelopes: dict[str, np.ndarray] = {}
+        best_scores: dict[str, tuple[float, float]] = {}
         dur_sec = 0.0
-        for grp, wf in reps.items():
+        for wf in sorted(files, key=lambda p: p.name.lower()):
+            grp = _classify_instrument(wf.stem)
             try:
                 env, d = fast_wav_rms_envelope_10hz(wf, hz=10.0)
-                envelopes[grp] = env
-                if d > dur_sec:
-                    dur_sec = d
             except Exception:
                 continue
+            if d > dur_sec:
+                dur_sec = d
+            score = (_envelope_rms(env), float(d))
+            if grp not in envelopes or score > best_scores[grp]:
+                envelopes[grp] = env
+                best_scores[grp] = score
+        envelopes = {g: envelopes[g] for g in LEVEL_GROUPS if g in envelopes}
 
-        # Key tracks for band active span: drums + bass + guitars (or whatever is available)
-        key_grps = [g for g in ("drums", "bass", "guitars", "keys", "vocals", "other") if g in envelopes][:3]
+        # Active span: all groups with audio, or the caller-selected groups. Silent groups are
+        # excluded by default so they do not lower the combined envelope.
+        if analysis_groups is not None:
+            key_grps = [g for g in LEVEL_GROUPS if g in envelopes and g in analysis_groups and envelopes[g].size > 0]
+        else:
+            key_grps = [g for g in LEVEL_GROUPS if g in envelopes and envelopes[g].size > 0 and np.any(envelopes[g] > 0)]
+            if not key_grps:
+                key_grps = [g for g in LEVEL_GROUPS if g in envelopes and envelopes[g].size > 0]
         if key_grps:
-            min_len = min(envelopes[g].size for g in key_grps)
-            if min_len > 0:
-                band_sq = np.zeros(min_len, dtype=np.float64)
-                for g in key_grps:
-                    band_sq += envelopes[g][:min_len].astype(np.float64) ** 2
-                band_env = np.sqrt(band_sq / len(key_grps)).astype(np.float32)
-                act_s_off, act_e_off, band_rms_db = detect_active_span(
-                    band_env,
-                    hz=10.0,
-                    active_thresh_db=active_thresh_db,
-                    min_active_sec=min_active_sec,
-                )
-            else:
-                act_s_off, act_e_off, band_rms_db = 0.0, dur_sec, -120.0
+            span_len = max(envelopes[g].size for g in key_grps)
+            band_sq = np.zeros(span_len, dtype=np.float64)
+            for g in key_grps:
+                e = envelopes[g].astype(np.float64)
+                band_sq[: e.size] += e ** 2
+            band_env = np.sqrt(band_sq / len(key_grps)).astype(np.float32)
+            act_s_off, act_e_off, band_rms_db = detect_active_span(
+                band_env,
+                hz=10.0,
+                active_thresh_db=active_thresh_db,
+                min_active_sec=min_active_sec,
+            )
         else:
             act_s_off, act_e_off, band_rms_db = 0.0, dur_sec, -120.0
 
@@ -490,14 +589,11 @@ def track_mapping(
             else:
                 inst_rms[grp] = -120.0
 
-        non_drum = [v for k, v in inst_rms.items() if k != "drums" and v > -100.0]
-        drums_db = inst_rms.get("drums")
-        drum_low = False
-        if drums_db is not None:
-            if drums_db < -42.0:
-                drum_low = True
-            elif non_drum and (max(non_drum) - drums_db) >= drum_low_margin_db:
-                drum_low = True
+        levels = _compute_levels(inst_rms, margins, float(absent_thresh_db))
+        low_groups = [g for g, info in levels.items() if info["status"] == "low"]
+        absent_groups = [g for g, info in levels.items() if info["status"] == "absent"]
+        # Deprecated compatibility flag. A take with no drums file keeps the old value (False).
+        drum_low = "drums" in levels and levels["drums"]["status"] in ("low", "absent")
 
         reg_start_bar = ent["region_start_bar"]
         reg_end_bar = ent["region_end_bar"]
@@ -536,6 +632,10 @@ def track_mapping(
             "active_duration_sec": active_dur,
             "band_rms_db": band_rms_db,
             "instrument_rms_db": inst_rms,
+            "levels": levels,
+            "low_groups": low_groups,
+            "absent_groups": absent_groups,
+            "active_span_groups": key_grps,
             "drum_low": drum_low,
             "nearby_markers": near_mk,
         }

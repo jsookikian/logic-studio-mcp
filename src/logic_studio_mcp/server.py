@@ -1,10 +1,11 @@
 """MCP stdio server for Logic Pro 11.2.2 (Phases 1-4: 38 tools — MCU, Bounce, Mix Analysis, Plugins, Sessions, Save, Automation, Regions, Routing, Markers, History)."""
 from __future__ import annotations
 
-import atexit
 from typing import Any
 
-from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver import Context, MCPServer
+
+from . import _runtime
 
 from .analyze import analyze_mix as _analyze_mix
 from .automation import (bind_mcu as _bind_auto_mcu,
@@ -94,11 +95,10 @@ def _appearance_header_names() -> list[str]:
     return _appearance_header_names_fn(app)
 
 mcp = MCPServer("logic-studio-mcp")
-_mcu = LogicMcu(port_name="LogicMCP")
+_mcu = _runtime.get_mcu(LogicMcu)
 _bind_mcu(_mcu)
 _bind_auto_mcu(_mcu)
 _bind_plugins_mcu(_mcu)
-atexit.register(_mcu.close)
 
 
 # --- Phase 1: Mackie Control Mixer (7) ---
@@ -145,7 +145,7 @@ def transport(action: str) -> dict[str, Any]:
     return _mcu.transport(action=action)
 
 
-# --- Phase 1: Bounce & Live-Band Mix Analysis (2) ---
+# --- Phase 1: Bounce & Mix Analysis (2) ---
 
 @mcp.tool()
 def bounce_section(
@@ -181,7 +181,7 @@ def bounce_section(
 
 @mcp.tool()
 def analyze_mix(path: str, compare_to: str | None = None) -> dict[str, Any]:
-    """Analyze a bounced WAV mix: BS.1770-4 LUFS, 4x true peak, crest factor, stereo image, 7-band tonal balance, live-band mix diagnostics, and optional A/B diff."""
+    """Analyze a bounced WAV mix: BS.1770-4 LUFS, 4x true peak, crest factor, stereo image, 7-band tonal balance, generic mix diagnostics, and optional A/B diff."""
     return _analyze_mix(path=path, compare_to=compare_to)
 
 
@@ -248,14 +248,18 @@ def detect_tunes(
     min_silence_sec: float = 8.0,
     min_tune_sec: float = 45.0,
     bpm: float | None = None,
+    reference_stems: list[str] | None = None,
+    max_stems: int = 3,
 ) -> dict[str, Any]:
-    """Detect distinct tunes/takes separated by silence in a Logic Pro .logicx rehearsal project."""
+    """Detect distinct tunes/takes separated by silence in a Logic Pro .logicx project. reference_stems optionally names the audio files to use; otherwise picks up to max_stems non-silent files per take, preferring the longest, then the loudest, regardless of instrument."""
     return _detect_tunes(
         project_path=project_path,
         silence_thresh_db=silence_thresh_db,
         min_silence_sec=min_silence_sec,
         min_tune_sec=min_tune_sec,
         bpm=bpm,
+        reference_stems=reference_stems,
+        max_stems=max_stems,
     )
 
 
@@ -269,7 +273,7 @@ def batch_bounce(
     include_tail: bool = False,
     analyze: bool = True,
 ) -> dict[str, Any]:
-    """Sequentially bounce multiple bar ranges and optionally run post-FX mix analysis + side-by-side live-band comparison."""
+    """Sequentially bounce multiple bar ranges and optionally run post-FX mix analysis + side-by-side mix comparison."""
     return _batch_bounce(
         tunes=tunes,
         output_dir=output_dir,
@@ -743,7 +747,7 @@ def create_aux_track(
 
 @mcp.tool()
 def set_plugin_sidechain(track: str, slot_or_name: str | int, source: str) -> dict[str, Any]:
-    """Route a plugin's Side Chain source (e.g. 'None'/'Internal', 'Bus 3', 'Kick', 'Audio > Kick') via AX, zero keystrokes. Master rejected."""
+    """Route a plugin's Side Chain source (e.g. 'None'/'Internal', 'Bus 3', 'Track 1', 'Audio > Track 1') via AX, zero keystrokes. Master rejected."""
     return _set_plugin_sidechain(track=track, slot_or_name=slot_or_name, source=source)
 
 
@@ -829,10 +833,35 @@ def track_mapping(
     bpm: float | None = None,
     active_thresh_db: float = -36.0,
     min_active_sec: float = 8.0,
-    drum_low_margin_db: float = 12.0,
+    drum_low_margin_db: float | None = None,
     create_markers: bool = False,
+    level_margin_db: float = 12.0,
+    level_margins: dict[str, float] | None = None,
+    absent_thresh_db: float = -42.0,
+    analysis_groups: list[str] | None = None,
 ) -> dict[str, Any]:
-    """Fast track-mapping for live-band Logic Pro sessions: maps takes from one reference track, detects active musical start/end via 10 Hz strided WAV RMS, reports per-instrument RMS, drum_low flag, and nearby markers (create_markers defaults to False)."""
+    """Map takes in a multitrack Logic Pro session and report the level of every instrument group.
+
+    Take boundaries come from one reference track (chosen by the caller, or the track with the
+    most regions), falling back to recorded WAV files. For each take, the tool combines all
+    present instrument groups (or the groups listed in analysis_groups) into one loudness
+    envelope and finds the active playing span: the stretch where that envelope stays above
+    active_thresh_db (default -36 dBFS) for at least min_active_sec (default 8 s). Quiet
+    count-ins, short tuning bursts and dead air at either end are left out.
+
+    Over that same span it measures the average RMS level of each group (drums, bass, guitars,
+    keys, vocals, other), using the loudest recorded file in each group. Each group is:
+    - "absent": below absent_thresh_db (default -42 dBFS), i.e. silence or mostly bleed.
+    - "low": level_margin_db (default 12 dB) or more below the loudest other present group.
+      level_margins sets a different margin per group, e.g. {"bass": 8}.
+    - "ok": neither of the above.
+    This shows before mixing which takes need an instrument pushed up or rebuilt from other mics.
+
+    Each take returns levels {group: {rms_db, gap_db, status}}, where gap_db is how many dB the
+    group is below the loudest group, plus low_groups, absent_groups and nearby markers.
+    drum_low_margin_db is a deprecated alias for the drums margin (level_margins["drums"] wins
+    if both are set). drum_low is kept for compatibility and is true when drums are low or absent.
+    create_markers=True also creates markers at the active starts; by default it is read-only."""
     return _track_mapping(
         project_path=project_path,
         reference_track=reference_track,
@@ -841,6 +870,10 @@ def track_mapping(
         min_active_sec=min_active_sec,
         drum_low_margin_db=drum_low_margin_db,
         create_markers=create_markers,
+        level_margin_db=level_margin_db,
+        level_margins=level_margins,
+        absent_thresh_db=absent_thresh_db,
+        analysis_groups=analysis_groups,
     )
 
 
@@ -875,11 +908,12 @@ def organize_session(
     apply_icons: bool = True,
     apply_stacks: bool = True,
     apply_plugins: bool = True,
+    stack_groups: list[str] | None = None,
 ) -> dict[str, Any]:
-    """Classify tracks (drums/bass/guitars/keys/vocals/fx/other) and plan or apply calm per-group colors (never red), icons, drum and vocal summing stacks, and starter plugin chains. color_mode: 'respect' (default, keep good existing colors), 'fill_missing', or 'recolor_all'. confirm=False returns the plan. Not yet live-verified."""
+    """Classify tracks (drums/bass/guitars/keys/vocals/fx/other) and plan or apply calm per-group colors (never red), icons, summing stacks for each group with two or more tracks, and starter plugin chains. stack_groups optionally limits which groups are stacked; by default every classified instrument group is stacked. color_mode: 'respect' (default, keep good existing colors), 'fill_missing', or 'recolor_all'. confirm=False returns the plan. Not yet live-verified."""
     from .organize import organize_session as _f
 
-    return _f(confirm=confirm, color_mode=color_mode, apply_icons=apply_icons, apply_stacks=apply_stacks, apply_plugins=apply_plugins)
+    return _f(confirm=confirm, color_mode=color_mode, apply_icons=apply_icons, apply_stacks=apply_stacks, apply_plugins=apply_plugins, stack_groups=stack_groups)
 
 
 @mcp.tool()
@@ -890,6 +924,7 @@ def mix_to_template(
     color_mode: str = "respect",
     source_project_path: str | None = None,
     overwrite: bool = False,
+    stack_groups: list[str] | None = None,
 ) -> dict[str, Any]:
     """Workflow helper: organize_session -> (mix the session) -> create_template_from_project. Returns plans unless confirm_organize / confirm_template are True; the template is only saved with confirm_template=True. Not yet live-verified."""
     from .organize import mix_to_template as _f
@@ -901,6 +936,7 @@ def mix_to_template(
         color_mode=color_mode,
         source_project_path=source_project_path,
         overwrite=overwrite,
+        stack_groups=stack_groups,
     )
 
 
@@ -963,8 +999,52 @@ def create_markers_from_map(items: list[dict[str, Any]], confirm: bool = True) -
     return _f(items=items, confirm=confirm)
 
 
+@mcp.tool()
+async def reload_server(ctx: Context = None) -> dict[str, Any]:
+    """Reload the server's Python code without restarting the server or reconnecting MIDI. Call after editing code. If an edit is broken, the previous tools remain active and the errors are returned."""
+    import sys
+    import anyio
+
+    hr = sys.modules[__package__ + ".hot_reload"]
+    result = await anyio.to_thread.run_sync(hr.reload_all)
+    hr = sys.modules[__package__ + ".hot_reload"]
+    if result["ok"]:
+        result["clients_notified"] = await hr.notify_clients(ctx)
+    else:
+        result["clients_notified"] = False
+    return result
+
+
+def _install_hot_reload() -> None:
+    import importlib
+    from . import hot_reload
+
+    if _runtime.mcp is not None:
+        return
+    # Load extension modules that register their own tools.
+    for name, path in hot_reload._discover().items():
+        if name in (hot_reload.PACKAGE, __name__):
+            continue
+        try:
+            text = path.read_text(encoding="utf-8")
+        except OSError:
+            continue
+        if "def register_mcp_tools" in text:
+            mod = importlib.import_module(name)
+            hook = mod.__dict__.get("register_mcp_tools")
+            if callable(hook):
+                hook(mcp)
+    hot_reload.install(mcp)
+
+
+_install_hot_reload()
+
+
 def main() -> None:
-    mcp.run(transport="stdio")
+    from . import hot_reload
+
+    hot_reload.start_watcher_from_env()
+    _runtime.mcp.run(transport="stdio")
 
 
 if __name__ == "__main__":
