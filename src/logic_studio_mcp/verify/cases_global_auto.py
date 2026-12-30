@@ -59,6 +59,7 @@ def c_get_ts(ctx: Ctx) -> None:
     res = ctx.call("get_time_signature")
     ev = _events("signature", "time_signature")
     ctx.note("time_sig", {"tool": res.get("current"), "events": ev})
+    check(bool(res.get("ok")) and len(ev) >= 1, f"get_time_signature returned no readable events: {res}")
     check(len(res.get("events") or []) == len(ev), "time signature count differs from Signature List")
 
 
@@ -67,6 +68,7 @@ def c_get_key(ctx: Ctx) -> None:
     res = ctx.call("get_key_signature")
     ev = _events("signature", "key_signature")
     ctx.note("key", {"tool": res.get("current"), "events": ev})
+    check(bool(res.get("ok")) and len(ev) >= 1, f"get_key_signature returned no readable events: {res}")
     check(len(res.get("events") or []) == len(ev), "key signature count differs from Signature List")
 
 

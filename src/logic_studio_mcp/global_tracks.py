@@ -532,25 +532,122 @@ def _signature_fallback(b: Any, row: Any, table: Any) -> tuple[dict[str, Any] | 
             if e is not None:
                 return e, merged
 
-    # Time signatures may occupy two numeric cells without an explicit type label.
+    # Logic 11.2.2 Signature List rows can expose AXCell(AXDescription='Time') with
+    # AXSlider('4') + AXPopUpButton('/4'), or AXCell(AXDescription='Key') with key controls,
+    # while leaving the position AXCell empty in AX.
     pi = next((i for i, f in enumerate(fields) if parse_position(f[0])), None)
-    if pi is not None:
-        hinted = " ".join(f[0].lower() for f in fields)
-        nums: list[tuple[str, Any]] = []
-        for f in fields[pi + 1:]:
-            if re.fullmatch(r"\d{1,2}", f[0]) and not any(ui.same(f[1], old[1]) or
-                    (f[0] == old[0] and ui.same(b.attr(f[1], "AXParent"), old[1])) for old in nums):
-                nums.append(f)
-        if len(nums) == 2 and ("signature" in hinted or "time" in hinted):
-            try:
-                value = parse_time_signature(nums[0][0] + "/" + nums[1][0])
-            except ValueError:
-                return None, fields
-            pos = parse_position(fields[pi][0])
-            assert pos is not None
-            return {"bar": pos[0], "beat": pos[1], "div": pos[2], "tick": pos[3],
-                    "position": " ".join(str(x) for x in pos), "kind": "time_signature",
-                    "value": value, "_cell": fields.index(nums[0]), "_cell2": fields.index(nums[1])}, fields
+    pos = parse_position(fields[pi][0]) if pi is not None else None
+    pos_inferred = pos is None
+    eff_pos = pos if pos is not None else (1, 1, 1, 1)
+    base_pos = {"bar": eff_pos[0], "beat": eff_pos[1], "div": eff_pos[2], "tick": eff_pos[3],
+                "position": " ".join(str(x) for x in eff_pos)}
+    if pos_inferred:
+        base_pos["_position_inferred"] = True
+
+    for cell in cells:
+        cdesc = ui.norm(b.attr(cell, "AXDescription"))
+        cnodes = [n for n in ui.walk(b, cell, depth=4, budget=30, timeout=0.3) if b.role(n) not in ("AXMenu", "AXMenuBar")]
+        if cdesc in ("time", "time signature"):
+            num_item = None
+            den_item = None
+            for n in cnodes:
+                if ui.same(n, cell):
+                    continue
+                role = b.role(n)
+                raw = next((str(v).strip() for v in (b.attr(n, "AXValueDescription"), b.attr(n, "AXValue"), b.title(n))
+                            if isinstance(v, (str, int, float)) and str(v).strip()), "")
+                if not raw:
+                    continue
+                if raw.startswith("/") and re.fullmatch(r"/\d{1,2}", raw):
+                    den_item = (raw.lstrip("/"), n)
+                elif re.fullmatch(r"\d{1,2}(?:\.0)?", raw):
+                    tok = raw[:-2] if raw.endswith(".0") else raw
+                    if num_item is None:
+                        num_item = (tok, n)
+                    elif den_item is None and not ui.same(n, num_item[1]):
+                        den_item = (tok, n)
+                elif TIME_SIG.match(raw):
+                    try:
+                        val = parse_time_signature(raw)
+                        idx = len(fields)
+                        fields.append((val, n))
+                        return {**base_pos, "kind": "time_signature", "value": val, "_cell": idx}, fields
+                    except ValueError:
+                        pass
+            if num_item is not None and den_item is not None:
+                try:
+                    val = parse_time_signature(f"{num_item[0]}/{den_item[0]}")
+                except ValueError:
+                    pass
+                else:
+                    i1 = len(fields)
+                    fields.append(num_item)
+                    i2 = len(fields)
+                    fields.append(den_item)
+                    return {**base_pos, "kind": "time_signature", "value": val, "_cell": i1, "_cell2": i2}, fields
+        elif cdesc in ("key", "key signature"):
+            key_els: list[tuple[str, Any]] = []
+            for n in cnodes:
+                if ui.same(n, cell):
+                    continue
+                raw = next((str(v).strip() for v in (b.attr(n, "AXValueDescription"), b.attr(n, "AXValue"), b.title(n))
+                            if isinstance(v, (str, int, float)) and str(v).strip()), "")
+                if raw:
+                    key_els.append((raw, n))
+            for txt, el in key_els:
+                try:
+                    val = parse_key(txt)
+                    idx = len(fields)
+                    fields.append((txt, el))
+                    return {**base_pos, "kind": "key_signature", "value": val, "_cell": idx}, fields
+                except ValueError:
+                    pass
+            if len(key_els) >= 2:
+                for i in range(len(key_els) - 1):
+                    try:
+                        val = parse_key(f"{key_els[i][0]} {key_els[i + 1][0]}")
+                        i1 = len(fields)
+                        fields.append(key_els[i])
+                        i2 = len(fields)
+                        fields.append(key_els[i + 1])
+                        return {**base_pos, "kind": "key_signature", "value": val, "_cell": i1, "_cell2": i2}, fields
+                    except ValueError:
+                        pass
+
+    # Time signatures may occupy two numeric controls (with optional leading '/' on denominator).
+    hinted = " ".join(f[0].lower() for f in fields)
+    search_fields = fields[pi + 1:] if pi is not None else fields
+    nums: list[tuple[str, Any]] = []
+    for f in search_fields:
+        tok = f[0].strip()
+        if re.fullmatch(r"/?\d{1,2}", tok):
+            clean = tok.lstrip("/")
+            if not any(ui.same(f[1], old[1]) or
+                       (clean == old[0] and ui.same(b.attr(f[1], "AXParent"), old[1])) for old in nums):
+                nums.append((clean, f[1]))
+    if len(nums) == 2 and ("signature" in hinted or "time" in hinted):
+        try:
+            value = parse_time_signature(nums[0][0] + "/" + nums[1][0])
+        except ValueError:
+            return None, fields
+        i1 = len(fields)
+        fields.append(nums[0])
+        i2 = len(fields)
+        fields.append(nums[1])
+        return {**base_pos, "kind": "time_signature", "value": value, "_cell": i1, "_cell2": i2}, fields
+
+    # Unpositioned key signature row fallback (e.g. 'C major' or 'Cmaj' without position cell).
+    if pos_inferred and ("key" in hinted or "major" in hinted or "minor" in hinted or "maj" in hinted or "min" in hinted):
+        for i, (txt, el) in enumerate(fields):
+            if ui.norm(txt) in ("key", "key signature", "signature"):
+                continue
+            cleaned = re.sub(r"^key(?: signature)?\s*:\s*", "", txt, flags=re.I)
+            m = KEY.match(cleaned)
+            if m and cleaned[:1].isupper() and (m.group(3) or "key" in hinted):
+                try:
+                    return {**base_pos, "kind": "key_signature", "value": parse_key(cleaned), "_cell": i}, fields
+                except ValueError:
+                    continue
     return None, fields
 
 
@@ -562,7 +659,9 @@ def _editor_diagnostics(b: Any, pane: Any) -> list[dict[str, Any]]:
         tbl = _table(b, pane)
         if tbl is not None:
             rows = list(b.attr(tbl, "AXRows") or []) or [r for r in b.children(tbl) if b.role(r) == "AXRow"]
-            nodes = [pane, tbl, *ui.walk(b, rows[0], depth=5, budget=25, timeout=0.5)] if rows else [pane, tbl]
+            nodes = [pane, tbl]
+            for r in rows[:3]:
+                nodes.extend(ui.walk(b, r, depth=5, budget=25, timeout=0.5))
         else:
             nodes = ui.walk(b, roots[0], depth=4, budget=25, timeout=0.5)
         for n in nodes:
@@ -609,6 +708,12 @@ def read_events(b: Any, pane: Any, list_kind: str) -> list[dict[str, Any]]:
                         e["_pos_el"] = el
                         break
                 out.append(e)
+    if list_kind == "signature":
+        inferred_counts: dict[str, int] = {}
+        for e in out:
+            if e.get("_position_inferred"):
+                inferred_counts[e["kind"]] = inferred_counts.get(e["kind"], 0) + 1
+        out = [e for e in out if not (e.get("_position_inferred") and inferred_counts.get(e["kind"], 0) > 1)]
     out.sort(key=event_pos)
     return out
 
@@ -1009,6 +1114,92 @@ def _new_event(before: list[dict[str, Any]], after: list[dict[str, Any]], at: tu
     return hits[0] if len(hits) == 1 else None
 
 
+def _slider_number(b: Any, el: Any) -> float | None:
+    for attr in ("AXValueDescription", "AXValue"):
+        v = b.attr(el, attr)
+        n = ui.parse_number(v)
+        if n is not None:
+            return float(n)
+    return None
+
+
+def _set_slider_number(b: Any, el: Any, target: float, tolerance: float = 0.001) -> bool:
+    """Set a Logic AXSlider to target using pure AX (direct write, then +/-10 AXIncrement/AXDecrement, then +/-1 AXValue)."""
+    cur = _slider_number(b, el)
+    if cur is None:
+        return ui.write_value(b, el, float(target))
+    if abs(cur - target) <= tolerance:
+        return True
+
+    # Try one direct AXValue write first (works for direct sliders, steps +/-1 for Logic scrubbers).
+    b.set_attr(el, "AXValue", float(target))
+    after = _slider_number(b, el)
+    if after is not None and abs(after - target) <= tolerance:
+        b.sleep(0.1)
+        return True
+    if after is not None:
+        cur = after
+
+    # Coarse stepping via AXIncrement / AXDecrement (measures actual step size to avoid overshoot).
+    coarse_step: float | None = None
+    for _ in range(120):
+        diff = target - cur
+        if abs(diff) < (coarse_step if coarse_step is not None else 10.0):
+            break
+        action = "AXIncrement" if diff > 0 else "AXDecrement"
+        b.perform(el, action)
+        nxt = _slider_number(b, el)
+        if nxt is None:
+            break
+        delta = abs(nxt - cur)
+        if delta < 1e-6:
+            break
+        if coarse_step is None:
+            coarse_step = delta
+        prev = cur
+        cur = nxt
+        if (target - prev) * (target - cur) <= 0:
+            break
+
+    # Fine stepping via AXValue (steps +/-1 toward target on Logic scrubbers).
+    for _ in range(200):
+        diff = target - cur
+        if abs(diff) < 0.5 or abs(diff) <= tolerance:
+            break
+        prev = cur
+        b.set_attr(el, "AXValue", float(target))
+        nxt = _slider_number(b, el)
+        if nxt is None or abs(nxt - prev) < 1e-6:
+            break
+        cur = nxt
+        if (target - prev) * (target - cur) < 0 and abs(cur - target) >= abs(prev - target):
+            break
+
+    b.sleep(0.15)
+    return abs(cur - target) <= max(tolerance, 0.01)
+
+
+def _stop_if_playing(b: Any) -> bool:
+    """Stop Logic transport via Control Bar Stop button if currently playing, so playhead stays stationary."""
+    try:
+        mw = ui.main_window(b)
+    except Exception:
+        return False
+    bar = next((c for c in b.children(mw) if ui.norm(b.attr(c, "AXDescription")) == "control bar"), None)
+    if bar is None:
+        return False
+    kids = b.children(bar)
+    play_cb = next((c for c in kids if b.role(c) == "AXCheckBox" and ui.norm(b.title(c) or b.attr(c, "AXDescription")) == ui.norm(_L("Play"))), None)
+    if play_cb is None or ui.bool_value(b.attr(play_cb, "AXValue")) is not True:
+        return False
+    stop_btn = next((c for c in kids if b.role(c) == "AXButton" and ui.norm(b.title(c) or b.attr(c, "AXDescription")) == ui.norm(_L("Stop"))), None)
+    if stop_btn is None:
+        return False
+    b.perform(stop_btn, "AXPress")
+    ui.wait_for(b, lambda: ui.bool_value(b.attr(play_cb, "AXValue")) is False, 0.6)
+    return True
+
+
 def _edit_value(b: Any, pane: Any, plan: dict[str, Any], list_kind: str) -> None:
     kind, value = plan["kind"], plan["value"]
     e = _find(read_events(b, pane, list_kind), plan)
@@ -1018,9 +1209,33 @@ def _edit_value(b: Any, pane: Any, plan: dict[str, Any], list_kind: str) -> None
         return
     _select_event(b, e)
     if kind == "tempo":
-        ui.write_value(b, e["_value_el"], float(value))
+        if b.role(e["_value_el"]) == "AXSlider":
+            _set_slider_number(b, e["_value_el"], float(value))
+        else:
+            ui.write_value(b, e["_value_el"], float(value))
         return
-    # Prefer the documented dialog for signatures.
+    # Logic 11.2.2 Signature List exposes inline AXSlider + AXPopUpButton directly on the Time row.
+    if kind == "time_signature" and "_value_el2" in e:
+        r1, r2 = b.role(e["_value_el"]), b.role(e["_value_el2"])
+        if r1 == "AXSlider" and r2 in ("AXPopUpButton", "AXMenuButton"):
+            n, den = value.split("/")
+            _set_slider_number(b, e["_value_el"], float(int(n)))
+            cur_den = str(b.attr(e["_value_el2"], "AXValue") or b.title(e["_value_el2"]) or "").strip().lstrip("/")
+            if cur_den != den:
+                _choose_any(b, e["_value_el2"], [f"/{den}", den])
+            return
+    if kind == "key_signature" and b.role(e["_value_el"]) in ("AXPopUpButton", "AXMenuButton"):
+        root, mode = value.split()
+        if "_value_el2" in e and b.role(e["_value_el2"]) in ("AXPopUpButton", "AXMenuButton"):
+            _choose_any(b, e["_value_el"], [root, root.replace("#", "♯").replace("b", "♭")])
+            _choose_any(b, e["_value_el2"], [mode, mode.title(), mode[:3], mode[:3].title()])
+            return
+        _choose_any(b, e["_value_el"], [
+            value, f"{root} {mode.title()}", f"{root} {mode[:3]}", f"{root}{mode[:3]}",
+            f"{root}m" if mode == "minor" else root,
+        ])
+        return
+    # Prefer the documented dialog for signatures when inline controls are not exposed.
     d = _open_edit_dialog(b, e)
     if d is not None:
         fill_signature_dialog(b, d, kind, value)
@@ -1032,8 +1247,14 @@ def _edit_value(b: Any, pane: Any, plan: dict[str, Any], list_kind: str) -> None
         return
     if kind == "time_signature" and "_value_el2" in e:
         n, den = value.split("/")
-        ui.write_value(b, e["_value_el"], n)
-        ui.write_value(b, e["_value_el2"], den)
+        if b.role(e["_value_el"]) == "AXSlider":
+            _set_slider_number(b, e["_value_el"], float(int(n)))
+        else:
+            ui.write_value(b, e["_value_el"], n)
+        if b.role(e["_value_el2"]) in ("AXPopUpButton", "AXMenuButton"):
+            _choose_any(b, e["_value_el2"], [f"/{den}", den])
+        else:
+            ui.write_value(b, e["_value_el2"], den)
         return
     if kind == "key_signature" or kind == "time_signature":
         if b.role(e["_value_el"]) in ("AXTextField", "AXSlider", "AXStaticText"):
@@ -1078,6 +1299,7 @@ def _apply(operation: str, kind: str, bar: int, beat: int, value: Any, confirm: 
         selector = None
         try:
             if plan["action"] == "create":
+                _stop_if_playing(b)
                 ui.move_playhead(plan["bar"], plan["beat"])
                 if kind != "tempo":
                     selector = _signature_selector(b, pane, kind)
@@ -1094,7 +1316,10 @@ def _apply(operation: str, kind: str, bar: int, beat: int, value: Any, confirm: 
                 if new is None:
                     new = ui.wait_for(b, lambda: _new_event(before, read_events(b, pane, list_kind), at), 0.6)
                 if new is None:
-                    raise RuntimeError("Could not identify exactly one newly created event")
+                    raise RuntimeError(
+                        "Could not identify exactly one newly created event; "
+                        f"before={len(before)} after={len(after_create)} accessibility={_editor_diagnostics(b, pane)}"
+                    )
                 if new["kind"] != kind:
                     raise RuntimeError(f"Logic created a {new['kind']} event instead of {kind}; inspect the list editor")
                 if event_pos(new) != at:
@@ -1336,6 +1561,23 @@ def set_smart_tempo(mode: str | None = None, new_recordings: str | None = None,
 # Global track visibility
 # ---------------------------------------------------------------------------
 
+def _tracks_top_split(b: Any, tracks_roots: list[Any]) -> Any | None:
+    """Locate the top AXSplitGroup inside Tracks (holds Global Tracks toggle, ruler, and visible global track lanes)."""
+    for root in tracks_roots:
+        for ch in b.children(root):
+            if b.role(ch) == "AXGroup":
+                for sub in b.children(ch):
+                    if b.role(sub) == "AXSplitGroup":
+                        splits = [x for x in b.children(sub) if b.role(x) == "AXSplitGroup"]
+                        if len(splits) >= 2:
+                            return splits[0]
+            elif b.role(ch) == "AXSplitGroup":
+                splits = [x for x in b.children(ch) if b.role(x) == "AXSplitGroup"]
+                if len(splits) >= 2:
+                    return splits[0]
+    return None
+
+
 def _global_ui(b: Any) -> dict[str, Any]:
     """Read global-track visibility from the Tracks area when the menu does not report it."""
     button = None
@@ -1346,67 +1588,119 @@ def _global_ui(b: Any) -> dict[str, Any]:
         mw = ui.main_window(b)
     except Exception:
         return {"button": None, "state": None, "visible": None, "tracks": {}}
-    roots = [c for c in b.children(mw)
-             if ui.norm(b.attr(c, "AXDescription")) in ("tracks", "global tracks")]
+    tracks_roots = [c for c in b.children(mw)
+                    if ui.norm(b.attr(c, "AXDescription")) in ("tracks", "global tracks")]
     other = ("control bar", "inspector", "library", "mixer", "editors", "session player")
-    roots += [c for c in b.children(mw)
-              if b.role(c) in ("AXGroup", "AXSplitGroup") and not b.attr(c, "AXDescription")
-              and ui.norm(b.title(c)) not in other]
-    queue = [(r, 0) for r in roots]
-    seen = 0
-    end = time.monotonic() + 1.5
+    extra_roots = [c for c in b.children(mw)
+                   if b.role(c) in ("AXGroup", "AXSplitGroup") and not b.attr(c, "AXDescription")
+                   and ui.norm(b.title(c)) not in other]
+
     lane_names: dict[str, str] = {}
+    exact_lane_names: dict[str, str] = {}
     for name in GLOBAL_TRACKS:
+        n = ui.norm(name)
+        exact_lane_names[n] = name
         lane_names[ui.norm(name + " Track")] = name
+        lane_names[ui.norm("Global " + name)] = name
         lane_names[ui.norm("Global " + name + " Track")] = name
-    while queue:
-        if seen >= 700 or time.monotonic() >= end:
-            complete = False
-            break
-        n, d = queue.pop(0)
-        seen += 1
-        role = b.role(n)
-        if role in ("AXMenu", "AXMenuBar", "AXRow", "AXLayoutItem"):
-            continue
-        desc = ui.norm(b.attr(n, "AXDescription"))
-        title = ui.norm(b.title(n))
-        if desc in ("tempo", "tempo list", "signature", "signature list", "event", "event list",
-                    "marker", "marker list", "library", "inspector", "mixer", "control bar"):
-            continue
-        if role in ("AXCheckBox", "AXRadioButton", "AXButton", "AXDisclosureTriangle", "AXPopUpButton"):
-            labels = (desc, title, ui.norm(b.attr(n, "AXIdentifier")))
-            help_text = ui.norm(b.attr(n, "AXHelp"))
-            is_button = any(x in ("global tracks", "show/hide global tracks", "show global tracks",
-                                  "hide global tracks", "showhideglobaltracksbutton") for x in labels)
-            is_button = is_button or help_text.startswith("show global tracks in the tracks area")
-            if is_button and button is None:
-                button = n
-                if role in ("AXCheckBox", "AXRadioButton", "AXDisclosureTriangle"):
-                    button_state = ui.bool_value(b.attr(n, "AXValue"))
-                if button_state is None:
-                    vd = ui.norm(b.attr(n, "AXValueDescription"))
-                    if vd in ("shown", "visible", "expanded", "on"):
-                        button_state = True
-                    elif vd in ("hidden", "collapsed", "off", "not displayed"):
-                        button_state = False
+
+    def check_button(n: Any, role: str, desc: str, title: str) -> bool:
+        nonlocal button, button_state
+        if role not in ("AXCheckBox", "AXRadioButton", "AXButton", "AXDisclosureTriangle", "AXPopUpButton"):
+            return False
+        labels = (desc, title, ui.norm(b.attr(n, "AXIdentifier")))
+        help_text = ui.norm(b.attr(n, "AXHelp"))
+        is_button = any(x in ("global tracks", "show/hide global tracks", "show global tracks",
+                              "hide global tracks", "showhideglobaltracksbutton") for x in labels)
+        is_button = is_button or "global track" in help_text
+        if is_button and button is None:
+            button = n
+            if role in ("AXCheckBox", "AXRadioButton", "AXDisclosureTriangle"):
+                button_state = ui.bool_value(b.attr(n, "AXValue"))
+            if button_state is None:
+                vd = ui.norm(b.attr(n, "AXValueDescription"))
+                if vd in ("shown", "visible", "expanded", "on"):
+                    button_state = True
+                elif vd in ("hidden", "collapsed", "off", "not displayed"):
+                    button_state = False
+            return True
+        return False
+
+    # Inspect the top AXSplitGroup of Tracks first (small subtree: Global Tracks button + ruler + global lanes).
+    top_split = _tracks_top_split(b, tracks_roots)
+    top_split_complete = False
+    top_split_height: float | None = None
+    if top_split is not None:
+        r = b.rect(top_split)
+        if r and len(r) >= 4 and r[3] > 0:
+            top_split_height = float(r[3])
+        tq = [(top_split, 0)]
+        tseen = 0
+        top_split_complete = True
+        while tq:
+            if tseen >= 250:
+                top_split_complete = False
+                break
+            n, d = tq.pop(0)
+            tseen += 1
+            role = b.role(n)
+            if role in ("AXMenu", "AXMenuBar"):
                 continue
-        for x in (desc, title):
-            if x in lane_names and role not in ("AXStaticText",):
-                lanes.add(lane_names[x])
-        if desc == "global tracks" and role in ("AXGroup", "AXList", "AXLayoutArea", "AXScrollArea"):
-            for k in b.children(n):
-                for x in (ui.norm(b.attr(k, "AXDescription")), ui.norm(b.title(k))):
-                    for name in GLOBAL_TRACKS:
-                        if x == ui.norm(name):
-                            lanes.add(name)
-        if d < 8:
-            queue.extend((c, d + 1) for c in b.children(n))
-        elif b.children(n):
-            complete = False
+            desc = ui.norm(b.attr(n, "AXDescription"))
+            title = ui.norm(b.title(n))
+            val = ui.norm(b.attr(n, "AXValue")) if role == "AXStaticText" else ""
+            if check_button(n, role, desc, title):
+                continue
+            for x in (desc, title, val):
+                if x in lane_names:
+                    lanes.add(lane_names[x])
+                elif x in exact_lane_names:
+                    lanes.add(exact_lane_names[x])
+            if d < 8:
+                tq.extend((c, d + 1) for c in b.children(n))
+
+    if button is None and not lanes:
+        queue = [(r, 0) for r in (tracks_roots + extra_roots)]
+        seen = 0
+        end = time.monotonic() + 1.5
+        while queue:
+            if seen >= 700 or time.monotonic() >= end:
+                complete = False
+                break
+            n, d = queue.pop(0)
+            seen += 1
+            role = b.role(n)
+            if role in ("AXMenu", "AXMenuBar", "AXRow", "AXLayoutItem"):
+                continue
+            desc = ui.norm(b.attr(n, "AXDescription"))
+            title = ui.norm(b.title(n))
+            if desc in ("tempo", "tempo list", "signature", "signature list", "event", "event list",
+                        "marker", "marker list", "library", "inspector", "mixer", "control bar"):
+                continue
+            if check_button(n, role, desc, title):
+                continue
+            for x in (desc, title):
+                if x in lane_names and role not in ("AXStaticText",):
+                    lanes.add(lane_names[x])
+            if desc == "global tracks" and role in ("AXGroup", "AXList", "AXLayoutArea", "AXScrollArea"):
+                for k in b.children(n):
+                    for x in (ui.norm(b.attr(k, "AXDescription")), ui.norm(b.title(k))):
+                        if x in exact_lane_names:
+                            lanes.add(exact_lane_names[x])
+            if d < 8:
+                queue.extend((c, d + 1) for c in b.children(n))
+            elif b.children(n):
+                complete = False
 
     visible = button_state
     if visible is None and lanes:
         visible = True
+    if visible is None and top_split_complete and top_split_height is not None:
+        # Ruler-only top split is ~26-34px tall; any open global track lane expands it to >= 55px.
+        if top_split_height >= 55.0:
+            visible = True
+        elif top_split_height <= 40.0:
+            visible = False
     return {"button": button, "state": button_state, "visible": visible,
             "tracks": {name: True for name in GLOBAL_TRACKS if name in lanes}, "complete": complete}
 
@@ -1446,6 +1740,9 @@ def _global_state(b: Any) -> dict[str, Any]:
         state = _global_ui(b)
         if state["visible"] is not None:
             visible = state["visible"]
+        for name, shown in (state.get("tracks") or {}).items():
+            if shown:
+                tracks[name] = True
     if not items and visible is None:
         raise RuntimeError("Track > Global Tracks menu was not found")
     return {"visible": visible, "tracks": tracks}
