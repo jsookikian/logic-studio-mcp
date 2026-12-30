@@ -3,10 +3,13 @@ from __future__ import annotations
 
 import re
 from contextlib import ExitStack, contextmanager
-from typing import Any, Iterator
+from contextvars import ContextVar
+from functools import wraps
+from typing import Any, Iterator, Sequence
 
 from . import popup_menu as pm
 from . import project_ui as ui
+from .locale_strings import ui as _L
 
 COUNT_IN = ("None", "1 Bar", "2 Bars", "3 Bars", "4 Bars", "5 Bars", "6 Bars",
             "1/4", "2/4", "3/4", "4/4", "5/4", "6/4", "7/4", "8/4", "9/4",
@@ -33,7 +36,7 @@ MENU_TOGGLES = {
 }
 CONTROL_TOGGLES = {
     "count_in": ("Count-in", "Count In"),
-    "metronome": ("Metronome",),
+    "metronome": ("Metronome Click", "Metronome"),
     "cycle": ("Cycle", "Cycle Mode"),
     "replace": ("Replace", "Replace Mode"),
     "autopunch": ("Autopunch", "Autopunch Mode", "Auto Punch"),
@@ -197,6 +200,11 @@ def _finish(operation: str, b: Any, keys_values: dict[str, Any], extra: dict[str
     return ui.result(operation, all(after[k] == v for k, v in keys_values.items()), after=after, **(extra or {}))
 
 
+def _reveal_control_bar(b: Any, names: Sequence[Sequence[str]]) -> list[str]:
+    from . import control_bar_customize as custom
+    return custom.set_visible(b, _control_bar(b), _display_mode(b)[1], names, visible=True)
+
+
 def normalize_count_in(duration: str | int) -> str:
     if isinstance(duration, bool):
         raise ValueError("duration must be bars or a beats fraction such as '2/4'")
@@ -236,8 +244,18 @@ def get_recording_settings() -> dict[str, Any]:
     return {"ok": True, "settings": values, "live_verified": False}
 
 
+def _duration_offered(before: dict[str, Any], dur: str) -> bool:
+    count = 0
+    for t in before["available"]:
+        try:
+            count += int(normalize_count_in(t) == dur)
+        except ValueError:
+            pass
+    return count == 1
+
+
 def set_count_in(enabled: bool | None = None, duration: str | None = None, confirm: bool = False) -> dict[str, Any]:
-    """Turn count-in on/off and/or set its duration ('1 Bar' to '6 Bars', or beats like '2/4', or 'None') via Record > Count-in. Dry run unless confirm=True."""
+    """Turn count-in on/off using the control bar's Count In button and/or set its duration ('1 Bar' to '6 Bars', or beats like '2/4', or 'None') via Record > Count-in. If the button is hidden, a confirmed call shows it through Customize Control Bar and Display. Dry run unless confirm=True."""
     ui.require_bool(confirm, "confirm")
     if enabled is None and duration is None:
         raise ValueError("Pass enabled and/or duration")
@@ -249,6 +267,15 @@ def set_count_in(enabled: bool | None = None, duration: str | None = None, confi
     plan = {"enabled": enabled, "duration": dur}
     if not confirm:
         return ui.preview("set_count_in", plan, before)
+    revealed: list[str] = []
+    if enabled is not None and before["enabled"] is None:
+        # Validate the requested duration before changing the control bar.
+        if dur is None or _duration_offered(before, dur):
+            revealed = _reveal_control_bar(b, [(_L("Count In"), _L("Count-in"))])
+            st = ui.wait_for(b, lambda: _toggle_state(b, "count_in")["value"] is not None, 1.0)
+            if not st:
+                raise RuntimeError("Could not read the count_in state from the control bar; nothing was toggled")
+            before["enabled"] = _toggle_state(b, "count_in")["value"]
     if dur is not None:
         matches = []
         for t in before["available"]:
@@ -270,7 +297,8 @@ def set_count_in(enabled: bool | None = None, duration: str | None = None, confi
             ok = ok and after["duration"] is not None and normalize_count_in(after["duration"]) == dur
         except ValueError:
             ok = False
-    return ui.result("set_count_in", ok, before=before, after=after)
+    extra = {"revealed_controls": revealed} if revealed else {}
+    return ui.result("set_count_in", ok, before=before, after=after, **extra)
 
 
 def plan_metronome(enabled: bool | None, settings: dict[str, bool] | None) -> dict[str, Any]:
@@ -531,11 +559,36 @@ def set_cycle_recording(enabled: bool | None = None, start_bar: int | None = Non
 # ---------------------------------------------------------------------------
 
 PUNCH_LABELS = {
-    "in": ("Punch In Locator", "Punch In", "Autopunch Left Locator", "Left Autopunch Locator",
+    "in": ("Punch In Locator", "COM_012_PunchInLocator", "Punch In", "Autopunch Left Locator", "Left Autopunch Locator",
            "Autopunch In", "Autopunch Start", "Left Punch Locator"),
-    "out": ("Punch Out Locator", "Punch Out", "Autopunch Right Locator", "Right Autopunch Locator",
+    "out": ("Punch Out Locator", "COM_013_PunchOutLocator", "Punch Out", "Autopunch Right Locator", "Right Autopunch Locator",
             "Autopunch Out", "Autopunch End", "Right Punch Locator"),
 }
+
+
+_PUNCH_HINTS = {
+    "in": ("drag to edit the start point of the autopunch area",),
+    "out": ("drag to edit the end point of the autopunch area",),
+}
+_discovered: ContextVar[dict[str, Any] | None] = ContextVar("discovered_punch_locators", default=None)
+
+
+def _is_position_group(b: Any, n: Any) -> bool:
+    if b.role(n) != "AXGroup":
+        return False
+    segs = {ui.norm(b.attr(k, "AXDescription")) for k in b.children(n)}
+    return "bar" in segs and "beat" in segs
+
+
+def _lcd_positions(b: Any) -> list[Any]:
+    """Position groups under the control bar, excluding the playhead."""
+    out = []
+    for n in ui.walk(b, _control_bar(b), depth=8, budget=1000):
+        if _is_position_group(b, n):
+            labels = [ui.norm(b.attr(n, a)) for a in ("AXDescription", "AXTitle")]
+            if not any(x.startswith("playhead") for x in labels):
+                out.append(n)
+    return out
 
 
 def _punch_groups(b: Any) -> dict[str, Any]:
@@ -547,17 +600,74 @@ def _punch_groups(b: Any) -> dict[str, Any]:
             if b.role(n) in ("AXGroup", "AXTextField") and any(l in wanted for l in ui.labels(b, n)):
                 out[key] = n
                 break
+
+    # Cycle locators in Logic's LCD carry numeric descriptions. Punch locators may
+    # likewise expose their identity only through the help text of the group or its segments.
+    if len(out) < 2:
+        for n in nodes:
+            if not _is_position_group(b, n):
+                continue
+            parts = [n] + b.children(n)
+            hints = set()
+            for part in parts:
+                for attr in ("AXHelp", "AXValueDescription", "AXTitleUIElement"):
+                    v = b.attr(part, attr)
+                    if attr == "AXTitleUIElement" and v is not None:
+                        v = b.attr(v, "AXValue") or b.attr(v, "AXTitle")
+                    if isinstance(v, str) and v:
+                        hints.add(ui.norm(v).rstrip("."))
+                if part is not n:
+                    ident = b.attr(part, "AXIdentifier")
+                    if isinstance(ident, str):
+                        hints.add(ui.norm(ident))
+            for key in ("in", "out"):
+                if key not in out and (hints.intersection(_PUNCH_HINTS[key]) or
+                                       hints.intersection(ui.norm(x) for x in PUNCH_LABELS[key])):
+                    out[key] = n
+
     if len(out) < 2:
         # Enclosing "Autopunch" group containing two locator groups, left then right.
+        enclosing = ("autopunch range", "autopunch locators", "autopunch", "punch range",
+                     "punch locators", "punch in/out locator display", "com_011_autopuncharea")
         for n in nodes:
-            if any(ui.norm(b.attr(n, a)) in ("autopunch range", "autopunch locators", "autopunch")
-                   for a in ("AXDescription", "AXTitle")) and b.role(n) == "AXGroup":
-                groups = [g for g in b.children(n) if b.role(g) == "AXGroup" and
-                          any(ui.norm(b.attr(k, "AXDescription")) == "bar" for k in b.children(g))]
+            if b.role(n) != "AXGroup":
+                continue
+            help_text = ui.norm(b.attr(n, "AXHelp"))
+            named = any(ui.norm(b.attr(n, a)) in enclosing for a in ("AXDescription", "AXTitle", "AXIdentifier"))
+            if named or help_text.startswith("indicates the autopunch area start and end points shown in the ruler"):
+                groups = [g for g in b.children(n) if _is_position_group(b, g)]
                 if len(groups) == 2:
                     out = {"in": groups[0], "out": groups[1]}
                     break
+
+    if len(out) < 2:
+        discovered = _discovered.get() or {}
+        if discovered and all(ui.contains(nodes, discovered[k]) for k in ("in", "out")):
+            out = dict(discovered)
     return out
+
+
+def _punch_readable(b: Any) -> bool:
+    gs = _punch_groups(b)
+    return all(_read_group(b, gs.get(k)) is not None for k in ("in", "out"))
+
+
+def _discover_new_punch(b: Any, previous: list[Any]) -> bool:
+    """Identify punch fields only when exactly two new position groups appeared."""
+    if _punch_readable(b):
+        return True
+    current = _lcd_positions(b)
+    new = [n for n in current if not ui.contains(previous, n)]
+    # If Logic rebuilt existing groups, the old and new sets differ; don't guess.
+    if len(new) == 2 and all(ui.contains(current, n) for n in previous):
+        rects = [b.rect(n) for n in new] if hasattr(b, "rect") else [None, None]
+        if all(rects):
+            new = [n for _, n in sorted(zip(rects, new), key=lambda pair: pair[0][0])]
+        store = _discovered.get()
+        if store is not None:
+            store.clear()
+            store.update(dict(zip(("in", "out"), new)))
+    return _punch_readable(b)
 
 
 def _read_group(b: Any, g: Any) -> dict[str, int] | None:
@@ -630,10 +740,22 @@ def plan_autopunch(enabled: bool | None, start_bar: int | None, end_bar: int | N
     return plan
 
 
+def _with_punch_discovery(fn: Any) -> Any:
+    @wraps(fn)
+    def wrapped(*args: Any, **kwargs: Any) -> Any:
+        token = _discovered.set({})
+        try:
+            return fn(*args, **kwargs)
+        finally:
+            _discovered.reset(token)
+    return wrapped
+
+
+@_with_punch_discovery
 def set_autopunch(enabled: bool | None = None, start_bar: int | None = None, end_bar: int | None = None,
                   start_beat: int = 1, end_beat: int = 1, quick_punch: bool | None = None,
                   confirm: bool = False) -> dict[str, Any]:
-    """Set Autopunch mode and its punch-in/punch-out locators, and optionally Allow Quick Punch-In. Does not start recording. Dry run unless confirm=True."""
+    """Set Autopunch mode and its punch-in/punch-out locators, and optionally Allow Quick Punch-In. Hidden punch locators are shown through Customize Control Bar and Display > Locators or Punch Locators on a confirmed call. Does not start recording. Dry run unless confirm=True."""
     ui.require_bool(confirm, "confirm")
     plan = plan_autopunch(enabled, start_bar, end_bar, start_beat, end_beat, quick_punch)
     b = ui.connect()
@@ -645,13 +767,48 @@ def set_autopunch(enabled: bool | None = None, start_bar: int | None = None, end
         if not confirm:
             out = ui.preview("set_autopunch", plan, before)
             if "in" in plan and len(gs) < 2:
-                out["warning"] = "Autopunch locator fields are hidden. Add Autopunch to the control bar in its Custom LCD mode."
+                out["warning"] = ("Autopunch locator fields are hidden. A confirmed call shows them through "
+                                  "Customize Control Bar and Display in Custom LCD mode.")
             return out
         if enabled is not None and before["enabled"] is None:
             raise RuntimeError("Autopunch state is unknown. Add the Autopunch button by customizing the control bar.")
+        revealed: list[str] = []
+        temporarily_enabled = False
+        if "in" in plan and (len(gs) < 2 or before["in"] is None or before["out"] is None):
+            def restore() -> None:
+                if temporarily_enabled:
+                    _set_toggle(b, "autopunch", bool(before["enabled"]))
+
+            try:
+                previous = _lcd_positions(b)
+                revealed = _reveal_control_bar(b, [(_L("Locators or Punch Locators"),)])
+                ui.wait_for(b, lambda: _discover_new_punch(b, previous), 0.6)
+                if not _punch_readable(b) and before["enabled"] is False:
+                    # Logic can hide the punch locators while Autopunch mode is off.
+                    previous = _lcd_positions(b)
+                    _set_toggle(b, "autopunch", True)
+                    temporarily_enabled = True
+                    ui.wait_for(b, lambda: _discover_new_punch(b, previous), 1.0)
+                if not _punch_readable(b):
+                    visible = []
+                    for n in ui.walk(b, _control_bar(b), depth=8, budget=1000):
+                        if _is_position_group(b, n) or b.role(n) in ("AXTextField",):
+                            visible.append({"role": b.role(n), "title": b.title(n),
+                                            "description": b.attr(n, "AXDescription"),
+                                            "help": b.attr(n, "AXHelp")})
+                    raise RuntimeError("Autopunch locator fields are not exposed after enabling "
+                                       f"Customize Control Bar and Display > Locators or Punch Locators. "
+                                       f"Position fields seen: {visible}. No punch locators were changed.")
+            except Exception as exc:
+                try:
+                    restore()
+                except Exception as restore_exc:
+                    raise RuntimeError(f"{exc}. Restoring Autopunch mode also failed: {restore_exc}") from exc
+                raise
+            gs = _punch_groups(b)
+            before["in"] = _read_group(b, gs.get("in"))
+            before["out"] = _read_group(b, gs.get("out"))
         if "in" in plan:
-            if len(gs) < 2 or before["in"] is None or before["out"] is None:
-                raise RuntimeError("Autopunch locator fields are not exposed. Add Autopunch to the control bar; nothing was changed.")
             from .regions import _set_lcd_locator
             left, right = plan["in"], plan["out"]
             cur_right = (before["out"]["bar"], before["out"]["beat"])
@@ -666,14 +823,27 @@ def set_autopunch(enabled: bool | None = None, start_bar: int | None = None, end
                     ui.write_value(b, g, f"{target['bar']} {target['beat']} 1 1")
                 else:
                     _set_lcd_locator(g, target["bar"], target["beat"])
+        punch_after = {k: _read_group(b, _punch_groups(b).get(k)) for k in ("in", "out")}
         if enabled is not None:
             _set_toggle(b, "autopunch", enabled)
+        elif temporarily_enabled:
+            _set_toggle(b, "autopunch", bool(before["enabled"]))
         if quick_punch is not None:
             _set_toggle(b, "quick_punch", quick_punch)
         gs = _punch_groups(b)
         after = {"enabled": _toggle_state(b, "autopunch")["value"],
                  "quick_punch": _toggle_state(b, "quick_punch")["value"],
                  "in": _read_group(b, gs.get("in")), "out": _read_group(b, gs.get("out"))}
+        for k in ("in", "out"):
+            if after[k] is None and after["enabled"] is False and punch_after[k] is not None:
+                after[k] = punch_after[k]
+    if revealed:
+        return ui.result("set_autopunch", _punch_matches(plan, after), before=before, after=after,
+                         revealed_controls=revealed)
+    return ui.result("set_autopunch", _punch_matches(plan, after), before=before, after=after)
+
+
+def _punch_matches(plan: dict[str, Any], after: dict[str, Any]) -> bool:
     ok = True
     for k in ("enabled", "quick_punch"):
         if k in plan:
@@ -682,7 +852,8 @@ def set_autopunch(enabled: bool | None = None, start_bar: int | None = None, end
         if k in plan:
             a = after[k]
             ok = ok and a is not None and a["bar"] == plan[k]["bar"] and a["beat"] == plan[k]["beat"]                 and a.get("division", 1) == 1 and a.get("tick", 1) == 1
-    return ui.result("set_autopunch", ok, before=before, after=after)
+    return ok
+
 
 
 def _audio_read(b: Any, w: Any) -> dict[str, Any]:
@@ -737,6 +908,17 @@ def set_monitoring_settings(
     if not plan:
         raise ValueError("Pass at least one monitoring setting")
     b = ui.connect()
+    if set(plan) <= {"software_monitoring", "low_latency"}:
+        states = {k: _toggle_state(b, k) for k in plan}
+        if all(st["source"] == "control_bar" and st["value"] is not None for st in states.values()):
+            before = {k: st["value"] for k, st in states.items()}
+            if not confirm:
+                return ui.preview("set_monitoring_settings", plan, before)
+            for k, v in plan.items():
+                _set_toggle(b, k, v)
+            after = {k: _toggle_state(b, k)["value"] for k in plan}
+            return ui.result("set_monitoring_settings", all(after[k] == v for k, v in plan.items()),
+                             before=before, after=after)
     with _settings(b, "audio") as w:
         cs = _audio_read(b, w)
         lim = ui.find_control(b, w, ("Limit",), roles=("AXSlider",), adjacent=True)

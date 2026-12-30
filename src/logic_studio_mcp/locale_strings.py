@@ -242,6 +242,12 @@ STRINGS: dict[str, dict[str, str]] = {
     "xs": {},
     "Yes": {},
     "yes": {},
+    "Metronome Click": {},
+    "Count In": {},
+    "Count-in": {},
+    "Locators or Punch Locators": {},
+    "Customize Control Bar and Display…": {},
+    "Customize Control Bar": {},
 }
 
 SUPPORTED_LOCALES = ("en", "de", "fr", "es", "ja", "ko", "zh-Hans", "zh-Hant")

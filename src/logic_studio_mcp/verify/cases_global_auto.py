@@ -527,7 +527,51 @@ def c_get_rec(ctx: Ctx) -> None:
 
 @case("set_count_in", order=82, destructive=True)
 def c_count_in(ctx: Ctx) -> None:
-    _toggle_tool(ctx, "set_count_in", "count_in", lambda: _toggle("count_in"))
+    from .. import control_bar_customize as custom
+    from .. import project_ui as ui
+    from .. import recording as rec
+
+    def getter():
+        return _toggle("count_in")
+
+    if getter() is not None:
+        _toggle_tool(ctx, "set_count_in", "count_in", getter)
+        return
+
+    # Count In is hidden by default. Capture its original state, hide it again,
+    # and let the tool itself reveal it on the first confirmed call.
+    b = ui.connect()
+    names = [("Count In", "Count-in")]
+
+    def visibility(visible: bool) -> list[str]:
+        return custom.set_visible(b, rec._control_bar(b), rec._display_mode(b)[1], names, visible=visible)
+
+    revealed = visibility(True)
+    orig = getter()
+    try:
+        check(orig is not None, "Count In control is still unreadable after showing it in the control bar")
+        if revealed:
+            visibility(False)
+        dry = ctx.call("set_count_in", enabled=not orig, confirm=False)
+        if revealed:
+            cs.expect_dry(dry, "set_count_in", getter() is None)
+        else:
+            cs.expect_dry(dry, "set_count_in", getter() == orig)
+        for want in (not orig, orig):
+            res = ctx.call("set_count_in", enabled=want, confirm=True)
+            time.sleep(0.3)
+            got = getter()
+            ctx.note(f"set_count_in_{want}", got)
+            cs.expect_write(res, "set_count_in", got == want)
+            check(got == want, f"set_count_in: count_in reads {got}, expected {want}")
+    finally:
+        try:
+            if orig is not None:
+                ctx.call("set_count_in", enabled=bool(orig), confirm=True)
+                check(getter() == orig, "Count In state was not restored")
+        finally:
+            if revealed:
+                visibility(False)
 
 
 @case("get_metronome_settings", order=17)
@@ -551,17 +595,29 @@ def c_get_cycle_rec(ctx: Ctx) -> None:
 
 @case("set_cycle_recording", order=82, destructive=True)
 def c_cycle_rec(ctx: Ctx) -> None:
+    from .. import project_ui as ui
+    from .. import recording as rec
+
+    b = ui.connect()
+
     def state():
-        r = ctx.tools  # noqa
-        from .. import recording as rec
-        return rec.get_cycle_recording()
-    s0 = state()
-    dry = ctx.call("set_cycle_recording", midi_mode=None, confirm=False)
-    cs.expect_dry(dry, "set_cycle_recording", state() == s0)
-    key = next((k for k in ("enabled", "overlap") if k in s0), None)
-    res = ctx.call("set_cycle_recording", confirm=True)
-    ctx.note("cycle_recording", {"before": s0, "key": key, "result": res})
-    check(isinstance(res, dict), "not a dict")
+        return rec._toggle_state(b, "cycle")["value"]
+
+    orig = state()
+    check(orig is not None, "Cycle state is not readable in the control bar")
+    target = not orig
+    try:
+        dry = ctx.call("set_cycle_recording", enabled=target, confirm=False)
+        cs.expect_dry(dry, "set_cycle_recording", state() == orig)
+        res = ctx.call("set_cycle_recording", enabled=target, confirm=True)
+        time.sleep(0.3)
+        got = state()
+        ctx.note("cycle_recording", {"before": orig, "after": got, "result": res})
+        cs.expect_write(res, "set_cycle_recording", got == target)
+        check(got == target, f"cycle reads {got}, expected {target}")
+    finally:
+        ctx.call("set_cycle_recording", enabled=bool(orig), confirm=True)
+        check(state() == orig, "Cycle state was not restored")
 
 
 @case("set_autopunch", order=82, destructive=True)
@@ -570,9 +626,14 @@ def c_punch(ctx: Ctx) -> None:
     from .. import recording as rec
 
     def punch():
-        return rec._read_punch(ui.connect())
+        b = ui.connect()
+        return rec._read_punch(b)
+
+    def punch_enabled():
+        return _toggle("autopunch")
 
     p0 = punch()
+    enabled0 = punch_enabled()
     try:
         dry = ctx.call("set_autopunch", enabled=True, start_bar=3, end_bar=5, confirm=False)
         cs.expect_dry(dry, "set_autopunch", punch() == p0)
@@ -580,13 +641,19 @@ def c_punch(ctx: Ctx) -> None:
         time.sleep(0.3)
         p1 = punch()
         ctx.note("punch", {"before": p0, "after": p1})
-        txt = str(p1)
-        ok = "3" in txt and "5" in txt
+        ok = (punch_enabled() is True
+              and (p1.get("in") or {}).get("bar") == 3
+              and (p1.get("out") or {}).get("bar") == 5)
         cs.expect_write(res, "set_autopunch", ok)
         check(ok, f"autopunch locators do not read bars 3..5: {p1}")
     finally:
         try:
-            ctx.call("set_autopunch", enabled=False, confirm=True)
+            if p0.get("in") is not None and p0.get("out") is not None and punch_enabled() is True:
+                ctx.call("set_autopunch", enabled=bool(enabled0),
+                         start_bar=p0["in"]["bar"], start_beat=p0["in"]["beat"],
+                         end_bar=p0["out"]["bar"], end_beat=p0["out"]["beat"], confirm=True)
+            else:
+                ctx.call("set_autopunch", enabled=bool(enabled0), confirm=True)
         except Exception:
             pass
 
@@ -601,19 +668,25 @@ def c_get_mon(ctx: Ctx) -> None:
 @case("set_monitoring_settings", order=82, destructive=True)
 def c_set_mon(ctx: Ctx) -> None:
     from .. import recording as rec
-    s0 = rec.get_monitoring_settings()
-    orig = s0.get("software_monitoring")
+
+    def read():
+        # Independent of the control bar: read Logic Pro > Settings > Audio > General.
+        return rec.get_monitoring_settings().get("settings", {}).get("software_monitoring")
+
+    orig = read()
+    check(isinstance(orig, bool), f"software monitoring state is not readable: {orig!r}")
+    target = not orig
     try:
-        dry = ctx.call("set_monitoring_settings", software_monitoring=not bool(orig), confirm=False)
-        cs.expect_dry(dry, "set_monitoring_settings", rec.get_monitoring_settings().get("software_monitoring") == orig)
-        res = ctx.call("set_monitoring_settings", software_monitoring=not bool(orig), confirm=True)
-        got = rec.get_monitoring_settings().get("software_monitoring")
-        ok = got == (not bool(orig))
+        dry = ctx.call("set_monitoring_settings", software_monitoring=target, confirm=False)
+        cs.expect_dry(dry, "set_monitoring_settings", read() == orig)
+        res = ctx.call("set_monitoring_settings", software_monitoring=target, confirm=True)
+        got = read()
+        ok = isinstance(got, bool) and got == target
         cs.expect_write(res, "set_monitoring_settings", ok)
         check(ok, f"software monitoring reads {got}")
     finally:
-        if orig is not None:
-            ctx.call("set_monitoring_settings", software_monitoring=bool(orig), confirm=True)
+        ctx.call("set_monitoring_settings", software_monitoring=orig, confirm=True)
+        check(read() == orig, "Software monitoring was not restored")
 
 
 @case("set_low_latency_mode", order=82, destructive=True)

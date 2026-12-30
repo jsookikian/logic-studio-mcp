@@ -114,33 +114,140 @@ def _app() -> tuple[pm.AXBackend, Any]:
     return pm.AXBackend(app), app
 
 
-def _menu_bar_item(b: pm.AXBackend, path: Sequence[str]) -> tuple[Any | None, list[str]]:
-    """Find a menu-bar item by path. Opens parent menus with AXPress so menuNeedsUpdate runs."""
+def _menu_children(b: pm.AXBackend, owner: Any, fallback: bool = False) -> list[Any]:
+    """Read the AXMenu attached to a menu-bar item or nested menu item."""
+    children = b.children(owner)
+    if not fallback:
+        direct = b.children(children[0]) if children else []
+        if direct:
+            return direct
+        return []
+    menus = [c for c in children if b.role(c) == "AXMenu"]
+    found: list[Any] = []
+    for m in menus or children[:1]:
+        found.extend(b.children(m) or b.attr(m, "AXVisibleChildren") or [])
+    return found
+
+
+def _load_nested_menu(b: pm.AXBackend, m: Any, opened: list[Any], attempts: list[str]) -> list[Any]:
+    """Load an empty nested submenu using AX only; never presses a top-level menu-bar item."""
+    level = _menu_children(b, m, fallback=True)
+    if any(b.title(x) for x in level):
+        return level
+    if b.attr(m, "AXEnabled") is False:
+        attempts.append("disabled")
+        return []
+
+    def poll() -> list[Any]:
+        # Counted polling works with both the live backend and offline clocks.
+        for _ in range(12):
+            got = _menu_children(b, m, fallback=True)
+            if any(b.title(x) for x in got):
+                return got
+            b.sleep(0.05)
+        return _menu_children(b, m, fallback=True)
+
+    opened.append(m)
+    set_attr = getattr(b, "set_attr", None)
+    if set_attr is not None:
+        attempts.append("AXSelected")
+        try:
+            rc = set_attr(m, "AXSelected", True)
+        except Exception:
+            rc = -1
+        if rc in (None, 0):
+            level = poll()
+            if any(b.title(x) for x in level):
+                return level
+
+    actions_fn = getattr(b, "actions", None)
+    try:
+        actions = list(actions_fn(m) or []) if actions_fn is not None else []
+    except Exception:
+        actions = []
+    for action in ("AXShowMenu", "AXPress"):
+        if action == "AXShowMenu" and action not in actions:
+            continue
+        attempts.append(action)
+        try:
+            b.perform(m, action, timeout=0.5)
+        except Exception:
+            continue
+        level = poll()
+        if any(b.title(x) for x in level):
+            return level
+    return level
+
+
+def _cancel_loaded_menus(b: pm.AXBackend, opened: list[Any]) -> None:
+    """Close only nested submenus loaded by this lookup."""
+    for m in reversed(opened):
+        targets = [c for c in b.children(m) if b.role(c) == "AXMenu"] or [m]
+        for t in targets:
+            try:
+                b.perform(t, "AXCancel", timeout=0.25)
+            except Exception:
+                pass
+        selected = getattr(b, "set_attr", None)
+        if selected is not None:
+            try:
+                if b.attr(m, "AXSelected"):
+                    selected(m, "AXSelected", False)
+            except Exception:
+                pass
+    opened.clear()
+
+
+def _lookup_menu_bar(b: pm.AXBackend, path: Sequence[str],
+                     keep_open: list[Any] | None = None) -> tuple[Any | None, list[str], str]:
     mb = b.attr(b.app, "AXMenuBar")
-    level = b.children(mb)
+    level = b.children(mb) if mb is not None else []
     item = None
     opened: list[Any] = []
-    for i, seg in enumerate(path):
-        want = pm.norm(seg)
-        m = next((x for x in level if pm.norm(b.title(x)) == want or _locale.exact(b.title(x), seg)), None)
-        if m is None:
-            m = next((x for x in level if pm.norm(b.title(x)).startswith(want)), None)
-        if m is None:
-            avail = [b.title(x) for x in level if b.title(x)]
-            for o in reversed(opened):
-                b.perform(o, "AXCancel")
-            return None, avail
-        item = m
-        if i < len(path) - 1:
-            subs = b.children(m)
-            level = b.children(subs[0]) if subs else []
-            if not level and i > 0:
-                b.perform(m, "AXPress")
-                b.sleep(0.15)
-                opened.append(m)
-                subs = b.children(m)
-                level = b.children(subs[0]) if subs else []
-    return item, []
+    loading: dict[int, list[str]] = {}
+    try:
+        for i, seg in enumerate(path):
+            want = pm.norm(seg)
+            m = next((x for x in level if pm.norm(b.title(x)) == want or _locale.exact(b.title(x), seg)), None)
+            if m is None:
+                m = next((x for x in level if pm.norm(b.title(x)).startswith(want)), None)
+            if m is None:
+                avail = [b.title(x) for x in level if b.title(x)]
+                where = " > ".join(path[:i]) if i else "menu bar"
+                detail = f"Looking for {seg!r} under {where!r}; {len(level)} element(s) exposed there."
+                if mb is None:
+                    detail += " Logic Pro AXMenuBar is unavailable."
+                if i - 1 in loading:
+                    detail += f" Nested submenu load attempts: {loading[i - 1]}."
+                import logging
+                from . import log as _log
+                _log.emit(logging.WARNING, "menu.lookup_failed", f"Menu item {' > '.join(path)} not found. {detail}")
+                return None, avail, detail
+            item = m
+            if i < len(path) - 1:
+                level = _menu_children(b, m)
+                if not level or (i > 0 and not any(b.title(x) for x in level)):
+                    if i > 0:
+                        attempts: list[str] = []
+                        loading[i] = attempts
+                        loaded = _load_nested_menu(b, m, opened, attempts)
+                        level = loaded or level
+                    else:
+                        # Top-level menus are read only: opening them can wedge Logic in menu tracking.
+                        level = _menu_children(b, m, fallback=True) or level
+        if keep_open is not None:
+            keep_open.extend(opened)
+            opened.clear()
+        return item, [], ""
+    finally:
+        if opened:
+            _cancel_loaded_menus(b, opened)
+
+
+def _menu_bar_item(b: pm.AXBackend, path: Sequence[str]) -> tuple[Any | None, list[str]]:
+    """Find a menu-bar item by path. Nested empty submenus are loaded through AX; top-level menus stay closed."""
+    item, avail, _ = _lookup_menu_bar(b, path)
+    return item, avail
 
 
 def _close_menu_bar(b: pm.AXBackend) -> None:
@@ -150,17 +257,28 @@ def _close_menu_bar(b: pm.AXBackend) -> None:
 
 
 def press_menu_bar_path(b: pm.AXBackend, path: Sequence[str]) -> dict[str, Any]:
-    item, avail = _menu_bar_item(b, path)
-    if item is None:
-        raise RuntimeError(f"Menu item {' > '.join(path)} not found. Available: {avail}")
-    title = b.title(item)
-    if b.attr(item, "AXEnabled") is False:
+    opened: list[Any] = []
+    try:
+        item, avail, detail = _lookup_menu_bar(b, path, keep_open=opened)
+        if item is None:
+            raise RuntimeError(f"Menu item {' > '.join(path)} not found. Available: {avail}. {detail}")
+        title = b.title(item)
+        if b.attr(item, "AXEnabled") is False:
+            _close_menu_bar(b)
+            return {"path": list(path), "title": title, "enabled": False, "pressed": False}
+        b.perform(item, "AXPress")
+        b.sleep(0.5)
         _close_menu_bar(b)
-        return {"path": list(path), "title": title, "enabled": False, "pressed": False}
-    b.perform(item, "AXPress")
-    b.sleep(0.5)
-    _close_menu_bar(b)
-    return {"path": list(path), "title": title, "enabled": True, "pressed": True}
+        # The selected command normally closes its menus. Clear only our remaining loaded menus
+        # if they are still exposed as selected.
+        remaining = [m for m in opened if b.attr(m, "AXSelected")]
+        if remaining:
+            _cancel_loaded_menus(b, remaining)
+        opened.clear()
+        return {"path": list(path), "title": title, "enabled": True, "pressed": True}
+    finally:
+        if opened:
+            _cancel_loaded_menus(b, opened)
 
 
 def find_menu_bar_path(b: pm.AXBackend, candidates: Sequence[Sequence[str]]) -> list[str] | None:
