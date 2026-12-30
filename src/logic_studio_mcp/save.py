@@ -521,6 +521,9 @@ def open_project(
                     _press(btn)
                     record["pressed"] = decision["choice"]
                     dialogs_seen.append(record)
+                    # Skipping one missing file can reveal the next one. Keep waiting while dialogs change.
+                    if decision.get("kind") == "audio_file_not_found":
+                        deadline = max(deadline, time.monotonic() + 8.0)
                     time.sleep(0.4)
                     continue
                 dialogs_seen.append(record)

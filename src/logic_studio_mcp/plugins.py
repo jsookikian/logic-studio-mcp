@@ -571,6 +571,32 @@ def resolve_generic_strip_plugin_names(track_name: str, strip: Any, slots: list[
 
 
 
+
+
+def read_slot_bypass_window(track_name: str, slot: int) -> bool | None:
+    """Read one insert's bypass from its plugin window header, then close windows opened here."""
+    _, app_el = _get_logic_app(activate=False)
+    had = bool(_get_plugin_windows(app_el))
+    if had:
+        close_plugin_windows()
+        time.sleep(0.1)
+    strip, matched = _find_channel_strip(app_el, track_name, strict=True)
+    slots = _get_strip_plugins(strip)
+    target = next((s for s in slots if s["slot"] == int(slot)), None)
+    if target is None:
+        return None
+    _press(target["_open_btn"])
+    bypassed = None
+    for _ in range(20):
+        time.sleep(0.05)
+        wins = _get_plugin_windows(app_el)
+        if wins:
+            bypassed = _plugin_window_meta(wins[0])["bypassed"]
+            break
+    if not had:
+        close_plugin_windows()
+    return None if bypassed is None else bool(bypassed)
+
 def _strip_slots_for_lookup(strip: Any, track_name: str, slot_or_name: str | int) -> list[dict[str, Any]]:
     """Insert slots for matching. Numeric slots keep Mixer labels; names resolve generic 'audio plug-in' labels."""
     slots = _get_strip_plugins(strip)
@@ -1239,6 +1265,8 @@ def toggle_plugin_bypass(
     from .routes import RouteResult, dispatch_route
 
     def _via_osc() -> RouteResult:
+        if track_name.strip().lower() in ("stereo out", "output 1-2", "output"):
+            return RouteResult(route="osc", status="not_applicable", sent=False, detail="Stereo Out is not on the TouchOSC track surface")
         ctrl = _osc_controller_or_none()
         if ctrl is None:
             return RouteResult(route="osc", status="not_applicable", sent=False, detail="OSC surface inactive")
@@ -2040,8 +2068,6 @@ def _open_channel_eq_controls(track_name: str) -> tuple[Any, bool]:
     before = list(_get_plugin_windows(app_el))
     before_ids = {id(w) for w in before}
     strip, matched = _find_channel_strip(app_el, track_name, strict=True)
-    slots = _strip_slots_for_lookup(strip, matched, "Channel EQ")
-    target = _match_plugin_slot(slots, "Channel EQ", strict=True)
     existing = None
     for w in _get_plugin_windows(app_el):
         meta = _plugin_window_meta(w)
@@ -2053,10 +2079,35 @@ def _open_channel_eq_controls(track_name: str) -> tuple[Any, bool]:
         if before:
             close_plugin_windows()
             time.sleep(0.15)
-        open_plugin(matched, target["slot"], controls_view=True)
-        opened = True
-        wins = _get_plugin_windows(app_el)
-        existing = wins[0] if wins else None
+        eq_btn = next(
+            (
+                ch for ch in _children(strip)
+                if _attr(ch, "AXRole") == "AXButton" and str(_attr(ch, "AXDescription") or "") == "EQ"
+            ),
+            None,
+        )
+        if eq_btn is not None:
+            _press(eq_btn)
+            for _ in range(20):
+                time.sleep(0.05)
+                wins = _get_plugin_windows(app_el)
+                hit = None
+                for w in wins:
+                    meta = _plugin_window_meta(w)
+                    if _norm_space(meta["window_title"]).lower() == _norm_space(matched).lower() and "channel eq" in _plugin_window_display_name(w).lower():
+                        hit = w
+                        break
+                if hit is not None:
+                    existing = hit
+                    break
+            opened = existing is not None
+        if existing is None:
+            slots = _strip_slots_for_lookup(strip, matched, "Channel EQ")
+            target = _match_plugin_slot(slots, "Channel EQ", strict=True)
+            open_plugin(matched, target["slot"], controls_view=True)
+            opened = True
+            wins = _get_plugin_windows(app_el)
+            existing = wins[0] if wins else None
     if existing is None:
         raise RuntimeError(f"Could not open Channel EQ on {matched!r}")
     _switch_to_controls_view(existing)
@@ -2114,9 +2165,27 @@ def set_channel_eq_band_ax_exact(
         before_disp = hit.get("value_description")
         before_raw = int(round(float(hit["value"]))) if hit.get("value") is not None else None
 
+        def _row_display() -> str | None:
+            cell = _attr(ctrl, "AXParent")
+            if cell is None:
+                return None
+            for ch in _children(cell):
+                vd = _attr(ch, "AXValueDescription")
+                if vd:
+                    return str(vd)
+                if _attr(ch, "AXRole") == "AXGroup":
+                    gv = _attr(ch, "AXValue")
+                    if isinstance(gv, str) and gv.strip():
+                        return gv.strip()
+                    for g in _children(ch):
+                        gvd = _attr(g, "AXValueDescription")
+                        if gvd:
+                            return str(gvd)
+            return None
+
         def read_now() -> tuple[int | None, str | None]:
             raw = _attr(ctrl, "AXValue")
-            desc = _attr(ctrl, "AXValueDescription")
+            desc = _attr(ctrl, "AXValueDescription") or _row_display()
             if desc is None:
                 for rp in _parse_controls_rows(win):
                     if rp["name"] == row_name:
@@ -2229,11 +2298,7 @@ def set_channel_eq_band_ax_exact(
         )
         return _eq_ax_result(track_name, band, parameter, row_name, before_disp, before_raw, end_disp, end_raw, False, detail)
     finally:
-        if opened:
-            try:
-                close_plugin_windows()
-            except Exception:
-                pass
+        pass
 
 
 def _eq_ax_result(track, band, parameter, row_name, before_disp, before_raw, after_disp, after_raw, verified, detail):
@@ -2268,6 +2333,8 @@ def set_channel_eq_band(
     band = canonical_eq_band(band)
 
     def _via_osc() -> RouteResult:
+        if track_name.strip().lower() in ("stereo out", "output 1-2", "output"):
+            return RouteResult(route="osc", status="not_applicable", sent=False, detail="Stereo Out is not on the TouchOSC track surface")
         ctrl = _osc_controller_or_none()
         if ctrl is None:
             return RouteResult(route="osc", status="not_applicable", sent=False, detail="OSC surface inactive")

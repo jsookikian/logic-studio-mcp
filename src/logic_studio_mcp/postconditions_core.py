@@ -359,6 +359,10 @@ def check(name: str, kw: dict[str, Any], result: Any, before: dict[str, Any] | N
                     ax = P.read_channel_eq_band_ax(track, band, param)
                     p = {"display": ax.get("display"), "control": ax.get("raw")}
                     src = "ax_controls_eq_read"
+                    try:
+                        P.close_plugin_windows()
+                    except Exception:
+                        pass
                 except Exception as exc:
                     p, src = None, f"osc_stale_cache_rejected; ax_read_error: {exc}"
             else:
@@ -428,6 +432,17 @@ def check(name: str, kw: dict[str, Any], result: Any, before: dict[str, Any] | N
     if name in ("insert_plugin", "remove_plugin", "toggle_plugin_bypass"):
         obs = read_plugins(track) if track else {"source": None}
         slots = obs.get("slots")
+        if isinstance(slots, list) and track and any(_plugin_key(s.get("name")) in ("audio plug-in", "audio plugin", "") for s in slots):
+            try:
+                from . import plugins as P
+                _, app = P._get_logic_app(activate=False)
+                strip, matched = P._find_channel_strip(app, track, strict=True)
+                resolved = P._get_strip_plugins(strip)
+                P.resolve_generic_strip_plugin_names(matched, strip, resolved)
+                slots = [{"slot": s.get("slot"), "name": s.get("name"), "bypassed": s.get("bypassed")} for s in resolved]
+                obs = dict(obs, slots=slots, source="plugin_window_names")
+            except Exception:
+                pass
         names = [_plugin_key(s.get("name")) for s in slots] if isinstance(slots, list) else None
         if name == "insert_plugin":
             want = _plugin_key(kw.get("plugin_name"))
@@ -471,8 +486,23 @@ def check(name: str, kw: dict[str, Any], result: Any, before: dict[str, Any] | N
                 hit = next((s for s in slots if _plugin_key(s.get("name")) == _plugin_key(pname)), None)
             if hit is not None and hit.get("bypassed") is not None:
                 got = bool(hit.get("bypassed"))
+            if isinstance(slots, list) and any(_plugin_key(s.get("name")) in ("audio plug-in", "audio plugin", "") for s in slots):
+                slot_no = slot if isinstance(slot, int) else (hit.get("slot") if hit is not None else None)
+                if isinstance(slot_no, int):
+                    try:
+                        from . import plugins as P
+                        wb = P.read_slot_bypass_window(track, slot_no)
+                        if wb is not None:
+                            got = wb
+                            src_override = "plugin_window_bypass"
+                    except Exception:
+                        pass
         if want is None:
             b0 = (before or {}).get("bypassed")
+            if b0 is None and isinstance(slot, int):
+                prev = next((s for s in ((before or {}).get("slots") or []) if s.get("slot") == slot), None)
+                if prev is not None and prev.get("bypassed") is not None:
+                    b0 = bool(prev.get("bypassed"))
             match = got is not None and b0 is not None and got is not b0
             exp: Any = f"toggled from {b0}"
         else:
@@ -777,11 +807,40 @@ def snapshot_before(name: str, kw: dict[str, Any]) -> dict[str, Any] | None:
             if name == "toggle_plugin_bypass":
                 tgt = kw.get("slot_or_name")
                 hit = None
+                snap["slots"] = [
+                    {"slot": s.get("slot"), "name": s.get("name"), "bypassed": s.get("bypassed")}
+                    for s in slots
+                ]
                 if isinstance(tgt, int) or (isinstance(tgt, str) and tgt.strip().isdigit()):
                     hit = next((s for s in slots if s.get("slot") == int(tgt)), None)
                 elif isinstance(tgt, str):
                     hit = next((s for s in slots if _plugin_key(s.get("name")) == _plugin_key(tgt)), None)
                 snap["bypassed"] = None if hit is None or hit.get("bypassed") is None else bool(hit.get("bypassed"))
+                generic = any(_plugin_key(s.get("name")) in ("audio plug-in", "audio plugin", "") for s in slots)
+                if generic:
+                    try:
+                        from . import plugins as P
+                        slot_no = None
+                        if hit is not None:
+                            slot_no = hit.get("slot")
+                        elif isinstance(tgt, str) and not str(tgt).strip().isdigit():
+                            strip_slots = slots
+                            # Resolve generic labels only when the caller named a plugin.
+                            from .plugins import _find_channel_strip, _get_logic_app, _strip_slots_for_lookup
+                            _, app = _get_logic_app(activate=False)
+                            strip, matched = _find_channel_strip(app, track, strict=True)
+                            resolved = _strip_slots_for_lookup(strip, matched, tgt)
+                            named = next((s for s in resolved if _plugin_key(s.get("name")) == _plugin_key(tgt)), None)
+                            if named is not None:
+                                slot_no = named.get("slot")
+                                snap["slots"] = [{"slot": s.get("slot"), "name": s.get("name"), "bypassed": s.get("bypassed")} for s in resolved]
+                        if slot_no is not None:
+                            wb = P.read_slot_bypass_window(track, int(slot_no))
+                            if wb is not None:
+                                snap["bypassed"] = wb
+                                snap["bypass_source"] = "plugin_window"
+                    except Exception:
+                        pass
             return snap
         if name == "create_aux_track":
             return {"headers": read_headers(), "mixer": read_mixer_strip_names()}
