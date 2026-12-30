@@ -135,6 +135,31 @@ EQ_BAND_ALIASES: dict[str, str] = {
 }
 
 
+def _eq_name_key(name: str) -> str:
+    return "".join(ch for ch in name.strip().lower() if not ch.isspace() and ch not in "_-")
+
+
+def canonical_eq_band(band: str) -> str:
+    """Resolve a Channel EQ band name, ignoring case and spaces, underscores or hyphens.
+
+    Existing aliases such as 'hpf' and 'band 1' are preserved. Unknown or ambiguous
+    names raise ValueError before any control is read or changed.
+    """
+    if not isinstance(band, str):
+        raise ValueError(f"Unknown Channel EQ band {band!r}. Valid: {list(EQ_BAND_PREFIXES)}")
+    exact = EQ_BAND_ALIASES.get(band.strip().lower())
+    if exact is not None:
+        return exact
+    key = _eq_name_key(band)
+    matches = {canonical for canonical in EQ_BAND_PREFIXES if _eq_name_key(canonical) == key}
+    matches.update(canonical for alias, canonical in EQ_BAND_ALIASES.items() if _eq_name_key(alias) == key)
+    if key and len(matches) == 1:
+        return next(iter(matches))
+    if len(matches) > 1:
+        raise ValueError(f"Ambiguous Channel EQ band {band!r}. Valid: {list(EQ_BAND_PREFIXES)}")
+    raise ValueError(f"Unknown Channel EQ band {band!r}. Valid: {list(EQ_BAND_PREFIXES)}")
+
+
 # ---------------------------------------------------------------------------
 # Pure-Python OSC 1.0 Codec
 # ---------------------------------------------------------------------------
@@ -481,9 +506,13 @@ class UDPOSCSurface:
                 raise RuntimeError("No non-loopback LAN IPv4 address available for TouchOSC Bonjour proxy")
             self._host_ip = ip
             sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-            sock.bind(("0.0.0.0", self.port))
-            sock.settimeout(0.25)
+            try:
+                sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                sock.bind(("0.0.0.0", self.port))
+                sock.settimeout(0.25)
+            except OSError:
+                sock.close()
+                raise
             self._sock = sock
             self._logic_addr = (ip, self.logic_port)
             self._running = True
@@ -655,8 +684,16 @@ class UDPOSCSurface:
     def status_dict(self) -> dict[str, Any]:
         with self._lock:
             age = None if self._last_receive is None else round(time.monotonic() - self._last_receive, 2)
+            healthy = bool(
+                self._running
+                and self._sock is not None
+                and self._sock.fileno() >= 0
+                and self._thread is not None
+                and self._thread.is_alive()
+            )
             return {
                 "running": self._running,
+                "healthy": healthy,
                 "connected": self.is_connected(),
                 "port": self.port,
                 "logic_port": self.logic_port,
@@ -675,7 +712,10 @@ class UDPOSCSurface:
 
 def eq_addresses(band: str, parameter: str) -> tuple[str, str] | None:
     """Return (control_addr, display_addr) on TouchOSC page 4 for a Channel EQ band."""
-    canonical = EQ_BAND_ALIASES.get(band.strip().lower(), band.strip())
+    try:
+        canonical = canonical_eq_band(band)
+    except ValueError:
+        return None
     prefix = EQ_BAND_PREFIXES.get(canonical)
     ordinal = EQ_BAND_ORDINALS.get(canonical)
     if prefix is None or ordinal is None:
@@ -1313,9 +1353,7 @@ class TouchOSCController:
     def get_channel_eq_band(self, track_name: str, band: str) -> RouteResult:
         if not self.link.is_connected():
             return self._not_connected()
-        canonical = EQ_BAND_ALIASES.get(band.strip().lower(), band.strip())
-        if canonical not in EQ_BAND_PREFIXES:
-            raise ValueError(f"Unknown Channel EQ band {band!r}. Valid: {list(EQ_BAND_PREFIXES)}")
+        canonical = canonical_eq_band(band)
         undo: list[tuple[str, str]] = []
         try:
             ok, matched, detail = self._ensure_selected_track(track_name, undo)
@@ -1400,7 +1438,7 @@ class TouchOSCController:
                 sent=True,
                 data={
                     "track": matched,
-                    "band": EQ_BAND_ALIASES.get(band.strip().lower(), band),
+                    "band": canonical_eq_band(band),
                     "parameter": parameter,
                     "control_address": ctrl_addr,
                     "before": before,
@@ -1642,23 +1680,107 @@ def get_live_controller(*, auto_start: bool = True) -> TouchOSCController | None
     return TouchOSCController(proxy)
 
 
+def _osc_direct() -> bool:
+    return os.environ.get("LOGIC_MCP_OSC_DIRECT", "").strip().lower() in ("1", "true", "yes")
+
+
+def _read_daemon_osc() -> dict[str, Any] | None:
+    """Read the existing daemon's OSC state without starting or restarting the daemon."""
+    from . import mcu_daemon as md
+
+    ds = md.daemon_status()
+    if not ds.get("running"):
+        if ds.get("socket_exists") and not ds.get("stale_pid"):
+            pid_file = md.PID_PATH
+            try:
+                alive = pid_file.is_file() and md._pid_alive(int(pid_file.read_text().strip()))
+            except (OSError, ValueError):
+                alive = False
+            if alive:
+                raise RuntimeError("The persistent MCU daemon did not answer; its OSC surface was left unchanged")
+        return None
+    resp = md.daemon_rpc({"cmd": "osc_status"}, retry_on_dead=False)
+    if not resp.get("ok") or not isinstance(resp.get("status"), dict):
+        raise RuntimeError(f"Could not read the persistent OSC surface status: {resp.get('error') or resp}")
+    st = dict(resp["status"])
+    st["hosted_in_daemon"] = True
+    return st
+
+
+def _check_existing_osc(st: dict[str, Any], cfg: dict[str, Any], use_port: int, use_name: str) -> None:
+    mismatches = []
+    for key, wanted in (
+        ("port", use_port),
+        ("service_name", use_name),
+        ("logic_port", cfg["logic_port"]),
+        ("proxy_host", cfg["proxy_host"]),
+    ):
+        if st.get(key) is not None and st.get(key) != wanted:
+            mismatches.append(f"{key}: existing {st.get(key)!r}, requested {wanted!r}")
+    if mismatches:
+        raise RuntimeError(
+            "An existing TouchOSC surface uses different settings ("
+            + "; ".join(mismatches)
+            + "). The existing surface and its Bonjour advertisement were left unchanged."
+        )
+    healthy = st.get("healthy", st.get("running"))
+    if not st.get("running") or not healthy:
+        raise RuntimeError(
+            "The existing TouchOSC surface is not healthy: its UDP listener or receiver thread is stopped. "
+            "No second surface was created and the Bonjour advertisement was left unchanged."
+        )
+
+
+def _keep_existing_advert(st: dict[str, Any], cfg: dict[str, Any]) -> str:
+    """Adopt the current Bonjour advertisement, creating one only if none exists. Never withdraw one."""
+    name = str(st.get("service_name") or cfg["service_name"])
+    port = int(st.get("port") or cfg["port"])
+    host = str(st.get("proxy_host") or cfg["proxy_host"])
+    existing = _find_existing_advert_pids(name)
+    if existing:
+        ip = st.get("host_ip")
+        tail = f"{port} {host} {ip}"
+        if any(cmd.endswith(tail) for _, cmd in existing):
+            return "adopted_existing"
+        return "conflict_existing_advert_left_unchanged"
+    ip = st.get("host_ip") or detect_lan_ipv4()
+    if not ip:
+        raise RuntimeError("No non-loopback LAN IPv4 address available for TouchOSC Bonjour proxy")
+    advert = UDPOSCSurface(port=port, logic_port=int(st.get("logic_port") or cfg["logic_port"]),
+                           service_name=name, proxy_host=host)
+    return advert._ensure_bonjour_advert(ip)
+
+
 def osc_surface_status(*, config_dir: Path | None = None) -> dict[str, Any]:
     """Report TouchOSC control-surface configuration, Bonjour advert state, and recent echoes.
 
     Read-only. Not yet live-verified.
     """
     cfg = _osc_config(config_dir)
-    surf: UDPOSCSurface | None = _runtime.osc_surface
+    surf: Any = _runtime.osc_surface
+    surface = surf.status_dict() if surf is not None else {"running": False, "connected": False}
+    error = None
+    if not surface.get("running") and not _osc_direct():
+        try:
+            daemon_surface = _read_daemon_osc()
+            if daemon_surface is not None and daemon_surface.get("running"):
+                surf = DaemonOSCSurfaceProxy()
+                surface = daemon_surface
+        except (OSError, RuntimeError) as exc:
+            error = str(exc)
     existing_adverts = _find_existing_advert_pids(cfg["service_name"])
-    return {
+    out = {
         "enabled": cfg["enabled"],
         "config": cfg,
         "lan_ip": detect_lan_ipv4(),
         "logic_running": _is_logic_running(),
         "bonjour_adverts": [{"pid": pid, "command": cmd} for pid, cmd in existing_adverts],
-        "surface": surf.status_dict() if surf is not None else {"running": False, "connected": False},
+        "surface": surface,
         "echoes": TouchOSCController(surf).echo_snapshot() if surf is not None else {},
     }
+    if error:
+        out["daemon_error"] = error
+    return out
 
 
 def _try_accept_osc_connect_alert(service_name: str) -> dict[str, Any]:
@@ -1741,22 +1863,97 @@ def setup_osc_surface(
         return plan
 
     marker = Path(cfg["marker_path"])
+    direct = _osc_direct()
+    local = _runtime.osc_surface
+    local_st = local.status_dict() if local is not None else {}
+    daemon_st = None if direct else _read_daemon_osc()
+    daemon_running_osc = bool(daemon_st and daemon_st.get("running"))
+
+    reused = False
+    surf: Any
+    if daemon_running_osc:
+        assert daemon_st is not None
+        _check_existing_osc(daemon_st, cfg, use_port, use_name)
+        surf = DaemonOSCSurfaceProxy()
+        reused = True
+    elif local is not None and local_st.get("running"):
+        _check_existing_osc(local_st, cfg, use_port, use_name)
+        surf = local
+        reused = True
+
+    # The daemon reads the default configuration. Custom per-call settings are sent explicitly.
+    custom = use_port != cfg["port"] or use_name != cfg["service_name"]
+    if not reused and not direct:
+        from . import mcu_daemon as md
+
+        if custom and daemon_st is None:
+            # Start the daemon before enabling the marker so it does not auto-start the default port.
+            md.ensure_daemon_running()
+        elif not custom and daemon_st is None:
+            marker.parent.mkdir(parents=True, exist_ok=True)
+            marker.write_text(f"port={use_port}\nservice_name={use_name}\n", encoding="utf-8")
+            md.ensure_daemon_running()
+
     marker.parent.mkdir(parents=True, exist_ok=True)
     marker.write_text(f"port={use_port}\nservice_name={use_name}\n", encoding="utf-8")
 
-    surf: UDPOSCSurface = _runtime.get_osc_surface(
-        lambda: UDPOSCSurface(
-            port=use_port,
-            logic_port=cfg["logic_port"],
-            service_name=use_name,
-            proxy_host=cfg["proxy_host"],
+    if reused:
+        current = surf.status_dict()
+        _check_existing_osc(current, cfg, use_port, use_name)
+        advert_note = _keep_existing_advert(current, cfg)
+        start_info = {
+            "started": True,
+            "already_running": True,
+            "reused": True,
+            "port": current.get("port"),
+            "host_ip": current.get("host_ip"),
+            "advert": advert_note,
+            "hosted_in_daemon": isinstance(surf, DaemonOSCSurfaceProxy),
+        }
+    elif direct:
+        surf = _runtime.get_osc_surface(
+            lambda: UDPOSCSurface(
+                port=use_port,
+                logic_port=cfg["logic_port"],
+                service_name=use_name,
+                proxy_host=cfg["proxy_host"],
+            )
         )
-    )
-    start_info = surf.start(advertise=True)
-    time.sleep(0.35)
-    surf.send("/3", [1.0])
+        if surf.port != use_port or surf.service_name != use_name:
+            raise RuntimeError("The stopped local TouchOSC surface has different settings; no new surface was created")
+        start_info = surf.start(advertise=True)
+    else:
+        from . import mcu_daemon as md
+
+        req: dict[str, Any] = {"cmd": "osc_start", "advertise": True}
+        if custom:
+            req.update({"port": use_port, "service_name": use_name})
+        resp = md.daemon_rpc(req, retry_on_dead=False)
+        if not resp.get("ok"):
+            raise RuntimeError(f"Could not start the persistent TouchOSC surface: {resp.get('error') or resp}")
+        surf = DaemonOSCSurfaceProxy()
+        current = surf.status_dict()
+        _check_existing_osc(current, cfg, use_port, use_name)
+        advert_note = resp.get("advert") or _keep_existing_advert(current, cfg)
+        start_info = {
+            "started": True,
+            "already_running": False,
+            "reused": False,
+            "port": current.get("port"),
+            "host_ip": current.get("host_ip"),
+            "advert": advert_note,
+            "hosted_in_daemon": True,
+        }
+
+    sent_initial = False
+    if not reused or not surf.status_dict().get("connected"):
+        if not reused:
+            time.sleep(0.35)
+        surf.send("/3", [1.0])
+        sent_initial = True
     alert_info = _try_accept_osc_connect_alert(use_name) if auto_accept_connect_alert else {"skipped": True}
-    time.sleep(0.35)
+    if sent_initial:
+        time.sleep(0.35)
     return {
         **plan,
         "dry_run": False,
@@ -1795,6 +1992,20 @@ def teardown_osc_surface(
     if not confirm:
         return plan
 
+    daemon_stopped = False
+    if not _osc_direct():
+        from . import mcu_daemon as md
+
+        daemon_st = _read_daemon_osc()
+        if daemon_st and daemon_st.get("running"):
+            resp = md.daemon_rpc({"cmd": "osc_stop"}, retry_on_dead=False)
+            if not resp.get("ok"):
+                raise RuntimeError(
+                    "Could not stop the persistent TouchOSC surface: "
+                    f"{resp.get('error') or resp}. The daemon and its Bonjour advertisement were left running."
+                )
+            daemon_stopped = True
+
     marker = Path(cfg["marker_path"])
     removed_marker = False
     if marker.is_file():
@@ -1816,4 +2027,5 @@ def teardown_osc_surface(
         "dry_run": False,
         "removed_marker": removed_marker,
         "stopped_advert_pids": stopped_pids,
+        "daemon_surface_stopped": daemon_stopped,
     }

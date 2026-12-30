@@ -620,8 +620,11 @@ def open_automation_event_list() -> dict[str, Any]:
 
     def _via_menu() -> RouteResult:
         try:
-            from .file_ops import press_menu_bar_path
-            press_menu_bar_path(["Window", "Open Automation Event List"])
+            from .file_ops import _app, press_menu_bar_path
+            b, _ = _app()
+            result = press_menu_bar_path(b, ["Window", "Open Automation Event List"])
+            if not result.get("pressed"):
+                raise RuntimeError("Window > Open Automation Event List is disabled")
         except Exception as exc:
             return RouteResult(
                 route="menu",

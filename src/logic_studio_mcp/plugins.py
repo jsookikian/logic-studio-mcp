@@ -1860,7 +1860,10 @@ def get_channel_eq_band(track_name: str, band: str) -> dict[str, Any]:
 
     Not yet live-verified.
     """
+    from .osc_surface import canonical_eq_band
     from .routes import RouteResult, dispatch_route
+
+    band = canonical_eq_band(band)
 
     def _via_osc() -> RouteResult:
         ctrl = _osc_controller_or_none()
@@ -1895,7 +1898,10 @@ def set_channel_eq_band(
     """
     if track_name.strip().lower() == "master":
         raise ValueError("Master is strictly read-only")
+    from .osc_surface import canonical_eq_band
     from .routes import RouteResult, dispatch_route
+
+    band = canonical_eq_band(band)
 
     def _via_osc() -> RouteResult:
         ctrl = _osc_controller_or_none()

@@ -2073,7 +2073,7 @@ def setup_osc_surface(
     service_name: str | None = None,
     auto_accept_connect_alert: bool = False,
 ) -> dict[str, Any]:
-    """Set up and enable Logic Pro's TouchOSC silent control surface over Bonjour/UDP. Dry run by default (confirm=False); pass confirm=True to advertise and start. Not yet live-verified."""
+    """Set up and enable Logic Pro's TouchOSC silent control surface over Bonjour/UDP in the persistent MCU daemon. Reuses a healthy existing surface with matching settings and keeps its Bonjour advertisement. Dry run by default (confirm=False); pass confirm=True to advertise and start. Not yet live-verified."""
     from .osc_surface import setup_osc_surface as _setup_osc_surface
     return _setup_osc_surface(
         confirm=confirm,
@@ -2134,7 +2134,7 @@ def get_routing_config() -> dict[str, Any]:
 
 @mcp.tool()
 def get_channel_eq_band(track_name: str, band: str) -> dict[str, Any]:
-    """Read a Channel EQ band's Frequency, Q, and Gain (TouchOSC page 4 silently when connected, else AX Controls view). Not yet live-verified."""
+    """Read a Channel EQ band's Frequency, Q, and Gain (TouchOSC page 4 silently when connected, else AX Controls view). Accepts band names such as 'Peak 1' and aliases ignoring case and spaces, underscores or hyphens, such as 'peak1' or 'peak_1'. Not yet live-verified."""
     from .plugins import get_channel_eq_band as _get_eq
     return _get_eq(track_name=track_name, band=band)
 
@@ -2147,7 +2147,7 @@ def set_channel_eq_band(
     value: float | None = None,
     value_display: str | float | None = None,
 ) -> dict[str, Any]:
-    """Set a Channel EQ band parameter (Frequency, Q, or Gain) silently via TouchOSC page 4 or AX fallback. Refuses Master. Not yet live-verified."""
+    """Set a Channel EQ band parameter (Frequency, Q, or Gain) silently via TouchOSC page 4 or AX fallback. Accepts band names such as 'Peak 1' and aliases ignoring case and spaces, underscores or hyphens, such as 'peak1' or 'peak_1'. Use value_display for a displayed value such as '+3.0 dB'; value is a normalized 0..1 control value on TouchOSC. Refuses Master. Not yet live-verified."""
     from .plugins import set_channel_eq_band as _set_eq
     return _set_eq(
         track_name=track_name,

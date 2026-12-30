@@ -399,19 +399,30 @@ class McuDaemonServer:
         except OSError:
             pass
 
-    def _ensure_osc(self, *, advertise: bool = True) -> Any:
-        if self._osc is None:
-            from .osc_surface import UDPOSCSurface, _osc_config
-            cfg = _osc_config()
-            self._osc = UDPOSCSurface(
-                port=cfg["port"],
-                logic_port=cfg["logic_port"],
-                service_name=cfg["service_name"],
-                proxy_host=cfg["proxy_host"],
-            )
-        if not self._osc.status_dict().get("running"):
-            self._osc.start(advertise=advertise)
-        return self._osc
+    def _ensure_osc(self, *, advertise: bool = True, overrides: dict[str, Any] | None = None) -> Any:
+        with _OSC_LOCK:
+            if overrides and self._osc is not None and not self._osc.status_dict().get("running"):
+                self._osc = None
+            if self._osc is None:
+                from .osc_surface import UDPOSCSurface, _osc_config
+                cfg = _osc_config()
+                if overrides:
+                    cfg.update(overrides)
+                self._osc = UDPOSCSurface(
+                    port=cfg["port"],
+                    logic_port=cfg["logic_port"],
+                    service_name=cfg["service_name"],
+                    proxy_host=cfg["proxy_host"],
+                )
+            elif overrides:
+                if (self._osc.port != overrides.get("port", self._osc.port)
+                        or self._osc.service_name != overrides.get("service_name", self._osc.service_name)):
+                    raise RuntimeError("The persistent TouchOSC surface is already running with different settings")
+            if not self._osc.status_dict().get("running"):
+                self._osc_last_start = self._osc.start(advertise=advertise)
+            else:
+                self._osc_last_start = {"advert": None}
+            return self._osc
 
     @staticmethod
     def _ser_echo(e: Any) -> dict[str, Any] | None:
@@ -457,8 +468,24 @@ class McuDaemonServer:
             with self._lock:
                 return {"ok": True, "synced": bool(self.state.lcd_rows()[0].strip()), "state": self.state.to_dict()}
         if cmd == "osc_start":
-            surf = self._ensure_osc(advertise=bool(req.get("advertise", True)))
-            return {"ok": True, "status": surf.status_dict()}
+            overrides: dict[str, Any] = {}
+            if req.get("port") is not None:
+                overrides["port"] = int(req["port"])
+            if req.get("service_name"):
+                overrides["service_name"] = str(req["service_name"])
+            if overrides:
+                surf = self._ensure_osc(advertise=bool(req.get("advertise", True)), overrides=overrides)
+            else:
+                surf = self._ensure_osc(advertise=bool(req.get("advertise", True)))
+            return {"ok": True, "status": surf.status_dict(),
+                    "advert": getattr(self, "_osc_last_start", {}).get("advert")}
+        if cmd == "osc_stop":
+            # Stop only the OSC listener. Keep the MCU daemon and any Bonjour advertisement.
+            with _OSC_LOCK:
+                if self._osc is not None:
+                    self._osc.stop(stop_advert_if_logic_closed=False)
+                    self._osc = None
+            return {"ok": True, "status": {"running": False, "connected": False, "hosted_in_daemon": True}}
         if cmd == "osc_status":
             if self._osc is None:
                 return {"ok": True, "status": {"running": False, "connected": False, "hosted_in_daemon": True}}
@@ -666,6 +693,7 @@ def stop_daemon(sock_path: Path = SOCK_PATH, pid_path: Path = PID_PATH, timeout_
 
 
 _START_LOCK = threading.Lock()
+_OSC_LOCK = threading.RLock()
 
 
 def ensure_daemon_running(

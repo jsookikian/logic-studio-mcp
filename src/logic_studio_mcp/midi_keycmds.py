@@ -451,13 +451,18 @@ class KeyCommandCatalog:
 
 def _open_key_commands_window() -> tuple[Any, Any]:
     """Open Logic Pro > Key Commands > Edit Assignments... via menu AX (zero keystrokes)."""
+    from . import popup_menu as pm
     from .file_ops import press_menu_bar_path
     from .plugins import _attr, _children, _get_logic_app
 
-    press_menu_bar_path(["Logic Pro", "Key Commands", "Edit Assignments…"])
     _, app_el = _get_logic_app(activate=True)
+    path = ["Logic Pro", "Key Commands", "Edit Assignments…"]
+    result = press_menu_bar_path(pm.AXBackend(app_el), path)
+    if not result.get("pressed"):
+        raise RuntimeError(f"Menu item {' > '.join(path)} is disabled; Key Commands window was not opened")
     for _ in range(25):
-        for win in _children(app_el):
+        windows = list(_attr(app_el, "AXWindows") or []) + list(_children(app_el))
+        for win in windows:
             title = str(_attr(win, "AXTitle") or "")
             if "key command" in title.lower():
                 return app_el, win
