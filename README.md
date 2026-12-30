@@ -144,6 +144,7 @@ Logic often hides a control's value from accessibility. The mixer Input/Output s
 
 All of these reject Master where they change a track. None has been checked against a running Logic Pro yet.
 
+<<<<<<< HEAD
 ## Region editing tools (not yet live-verified)
 
 `region_ops.py` adds Tracks-area region editing. All of these are implemented and unit-tested offline but **not yet live-verified** in Logic Pro. Destructive ones default to a dry run unless `confirm=True`, and every write reads the result back.
@@ -162,3 +163,22 @@ All of these reject Master where they change a track. None has been checked agai
 - `strip_silence(track, region_index=0, ..., confirm=False)` opens the region's shortcut menu with a right-click, chooses Remove Silence, and sets the Remove Silence window.
 
 Region gain, fades and delay remain `set_region_gain`, `set_region_fades` and `set_region_delay`. The Region Inspector Position and Length fields are documented in the current Logic Pro guide but were announced as new in Logic Pro 13, so on 11.2.2 move and trim may find no such fields; they then fail with a clear error instead of guessing.
+=======
+## Extracting a take into a new project (not yet live-verified)
+
+- `extract_take_audio(start_bar, end_bar, output_dir, source_project_path=None, pre_roll_bars=1, post_roll_bars=1, tracks=None, method="auto", exported_dir=None, exported_start_bar=1, bpm=None, confirm=False)` writes one WAV per track for a take. `start_bar` is inclusive and `end_bar` is exclusive (the cycle end). The range is padded by `pre_roll_bars` before it (never before bar 1) and `post_roll_bars` after it. Every output starts at the same sample and has the same length, and the source sample rate, bit depth and channel count are kept (normally 48 kHz / 24-bit).
+- `extract_take_to_new_project(start_bar, end_bar, new_project_path, template=None, pre_roll_bars=1, post_roll_bars=1, source_project_path=None, tracks=None, keep_inputs=True, confirm=False, method="auto", exported_dir=None, exported_start_bar=1, bpm=None, name_map=None, target_track_names=None, save_new=False, allow_closing_dirty=False)` does the same extraction, then copies the template to `new_project_path` (the template is never modified; the default template comes from local config, as for `save_project`), opens the copy, imports each WAV at bar 1 onto the matching track, and checks track inputs.
+
+How the audio is obtained (`method`):
+
+- `files`: use WAVs already exported to `exported_dir`, for example by `export_all_tracks`. If they already have the padded range's length they are copied; otherwise they are sliced from `exported_start_bar`.
+- `slice`: slice the source project's audio files on disk. This is allowed only when each track has exactly one used audio file, all of those files have the same length, and they share one start time (checked from the WAV `bext` time reference when present), which means each track is a single region starting at bar 1. Offsets are computed from the project tempo and time signature, assuming a constant tempo. Region edits, fades and region gain are not applied.
+- `export`: Logic's own File > Export > All Tracks as Audio Files... limited to the cycle range, through `export_all_tracks`. This renders region offsets, edits, fades and tempo changes correctly, but it drives the open source project.
+- `auto` (default) picks `files` when `exported_dir` is given, then `slice` when it is valid, otherwise `export`.
+
+Checks: all outputs must have the same length and format. Each track's RMS is reported, and tracks below -60 dBFS are listed as silent. Alignment is checked by cross-correlating log-RMS envelopes between every pair of tracks; tracks that share enough signal are grouped, and a track whose offset within its group is more than 20 ms is flagged. Tracks that share too little signal with any other track are reported as inconclusive.
+
+Track mapping: an identical name wins, then a small alias table (for example a main vocal track to a lead vocal track, or a piano track to a keys track), then a match ignoring spaces and punctuation, then a fuzzy match that requires the numbers in the names to agree. Each target track is used once. A track is created only when nothing matches. `name_map` adds aliases, and `target_track_names` lets the dry run preview the mapping.
+
+Safety: both tools return the full plan unless `confirm=True`. `new_project_path` must end in `.logicx`, must not already exist, and must not be the template or the source project or lie inside either. The source project is never saved. If a project is open when the new one must be opened, it is closed without saving only when it has no unsaved changes or `allow_closing_dirty=True`. With `keep_inputs=True`, inputs are read with `get_track_io` before and after the imports, and any input that changed is set back and re-read. The new project is saved only when `save_new=True`. The take starts at bar `1 + pre_roll` in the new project; the result reports this offset, the mapping, file paths, per-track RMS and the input check.
+>>>>>>> extract-take

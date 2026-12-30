@@ -128,6 +128,7 @@ These tools are implemented and unit-tested offline, but have not been verified 
 - `mix_to_template`
 - `create_marker`, `rename_marker`, `edit_marker`, `delete_marker`, `delete_markers`, `create_markers_from_map`
 - `track_mapping` with `create_markers=True`, which now creates markers through `create_markers_from_map`
+- `extract_take_audio`, `extract_take_to_new_project`
 
 Things to check when verifying them live, on a scratch project only:
 - Template creation: whether Edit > Select > All selects regions in the Tracks area, whether Edit > Delete removes them, and the layout of the File > Save as Template dialog.
@@ -149,6 +150,10 @@ Added to the live-unverified list (see `docs/UI_PARITY.md`):
 
 When verifying them live, on a scratch project only, check: that the Input/Output slot buttons open their menus with `AXPress`; that submenu children are exposed (or need `probe_submenus` hovering); that the open and save panels let a file or folder be chosen through a text field or browser row without keystrokes; and the exact menu titles for import, export and channel strip settings.
 
+<<<<<<< HEAD
 ## Region editing tools (not yet live-verified)
 
 `region_ops.py` implements `list_regions`, `select_regions`, `move_region`, `trim_region`, `split_region_at_bar`, `join_regions`, `copy_regions`, `paste_regions`, `duplicate_regions`, `delete_regions`, `set_region_mute`, `set_region_loop`, `bounce_regions_in_place`, `normalize_region_gain` and `strip_silence`. They are registered in `server.py` in the block marked `# --- regions tools ---`. None has been checked against a running Logic Pro. Menu paths come from Apple's Logic Pro User Guide: Edit > Bounce or Join > Join, Edit > Repeat > Once, File > Bounce > Regions in Place, Functions > Normalize Region Gain, and the region shortcut menu item Split > Remove Silence from Audio Region. Region shortcut menus are opened with a Quartz right-click, never a keystroke. See `docs/UI_PARITY.md` for the full inventory and the live checks still needed.
+=======
+When verifying take extraction live, on a scratch project only, check: that `export_all_tracks` with a bar range writes files that start exactly at the cycle start and have the cycle length, and how the exported files are named; that importing a WAV at bar 1 lands exactly on bar 1 and does not change the track's input; and that closing the previous project behaves as planned when it has unsaved changes.
+>>>>>>> extract-take
