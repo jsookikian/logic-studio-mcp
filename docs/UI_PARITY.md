@@ -33,19 +33,19 @@ Implementation routes:
 | --- | --- | --- | --- | --- |
 | List tracks | Covered | `list_tracks_and_regions`, `get_mixer_state` | Mixer AX strips; MCU LCD | P1 |
 | Create audio track | Covered | `create_audio_track` | Menu bar Track > New Audio Track | P1 |
-| Create software instrument / external MIDI / drummer track | Missing |  | Menu bar Track > New Software Instrument Track etc., or the New Tracks dialog (AXDialog: choose type radio, count field, Create button) | P1 |
-| Delete track | Covered | `delete_track` | Select header, menu bar Track > Delete Track; aux via Mixer Edit > Delete | P1 |
-| Duplicate track | Missing |  | Menu bar Track > Other > New Track with Duplicate Settings, or Track > New Track with Same Channel Strip/Instrument; verify track list | P1 |
+| Create software instrument / external MIDI / drummer track | New (not yet live-verified) | `create_tracks` (software_instrument, external_midi; drummer/Session Player not yet) | Track > New Tracks... opens the New Tracks dialog (AX: choose type, count field, format/input/output pop-ups, Create button) | P1 |
+| Delete track | Covered | `delete_track`, `delete_tracks` (new, confirm-gated, not yet live-verified) | Select header, menu bar Track > Delete Track; aux via Mixer Edit > Delete | P1 |
+| Duplicate track | New (not yet live-verified) | `duplicate_track` | Menu bar Track > Other > New Track with Duplicate Settings, or Track > New Track with Same Channel Strip/Instrument; verify track list | P1 |
 | Rename track | Covered | `rename_track` | Track > Rename Track, `AXValue` + `AXConfirm` | P1 |
-| Reorder tracks | Missing |  | Quartz drag of the track header to the target row; or select + Edit cut/paste of track. Verify header order | P2 |
+| Reorder tracks | New (not yet live-verified) | `move_track` | Quartz drag of the track header to the target row; or select + Edit cut/paste of track. Verify header order | P2 |
 | Track color | Covered | `list_track_colors`, `set_track_color`, `read_track_appearance` | Color palette window, Quartz click on swatch, screenshot verify | P1 |
 | Track icon | Covered | `list_track_icons`, `set_track_icon` | Icon popover, Quartz double click | P1 |
-| Hide track / Hide View | Missing |  | Track header Hide button (enable via Track > Configure Track Header), or Track > Hide Track; verify header list | P2 |
+| Hide track / Hide View | New (not yet live-verified) | `set_track_hidden`, `list_hidden_tracks` | Track header Hide button (enable via Track > Configure Track Header), or Track > Hide Track; verify header list | P2 |
 | Freeze | Covered | `set_track_freeze` | Header Freeze button AX | P1 |
 | Track power (on/off) | Covered | `set_track_power` | Header On/Off button AX | P1 |
 | Mute / solo | Covered | `set_mute`, `set_solo` | MCU; AX readback | P1 |
-| Record enable (arm) | Missing |  | Header Record Enable button AX (`AXPress`, read `AXValue`); MCU record-arm button | P1 |
-| Input monitoring | Missing |  | Header Input Monitoring button AX; MCU | P1 |
+| Record enable (arm) | New (not yet live-verified) | `set_record_enable` | Header Record Enable button AX (`AXPress`, read `AXValue`); MCU record-arm button | P1 |
+| Input monitoring | New (not yet live-verified) | `set_input_monitoring` | Header Input Monitoring button AX; MCU | P1 |
 | Track Alternatives (new/duplicate/switch/rename/delete) | Missing |  | Track header alternative popup (popup pattern) or Track > Track Alternatives submenu | P3 |
 | Configure Track Header (show record enable, monitoring, hide buttons) | Missing |  | Menu bar Track > Configure Track Header dialog checkboxes | P2 |
 | Sort tracks | Missing |  | Menu bar Track > Sort Tracks By submenu | P3 |
@@ -79,7 +79,7 @@ Implementation routes:
 | Channel strip EQ thumbnail / open EQ | Partial | `insert_plugin` + plugin params | Insert Channel EQ, then plugin parameters | P2 |
 | Polarity | Covered | `set_polarity` | Gain plugin radio buttons | P1 |
 | VCA assignment / create VCA | Missing |  | Output slot is not VCA; group/VCA via Mixer Options > Create New VCA, or track's Group slot popup; MCU VCA | P2 |
-| Groups (assign, settings) | Partial | `set_track_group` | Group slot popup. Group settings window (which parameters are linked) missing | P2 |
+| Groups (assign, settings) | Partial | `set_track_group`, `get_track_group` (new, not yet live-verified), `assign_tracks_to_group` (new, not yet live-verified) | Group slot popup. Group settings window (which parameters are linked) missing | P2 |
 | Stereo Out mono check | Covered | `toggle_mono_out` | Gain plugin | P1 |
 | ChromaGlow (saturation plug-in) | Partial | `insert_plugin`, `set_plugin_param` | Insert slot popup > Audio Units/Logic > ChromaGlow, then plugin parameters | P2 |
 | Mastering Assistant (open, analyze, character, loudness compensation) | Missing |  | Mastering Assistant button on the Stereo Out strip; assistant window AX controls | P1 |
@@ -91,9 +91,9 @@ Implementation routes:
 
 | Capability | Status | MCP tool(s) | Zero-keystroke route | Priority |
 | --- | --- | --- | --- | --- |
-| Create summing / folder stack | Covered | `create_track_stack` | Multi-select headers via `AXSelectedChildren`, Track > Create Track Stack..., sheet | P1 |
-| Flatten stack | Covered | `flatten_track_stack` | Track > Flatten Stack | P1 |
-| Collapse / expand stack | Missing |  | Stack disclosure triangle AX (`AXPress` or `AXDisclosing`) | P2 |
+| Create summing / folder stack | Covered | `create_track_stack`, `create_stack` (new, dry-run capable, not yet live-verified) | Multi-select headers via `AXSelectedChildren`, Track > Create Track Stack..., sheet | P1 |
+| Flatten stack | Covered | `flatten_track_stack`, `flatten_stack` (new, dry-run capable, not yet live-verified) | Track > Flatten Stack | P1 |
+| Collapse / expand stack | New (not yet live-verified) | `set_stack_collapsed` | Stack disclosure triangle AX (`AXPress` or `AXDisclosing`) | P2 |
 | Create aux track | Covered | `create_aux_track` | Mixer Options > Create New Auxiliary Channel Strip, input popup | P1 |
 | Create bus (implicit) | Partial | `add_track_send`, `create_aux_track` | Buses exist when assigned | P2 |
 
@@ -204,7 +204,7 @@ Implementation routes:
 
 | Capability | Status | MCP tool(s) | Zero-keystroke route | Priority |
 | --- | --- | --- | --- | --- |
-| Sample rate | Missing |  | File > Project Settings > Audio, popup | P2 |
+| Sample rate | New (not yet live-verified) | `get_project_settings`, `set_project_sample_rate` | File > Project Settings > Audio, popup | P2 |
 | Audio settings (buffer, device) | Missing |  | Logic Pro > Settings > Audio, dialog AX | P2 |
 | Bounce settings (format, bit depth, sample rate, normalize) | Partial | `bounce_section` sets these in the Bounce dialog | Bounce dialog popups | P1 |
 | Recording settings (file type, bit depth) | Missing |  | Project Settings > Recording | P2 |
@@ -216,12 +216,12 @@ Implementation routes:
 
 | Capability | Status | MCP tool(s) | Zero-keystroke route | Priority |
 | --- | --- | --- | --- | --- |
-| New project (empty) | Missing |  | File > New, template chooser dialog | P2 |
-| New from template | Missing |  | File > New from Template / Project Chooser | P2 |
-| Open project | Covered | `open_project` | `open -a` | P1 |
-| Close without saving | Covered | `close_project_without_saving` | Menu bar + sheet | P1 |
+| New project (empty) | New (not yet live-verified) | `new_empty_project` | File > New, template chooser dialog | P2 |
+| New from template | New (not yet live-verified) | `new_from_template` | File > New from Template / Project Chooser | P2 |
+| Open project | Covered | `open_project`; Open Recent: `list_recent_projects`, `open_recent_project` (new, not yet live-verified) | `open -a` | P1 |
+| Close without saving | Covered | `close_project_without_saving`, `close_project` (new, confirm-gated, not yet live-verified) | Menu bar + sheet | P1 |
 | Save | Covered | `save_project` | File > Save | P1 |
-| Save as / save a copy as | Missing |  | File > Save As..., save panel (set name/path fields) | P1 |
+| Save as / save a copy as | New (not yet live-verified) | `save_project_as`, `save_copy_as` | File > Save As..., save panel (set name/path fields) | P1 |
 | Save as template | Covered (not yet live-verified) | `create_template_from_project` | File > Save as Template... | P1 |
 | Import audio file onto a track at a position | New | `import_audio_file` | Select track, set playhead, File > Import > Audio File..., open panel | P1 |
 | Export all tracks as audio files (range) | New | `export_all_tracks` | File > Export > All Tracks as Audio Files..., cycle range only | P1 |
@@ -331,3 +331,10 @@ Things to check when verifying live, on a scratch project only: whether setting 
 7. Automation lanes and offline automation point editing.
 8. Take folders/comping, Flex Time, plugin presets, VCA, group settings, send pan.
 9. Smart Controls, Track and Project Alternatives, project settings, editors and MIDI editing.
+
+## Track management and project file tools (not yet live-verified)
+
+Added on branch `parity-tracks-project`. State-changing tools return a dry-run plan unless `confirm=True`. The rows above marked "New (not yet live-verified)" were Missing before.
+
+- Tracks: `select_tracks`, `duplicate_track`, `delete_tracks`, `move_track`, `set_track_hidden`, `list_hidden_tracks`, `set_record_enable`, `set_input_monitoring`, `create_tracks`, `create_stack`, `flatten_stack`, `set_stack_collapsed`, `get_track_group`, `assign_tracks_to_group`.
+- Project files: `new_empty_project`, `new_from_template`, `save_project_as`, `save_copy_as`, `list_recent_projects`, `open_recent_project`, `close_project`, `get_project_settings`, `set_project_sample_rate`.

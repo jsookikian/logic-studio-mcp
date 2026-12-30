@@ -1142,6 +1142,194 @@ def extract_take_to_new_project(
               target_track_names=target_track_names, save_new=save_new, allow_closing_dirty=allow_closing_dirty)
 # --- end take extraction tools ---
 
+# --- tracks & project-file tools ---
+# Track management and project file operations. All not yet live-verified.
+
+@mcp.tool()
+def select_tracks(tracks: list[str] | str) -> dict[str, Any]:
+    """Select one or more arrange tracks by name and verify the selection. Not yet live-verified."""
+    from .tracks_mgmt import select_tracks as _f
+
+    return _f(tracks)
+
+
+@mcp.tool()
+def duplicate_track(track: str, mode: str = "settings", new_name: str | None = None, confirm: bool = False) -> dict[str, Any]:
+    """Duplicate a track directly below itself. mode: 'settings' (empty copy with the same settings, Track > Other > New Track with Duplicate Settings), 'settings_and_content' (also copies regions) or 'same_instrument' (same channel strip). Optionally rename the copy. confirm=False returns the plan only. Not yet live-verified."""
+    from .tracks_mgmt import duplicate_track as _f
+
+    return _f(track, mode=mode, new_name=new_name, confirm=confirm)
+
+
+@mcp.tool()
+def delete_tracks(tracks: list[str] | str, confirm: bool = False, force: bool = False) -> dict[str, Any]:
+    """Delete one or more tracks. confirm=False returns the plan only. Tracks containing regions are refused unless force=True. Master and Stereo Out are rejected. Not yet live-verified."""
+    from .tracks_mgmt import delete_tracks as _f
+
+    return _f(tracks, confirm=confirm, force=force)
+
+
+@mcp.tool()
+def move_track(track: str, to_index: int | None = None, before: str | None = None, after: str | None = None, confirm: bool = False) -> dict[str, Any]:
+    """Reorder a track by dragging its header. Give exactly one of to_index (1-based position in the final order), before or after (another track name). confirm=False returns the plan with the expected order. Not yet live-verified."""
+    from .tracks_mgmt import move_track as _f
+
+    return _f(track, to_index=to_index, before=before, after=after, confirm=confirm)
+
+
+@mcp.tool()
+def set_track_hidden(tracks: list[str] | str, hidden: bool = True, confirm: bool = False) -> dict[str, Any]:
+    """Hide (Track > Hide Selected Tracks) or unhide tracks. confirm=False returns the plan only. Not yet live-verified."""
+    from .tracks_mgmt import set_track_hidden as _f
+
+    return _f(tracks, hidden=hidden, confirm=confirm)
+
+
+@mcp.tool()
+def list_hidden_tracks() -> dict[str, Any]:
+    """List hidden tracks, briefly toggling Hide View and restoring it. Not yet live-verified."""
+    from .tracks_mgmt import list_hidden_tracks as _f
+
+    return _f()
+
+
+@mcp.tool()
+def set_record_enable(track: str, enabled: bool, confirm: bool = False) -> dict[str, Any]:
+    """Turn a track's Record Enable button on or off and read it back. confirm=False returns the plan only. Not yet live-verified."""
+    from .tracks_mgmt import set_record_enable as _f
+
+    return _f(track, enabled, confirm=confirm)
+
+
+@mcp.tool()
+def set_input_monitoring(track: str, enabled: bool, confirm: bool = False) -> dict[str, Any]:
+    """Turn a track's Input Monitoring button on or off and read it back. confirm=False returns the plan only. Not yet live-verified."""
+    from .tracks_mgmt import set_input_monitoring as _f
+
+    return _f(track, enabled, confirm=confirm)
+
+
+@mcp.tool()
+def create_tracks(track_type: str, count: int = 1, channel_format: str | None = None, input: str | int | None = None, output: str | None = None, names: list[str] | None = None, bus: int | str | None = None, ascending_inputs: bool = False, confirm: bool = False) -> dict[str, Any]:
+    """Create tracks of type 'audio', 'software_instrument' or 'external_midi' via the New Tracks dialog, or 'aux'/'bus' channel strips via the Mixer. Options: count, channel_format, input, output, names (one per new track), bus, ascending_inputs. confirm=False returns the plan only. Not yet live-verified."""
+    from .tracks_mgmt import create_tracks as _f
+
+    return _f(track_type, count=count, channel_format=channel_format, input=input, output=output, names=names, bus=bus, ascending_inputs=ascending_inputs, confirm=confirm)
+
+
+@mcp.tool()
+def create_stack(tracks: list[str], stack_type: str = "summing", name: str | None = None, confirm: bool = False) -> dict[str, Any]:
+    """Create a 'summing' or 'folder' track stack from the given tracks, optionally named. confirm=False returns the plan only. Not yet live-verified."""
+    from .tracks_mgmt import create_stack as _f
+
+    return _f(tracks, stack_type=stack_type, name=name, confirm=confirm)
+
+
+@mcp.tool()
+def flatten_stack(stack_track: str, confirm: bool = False) -> dict[str, Any]:
+    """Flatten (unpack) a track stack so its subtracks become normal tracks (Track > Flatten Stack). confirm=False returns the plan only. Not yet live-verified."""
+    from .tracks_mgmt import flatten_stack as _f
+
+    return _f(stack_track, confirm=confirm)
+
+
+@mcp.tool()
+def set_stack_collapsed(stack_track: str, collapsed: bool = True, confirm: bool = False) -> dict[str, Any]:
+    """Collapse or expand a track stack's subtracks. confirm=False returns the plan only. Not yet live-verified."""
+    from .tracks_mgmt import set_stack_collapsed as _f
+
+    return _f(stack_track, collapsed=collapsed, confirm=confirm)
+
+
+@mcp.tool()
+def get_track_group(track: str) -> dict[str, Any]:
+    """Read the Mixer group assigned to a track. Read-only. Not yet live-verified."""
+    from .tracks_mgmt import get_track_group as _f
+
+    return _f(track)
+
+
+@mcp.tool()
+def assign_tracks_to_group(tracks: list[str] | str, group: str | int | None, confirm: bool = False) -> dict[str, Any]:
+    """Assign several tracks to a Mixer group (1..32) or clear it (None/0/'off'). confirm=False returns the plan only. Not yet live-verified."""
+    from .tracks_mgmt import assign_tracks_to_group as _f
+
+    return _f(tracks, group, confirm=confirm)
+
+
+@mcp.tool()
+def new_empty_project(confirm: bool = False, close_current_without_saving: bool = False) -> dict[str, Any]:
+    """Create a new empty project (File > New, then Create). confirm=False returns the plan only. An open project is closed only with close_current_without_saving=True. Not yet live-verified."""
+    from .project_files import new_empty_project as _f
+
+    return _f(confirm=confirm, close_current_without_saving=close_current_without_saving)
+
+
+@mcp.tool()
+def new_from_template(template: str, destination_path: str | None = None, confirm: bool = False, close_current_without_saving: bool = False, overwrite: bool = False) -> dict[str, Any]:
+    """Create a new project from a template (name or path). With destination_path the template is copied there and the copy opened; otherwise File > New from Template is used. The template is never modified. confirm=False returns the plan only. Not yet live-verified."""
+    from .project_files import new_from_template as _f
+
+    return _f(template, destination_path=destination_path, confirm=confirm, close_current_without_saving=close_current_without_saving, overwrite=overwrite)
+
+
+@mcp.tool()
+def save_project_as(path: str, confirm: bool = False, overwrite: bool = False) -> dict[str, Any]:
+    """Save the open project under a new name/location (File > Save As...). Existing destinations are refused unless overwrite=True (backed up first). confirm=False returns the plan only. Not yet live-verified."""
+    from .project_files import save_project_as as _f
+
+    return _f(path, confirm=confirm, overwrite=overwrite)
+
+
+@mcp.tool()
+def save_copy_as(path: str, confirm: bool = False, overwrite: bool = False) -> dict[str, Any]:
+    """Save a copy of the open project with its assets to path (File > Save a Copy As...); the open project stays the original. confirm=False returns the plan only. Not yet live-verified."""
+    from .project_files import save_copy_as as _f
+
+    return _f(path, confirm=confirm, overwrite=overwrite)
+
+
+@mcp.tool()
+def list_recent_projects() -> dict[str, Any]:
+    """List File > Open Recent entries. Read-only. Not yet live-verified."""
+    from .project_files import list_recent_projects as _f
+
+    return _f()
+
+
+@mcp.tool()
+def open_recent_project(name_or_index: str | int, confirm: bool = False, close_current_without_saving: bool = False) -> dict[str, Any]:
+    """Open a project from File > Open Recent by name or 1-based index. confirm=False returns the plan only. Not yet live-verified."""
+    from .project_files import open_recent_project as _f
+
+    return _f(name_or_index, confirm=confirm, close_current_without_saving=close_current_without_saving)
+
+
+@mcp.tool()
+def close_project(confirm: bool = False, discard_unsaved: bool = False) -> dict[str, Any]:
+    """Close the open project without saving. confirm=False returns the plan only. If it has unsaved changes, discard_unsaved=True is also required. Not yet live-verified."""
+    from .project_files import close_project as _f
+
+    return _f(confirm=confirm, discard_unsaved=discard_unsaved)
+
+
+@mcp.tool()
+def get_project_settings() -> dict[str, Any]:
+    """Read project sample rate, tempo and recording bit depth (saved metadata plus File > Project Settings > Audio/Recording). Read-only. Not yet live-verified."""
+    from .project_files import get_project_settings as _f
+
+    return _f()
+
+
+@mcp.tool()
+def set_project_sample_rate(sample_rate: int | float | str, confirm: bool = False) -> dict[str, Any]:
+    """Set the project sample rate (File > Project Settings > Audio). Accepts 48000, '48 kHz' or 48. confirm=False returns the plan only. Not yet live-verified."""
+    from .project_files import set_project_sample_rate as _f
+
+    return _f(sample_rate, confirm=confirm)
+
+# --- end tracks & project-file tools ---
+
 
 @mcp.tool()
 async def reload_server(ctx: Context = None) -> dict[str, Any]:

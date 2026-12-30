@@ -144,7 +144,6 @@ Logic often hides a control's value from accessibility. The mixer Input/Output s
 
 All of these reject Master where they change a track. None has been checked against a running Logic Pro yet.
 
-<<<<<<< HEAD
 ## Region editing tools (not yet live-verified)
 
 `region_ops.py` adds Tracks-area region editing. All of these are implemented and unit-tested offline but **not yet live-verified** in Logic Pro. Destructive ones default to a dry run unless `confirm=True`, and every write reads the result back.
@@ -163,7 +162,7 @@ All of these reject Master where they change a track. None has been checked agai
 - `strip_silence(track, region_index=0, ..., confirm=False)` opens the region's shortcut menu with a right-click, chooses Remove Silence, and sets the Remove Silence window.
 
 Region gain, fades and delay remain `set_region_gain`, `set_region_fades` and `set_region_delay`. The Region Inspector Position and Length fields are documented in the current Logic Pro guide but were announced as new in Logic Pro 13, so on 11.2.2 move and trim may find no such fields; they then fail with a clear error instead of guessing.
-=======
+
 ## Extracting a take into a new project (not yet live-verified)
 
 - `extract_take_audio(start_bar, end_bar, output_dir, source_project_path=None, pre_roll_bars=1, post_roll_bars=1, tracks=None, method="auto", exported_dir=None, exported_start_bar=1, bpm=None, confirm=False)` writes one WAV per track for a take. `start_bar` is inclusive and `end_bar` is exclusive (the cycle end). The range is padded by `pre_roll_bars` before it (never before bar 1) and `post_roll_bars` after it. Every output starts at the same sample and has the same length, and the source sample rate, bit depth and channel count are kept (normally 48 kHz / 24-bit).
@@ -181,4 +180,30 @@ Checks: all outputs must have the same length and format. Each track's RMS is re
 Track mapping: an identical name wins, then a small alias table (for example a main vocal track to a lead vocal track, or a piano track to a keys track), then a match ignoring spaces and punctuation, then a fuzzy match that requires the numbers in the names to agree. Each target track is used once. A track is created only when nothing matches. `name_map` adds aliases, and `target_track_names` lets the dry run preview the mapping.
 
 Safety: both tools return the full plan unless `confirm=True`. `new_project_path` must end in `.logicx`, must not already exist, and must not be the template or the source project or lie inside either. The source project is never saved. If a project is open when the new one must be opened, it is closed without saving only when it has no unsaved changes or `allow_closing_dirty=True`. With `keep_inputs=True`, inputs are read with `get_track_io` before and after the imports, and any input that changed is set back and re-read. The new project is saved only when `save_new=True`. The take starts at bar `1 + pre_roll` in the new project; the result reports this offset, the mapping, file paths, per-track RMS and the input check.
->>>>>>> extract-take
+
+## Track management and project file tools (not yet live-verified)
+
+Implemented in `tracks_mgmt.py` and `project_files.py`. Every state-changing tool returns a dry-run plan unless `confirm=True`, reads the result back and reports `verified`. Master and Stereo Out are rejected, and no keystrokes are used. None of these has been checked against a running Logic Pro yet.
+
+Track management:
+
+- `select_tracks(tracks)` selects one or more arrange tracks by name and verifies the selection.
+- `duplicate_track(track, mode="settings", new_name=None, confirm=False)` duplicates a track directly below itself. `mode` is `"settings"` (an empty copy with the same settings, Track > Other > New Track with Duplicate Settings), `"settings_and_content"` (also copies the regions) or `"same_instrument"` (the same channel strip).
+- `delete_tracks(tracks, confirm=False, force=False)` is a confirm-gated delete for one or more tracks. Tracks that contain regions are refused unless `force=True`.
+- `move_track(track, to_index=None, before=None, after=None, confirm=False)` reorders a track by dragging its header. `to_index` is the 1-based position in the final order. The result is checked against the expected header order.
+- `set_track_hidden(tracks, hidden=True, confirm=False)` hides tracks with Track > Hide Selected Tracks. To unhide, it shows hidden tracks with Track > Toggle Hide View, turns off each track's Hide button, then restores the previous view. `list_hidden_tracks()` reports hidden tracks the same way and restores the view.
+- `set_record_enable(track, enabled, confirm=False)` and `set_input_monitoring(track, enabled, confirm=False)` click the header button if needed and read its state back. If the button is hidden, it is shown through Track > Configure Track Header.
+- `create_tracks(track_type, count=1, channel_format=None, input=None, output=None, names=None, bus=None, ascending_inputs=False, confirm=False)` creates `audio`, `software_instrument` or `external_midi` tracks through the New Tracks dialog (Track > New Tracks...), or `aux` / `bus` channel strips through the Mixer. `names` gives one name per new track.
+- `create_stack(tracks, stack_type="summing", name=None, confirm=False)` wraps `create_track_stack` with a dry run. `flatten_stack(stack_track, confirm=False)` wraps `flatten_track_stack` (Track > Flatten Stack) and checks that the menu item is enabled. `set_stack_collapsed(stack_track, collapsed=True, confirm=False)` uses the stack's disclosure triangle.
+- `get_track_group(track)` reads a track's Mixer group. `assign_tracks_to_group(tracks, group, confirm=False)` assigns several tracks to a group, or clears it with `None`.
+
+Project files (confirm-gated; the open project is never closed or replaced unless you allow it):
+
+- `new_empty_project(confirm=False, close_current_without_saving=False)` uses File > New and presses Create in the New Tracks dialog.
+- `new_from_template(template, destination_path=None, confirm=False, close_current_without_saving=False, overwrite=False)` takes a template name or path. With `destination_path`, the template is copied there and the copy is opened, so the template is never modified. Without it, File > New from Template (the Project Chooser) is used.
+- `save_project_as(path, confirm=False, overwrite=False)` uses File > Save As..., and `save_copy_as(path, confirm=False, overwrite=False)` uses File > Save a Copy As.... Paths get `.logicx` if they have no suffix. An existing destination is refused unless `overwrite=True`, and then it is backed up to `~/logic-mcp-backups/project-files/` first. The open project's own file is never a destination.
+- `list_recent_projects()` lists File > Open Recent. `open_recent_project(name_or_index, confirm=False, close_current_without_saving=False)` opens one of those entries.
+- `close_project(confirm=False, discard_unsaved=False)` is a confirm-gated wrapper around `close_project_without_saving`. If the project has unsaved changes, `discard_unsaved=True` is also required.
+- `get_project_settings()` reads the tempo and sample rate from the saved project metadata, and reads the sample rate and recording bit depth from File > Project Settings > Audio and Recording, closing those windows afterwards. `set_project_sample_rate(sample_rate, confirm=False)` uses the Sample Rate pop-up menu in File > Project Settings > Audio.
+
+New, New from Template and Open Recent refuse to replace an open project unless `close_current_without_saving=True`. When the open project has unsaved changes, that flag discards them, so save first if you want to keep them.
