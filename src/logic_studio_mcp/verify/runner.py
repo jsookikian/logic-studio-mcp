@@ -735,8 +735,20 @@ def _per_case_hygiene() -> None:
                 continue
             if ts and "Control Surface" not in ts:
                 _, cb = AS.AXUIElementCopyAttributeValue(w, "AXCloseButton", None)
-                if cb:
+                if cb is not None:
                     AS.AXUIElementPerformAction(cb, "AXPress")
+                    time.sleep(0.15)
+                else:
+                    _, sr = AS.AXUIElementCopyAttributeValue(w, "AXSubrole", None)
+                    if str(sr or "") == "AXDialog":
+                        _, kids = AS.AXUIElementCopyAttributeValue(w, "AXChildren", None)
+                        for k in (kids or []):
+                            _, kr = AS.AXUIElementCopyAttributeValue(k, "AXRole", None)
+                            _, kt = AS.AXUIElementCopyAttributeValue(k, "AXTitle", None)
+                            if str(kr or "") == "AXButton" and str(kt or "") in ("Cancel", "Close"):
+                                AS.AXUIElementPerformAction(k, "AXPress")
+                                time.sleep(0.2)
+                                break
         if tracks_win is not None:
             AS.AXUIElementPerformAction(tracks_win, "AXRaise")
             AS.AXUIElementSetAttributeValue(tracks_win, "AXMain", True)
