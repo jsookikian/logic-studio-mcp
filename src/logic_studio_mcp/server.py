@@ -1695,7 +1695,7 @@ def explain_last_failure(case_name: str | None = None, runs_dir: str | None = No
 
 @mcp.tool()
 def set_count_in(enabled: bool | None=None, duration: str | None=None, confirm: bool=False) -> dict[str, Any]:
-    """Turn count-in on/off and/or set its duration ('1 Bar' to '6 Bars', or beats like '2/4', or 'None') via Record > Count-in. Dry run unless confirm=True. Not yet live-verified."""
+    """Turn count-in on/off using the control bar's Count In button and/or set its duration ('1 Bar' to '6 Bars', or beats like '2/4', or 'None') via Record > Count-in. If the button is hidden, a confirmed call shows it through Customize Control Bar and Display. Dry run unless confirm=True. Not yet live-verified."""
     from .recording import set_count_in as _f
 
     return _f(enabled=enabled, duration=duration, confirm=confirm)
@@ -1735,7 +1735,7 @@ def set_cycle_recording(enabled: bool | None=None, start_bar: int | None=None, e
 
 @mcp.tool()
 def set_autopunch(enabled: bool | None=None, start_bar: int | None=None, end_bar: int | None=None, start_beat: int=1, end_beat: int=1, quick_punch: bool | None=None, confirm: bool=False) -> dict[str, Any]:
-    """Set Autopunch mode and its punch-in/punch-out locators, and optionally Allow Quick Punch-In. Does not start recording. Dry run unless confirm=True. Not yet live-verified."""
+    """Set Autopunch mode and its punch-in/punch-out locators, and optionally Allow Quick Punch-In. Hidden punch locators are shown through Customize Control Bar and Display > Locators or Punch Locators on a confirmed call. Does not start recording. Dry run unless confirm=True. Not yet live-verified."""
     from .recording import set_autopunch as _f
 
     return _f(enabled=enabled, start_bar=start_bar, end_bar=end_bar, start_beat=start_beat, end_beat=end_beat, quick_punch=quick_punch, confirm=confirm)
