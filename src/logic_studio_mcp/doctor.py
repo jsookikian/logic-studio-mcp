@@ -183,9 +183,19 @@ def _mcu_surface() -> dict[str, Any]:
         return _check("logic.mcu_control_surface", SKIP, f"Could not read control surface preferences: {exc}")
     has_mcu = b"Mackie Control" in data
     has_port = b"LogicMCP" in data
+    dup_count = data.count(b"Mackie Control #2")
+    if dup_count > 0:
+        return _check(
+            "logic.mcu_control_surface",
+            WARN,
+            f"Detected {dup_count} duplicate 'Mackie Control #2' entries in com.apple.logic.pro.cs (causes blank MCU LCD and broken banking).",
+            "Run repair_control_surfaces() to remove duplicate Mackie Control surfaces and turn off Automatic Installation.",
+            duplicates=dup_count,
+        )
     if has_mcu and has_port:
         return _check("logic.mcu_control_surface", PASS,
-                      "Control surface preferences mention Mackie Control and LogicMCP (heuristic string check).")
+                      "Control surface preferences mention Mackie Control and LogicMCP with no duplicate Mackie Control #2 surfaces.",
+                      duplicates=0)
     if has_mcu:
         return _check("logic.mcu_control_surface", WARN, "Mackie Control is mentioned but LogicMCP is not.",
                       "In Logic Pro > Control Surfaces > Setup, set the Mackie Control input and output ports to LogicMCP.")
@@ -270,3 +280,194 @@ def format_report(report: dict[str, Any]) -> str:
         if c.get("remediation"):
             lines.append(f"         fix: {c['remediation']}")
     return "\n".join(lines)
+
+
+def repair_control_surfaces(dry_run: bool = False) -> dict[str, Any]:
+    """Detect and remove duplicate Mackie Control #2 surfaces via Control Surface Setup (AX, zero keystrokes).
+
+    Preserves Mackie Control #1 (wired to LogicMCP) and TouchOSC/LogicStudioMCP surfaces,
+    and disables New > Automatic Installation so Logic does not re-spawn duplicates.
+    """
+    import time as _time
+    import ApplicationServices as AS
+    from . import plugins, markers
+
+    _, app = plugins._get_logic_app(activate=True)
+
+    # Open Control Surface Setup if not already open
+    was_open = False
+    win = None
+    for w in (markers._attr(app, "AXWindows") or []):
+        if "control surface setup" in str(markers._attr(w, "AXTitle") or "").lower():
+            win = w
+            was_open = True
+            break
+    if win is None:
+        mb = markers._attr(app, "AXMenuBar")
+        for item in (markers._attr(mb, "AXChildren") or []):
+            if markers._attr(item, "AXTitle") == "Logic Pro":
+                sub = (markers._attr(item, "AXChildren") or [None])[0]
+                for mi in (markers._attr(sub, "AXChildren") or []) if sub else []:
+                    if markers._attr(mi, "AXTitle") == "Control Surfaces":
+                        cs_sub = (markers._attr(mi, "AXChildren") or [None])[0]
+                        for cmi in (markers._attr(cs_sub, "AXChildren") or []) if cs_sub else []:
+                            if "Setup" in str(markers._attr(cmi, "AXTitle") or ""):
+                                AS.AXUIElementPerformAction(cmi, "AXPress")
+                                _time.sleep(0.45)
+                                break
+        for w in (markers._attr(app, "AXWindows") or []):
+            if "control surface setup" in str(markers._attr(w, "AXTitle") or "").lower():
+                win = w
+                break
+    if win is None:
+        raise RuntimeError("Could not open Logic Pro Control Surface Setup window.")
+
+    AS.AXUIElementPerformAction(win, "AXRaise")
+    AS.AXUIElementSetAttributeValue(win, "AXMain", True)
+    _time.sleep(0.15)
+
+    def _canvas_group(w):
+        best = None
+        def walk(el, d=0):
+            nonlocal best
+            if d > 6 or best is not None:
+                return
+            if markers._attr(el, "AXRole") == "AXGroup":
+                kids = markers._attr(el, "AXChildren") or []
+                if len(kids) >= 2 and all(markers._attr(k, "AXRole") == "AXButton" for k in kids[:2]):
+                    best = el
+                    return
+            for c in (markers._attr(el, "AXChildren") or []):
+                walk(c, d + 1)
+        walk(w)
+        return best
+
+    def _text_fields(w):
+        out = []
+        def walk(el, d=0):
+            if d > 12:
+                return
+            if markers._attr(el, "AXRole") == "AXTextField":
+                v = markers._attr(el, "AXValue")
+                if v:
+                    out.append(str(v))
+            for c in (markers._attr(el, "AXChildren") or []):
+                walk(c, d + 1)
+        walk(w)
+        return out
+
+    def _click_el(el):
+        _, p = AS.AXValueGetValue(markers._attr(el, "AXPosition"), AS.kAXValueCGPointType, None)
+        _, s = AS.AXValueGetValue(markers._attr(el, "AXSize"), AS.kAXValueCGSizeType, None)
+        plugins._quartz_click(float(p.x + s.width / 2.0), float(p.y + s.height / 2.0))
+        _time.sleep(0.1)
+
+    def _press_edit_delete():
+        mb = markers._attr(app, "AXMenuBar")
+        for item in (markers._attr(mb, "AXChildren") or []):
+            if markers._attr(item, "AXTitle") == "Edit":
+                sub = (markers._attr(item, "AXChildren") or [None])[0]
+                for mi in (markers._attr(sub, "AXChildren") or []) if sub else []:
+                    if markers._attr(mi, "AXTitle") == "Delete" and markers._attr(mi, "AXEnabled"):
+                        AS.AXUIElementPerformAction(mi, "AXPress")
+                        return True
+        return False
+
+    def _confirm_delete(timeout=1.5):
+        deadline = _time.monotonic() + timeout
+        while _time.monotonic() < deadline:
+            for w in (markers._attr(app, "AXWindows") or []):
+                if str(markers._attr(w, "AXTitle") or "") == "" and str(markers._attr(w, "AXDescription") or "") == "alert":
+                    for c in (markers._attr(w, "AXChildren") or []):
+                        if markers._attr(c, "AXRole") == "AXButton" and markers._attr(c, "AXTitle") == "Delete":
+                            AS.AXUIElementPerformAction(c, "AXPress")
+                            _time.sleep(0.1)
+                            return True
+            _time.sleep(0.03)
+        return False
+
+    auto_install_before = None
+    auto_install_turned_off = False
+    deleted = 0
+    duplicates_found = 0
+    kept_devices: list[str] = []
+
+    try:
+        # Check New > Automatic Installation
+        new_mb = None
+        def find_new(el, d=0):
+            nonlocal new_mb
+            if d > 5 or new_mb is not None:
+                return
+            if markers._attr(el, "AXRole") == "AXMenuButton" and markers._attr(el, "AXDescription") == "New":
+                new_mb = el
+                return
+            for c in (markers._attr(el, "AXChildren") or []):
+                find_new(c, d + 1)
+        find_new(win)
+        if new_mb is not None:
+            AS.AXUIElementPerformAction(new_mb, "AXPress")
+            _time.sleep(0.15)
+            nkids = markers._attr(new_mb, "AXChildren") or []
+            if nkids:
+                menu = nkids[0]
+                for mi in (markers._attr(menu, "AXChildren") or []):
+                    t = str(markers._attr(mi, "AXTitle") or "")
+                    if "automatic installation" in t.lower():
+                        mk = bool(markers._attr(mi, "AXMenuItemMarkChar"))
+                        auto_install_before = mk
+                        if mk and not dry_run:
+                            AS.AXUIElementPerformAction(mi, "AXPress")
+                            auto_install_turned_off = True
+                            _time.sleep(0.15)
+                            break
+                else:
+                    AS.AXUIElementPerformAction(menu, "AXCancel")
+                    _time.sleep(0.1)
+
+        cg = _canvas_group(win)
+        kids = list(markers._attr(cg, "AXChildren") or []) if cg is not None else []
+        dups = [k for k in kids if "Mackie Control #2" in str(markers._attr(k, "AXDescription") or "")]
+        duplicates_found = len(dups)
+
+        if not dry_run and duplicates_found > 0:
+            for _ in range(duplicates_found + 5):
+                cg = _canvas_group(win)
+                kids = list(markers._attr(cg, "AXChildren") or []) if cg is not None else []
+                dups = [k for k in kids if "Mackie Control #2" in str(markers._attr(k, "AXDescription") or "")]
+                if not dups:
+                    break
+                _click_el(dups[0])
+                tfs = _text_fields(win)
+                if not any("#2" in t for t in tfs):
+                    break
+                if not _press_edit_delete():
+                    break
+                if not _confirm_delete():
+                    break
+                deleted += 1
+
+        # Enumerate remaining devices
+        cg = _canvas_group(win)
+        rem = list(markers._attr(cg, "AXChildren") or []) if cg is not None else []
+        for k in rem[1:]:
+            _click_el(k)
+            tfs = _text_fields(win)
+            if tfs:
+                kept_devices.append(tfs[0])
+    finally:
+        if not was_open:
+            cb = markers._attr(win, "AXCloseButton")
+            if cb is not None:
+                AS.AXUIElementPerformAction(cb, "AXPress")
+                _time.sleep(0.2)
+
+    return {
+        "ok": True,
+        "dry_run": dry_run,
+        "duplicates_found": duplicates_found,
+        "duplicates_deleted": deleted,
+        "kept_devices": kept_devices,
+        "automatic_installation_before": auto_install_before,
+        "automatic_installation_turned_off": auto_install_turned_off,
+    }

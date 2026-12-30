@@ -210,20 +210,32 @@ def c_set_solo(ctx: Ctx) -> None:
 
 @case("bank_channels", order=24)
 def c_bank(ctx: Ctx) -> None:
-    before = [c.get("name") for c in obs.mcu_state().get("channels", [])]
+    # Ensure MCU is synced in a non-empty view first (never false-pass on all-blank LCD!)
+    m = obs.mcu()
+    if hasattr(m, "_ensure_nonempty_view"):
+        m._ensure_nonempty_view()
+    before = [c.get("name") for c in obs.mcu_state(0.1).get("channels", [])]
+    check(any(before), f"MCU LCD shows all-blank channels before banking: {before}")
     n_before = len(obs.track_names())
-    ctx.call("bank_channels", direction="right", step=1)
-    time.sleep(0.4)
-    mid = [c.get("name") for c in obs.mcu_state().get("channels", [])]
-    ctx.call("bank_channels", direction="left", step=1)
-    time.sleep(0.4)
-    back = [c.get("name") for c in obs.mcu_state().get("channels", [])]
-    ctx.note("bank", {"before": before, "right1": mid, "back": back})
+    # Try banking right by 1; if already at the rightmost boundary, test left then right
+    res_r = ctx.call("bank_channels", direction="right", step=1)
+    mid = [c.get("name") for c in res_r.get("channels", [])]
+    if mid != before:
+        res_b = ctx.call("bank_channels", direction="left", step=1)
+        back = [c.get("name") for c in res_b.get("channels", [])]
+        direction_tested = "right->left"
+    else:
+        res_l = ctx.call("bank_channels", direction="left", step=1)
+        mid = [c.get("name") for c in res_l.get("channels", [])]
+        res_b = ctx.call("bank_channels", direction="right", step=1)
+        back = [c.get("name") for c in res_b.get("channels", [])]
+        direction_tested = "left->right"
+    ctx.note("bank", {"direction": direction_tested, "before": before, "mid": mid, "back": back})
     check(len(obs.track_names()) == n_before, "track count changed while banking")
-    total = len([s for s in obs.mixer_strips() if s["name"].lower() not in ("master", "stereo out", "output 1-2")])
-    if total > 8:
-        check(mid != before, "banking right did not change the visible MCU channels")
-    check(back == before, f"banking left did not restore the bank: {back} != {before}")
+    total_strips = len(obs.mixer_strips())
+    if total_strips > 8:
+        check(mid != before, f"banking ({direction_tested}) did not change visible MCU channels (strips={total_strips}): {before}")
+    check(back == before, f"banking back did not restore the bank: {back} != {before}")
 
 
 @case("transport", order=25)
@@ -321,3 +333,13 @@ def c_cycle(ctx: Ctx) -> None:
                 ctx.call("set_cycle_range", start_bar=lb, end_bar=rb, enabled=cyc0)
             except Exception:
                 pass
+
+
+@case("repair_control_surfaces", order=12)
+def c_repair_control_surfaces(ctx: Ctx) -> None:
+    res = ctx.call("repair_control_surfaces", dry_run=True)
+    ctx.note("repair_control_surfaces", res)
+    check(res.get("ok") is True, f"repair_control_surfaces not ok: {res}")
+    check(int(res.get("duplicates_found", -1)) == 0, f"expected 0 duplicate Mackie Control #2 surfaces, got {res.get('duplicates_found')}")
+    kept = res.get("kept_devices") or []
+    check(any("Mackie Control" in d for d in kept), f"Mackie Control not found in kept_devices: {kept}")

@@ -366,9 +366,14 @@ class LogicMcu:
         self.ensure_synced()
         pre_st = self.get_mixer_state(wait_s=0.25)
         self._assert_assigned_channel(idx, pre_st)
-        # Ensure Pan mode is active
-        self._send_button(Note.PAN)
-        time.sleep(0.12)
+        # Ensure 8-channel Pan mode is active WITHOUT toggling into single-track Pan/Surround mode!
+        if pre_st["channels"][idx].get("pan") is None:
+            self._send_button(Note.PAN)
+            time.sleep(0.15)
+            chk = self.get_mixer_state(wait_s=0.1)
+            if chk["channels"][idx].get("pan") is None and "pan/surround" in chk.get("lcd_row1", "").lower():
+                self._send_button(Note.PAN)
+                time.sleep(0.15)
         for _ in range(10):
             st = self.get_mixer_state(wait_s=0.2)
             cur = st["channels"][idx]["pan"]
@@ -406,6 +411,25 @@ class LogicMcu:
         st = self.get_mixer_state(wait_s=0.2)
         return {"channel": channel, "solo": st["channels"][idx]["solo"], "strip": st["channels"][idx]}
 
+    def _ensure_nonempty_view(self) -> dict[str, Any]:
+        """Ensure MCU LCD shows 8-channel track names (exits blank view or single-track Pan/Surround mode)."""
+        st = self.get_mixer_state(wait_s=0.35)
+        r1 = str(st.get("lcd_row1") or "")
+        if "pan/surround" in r1.lower() and r1.lower().startswith("track "):
+            self._send_button(Note.PAN)
+            time.sleep(0.15)
+            st = self.get_mixer_state(wait_s=0.15)
+        if any(c.get("name") for c in st.get("channels", [])):
+            return st
+        self._send_button(0x33)  # Global View
+        deadline = time.monotonic() + 1.2
+        while time.monotonic() < deadline:
+            time.sleep(0.06)
+            st = self.get_mixer_state(wait_s=0.05)
+            if any(c.get("name") for c in st.get("channels", [])):
+                return st
+        return st
+
     def bank_channels(self, direction: str, step: int = 8) -> dict[str, Any]:
         self.ensure_synced()
         d = direction.lower()
@@ -413,14 +437,31 @@ class LogicMcu:
             raise ValueError("direction must be 'left' or 'right'")
         if step not in (1, 8):
             raise ValueError("step must be 1 or 8")
+        before_st = self._ensure_nonempty_view()
+        before_names = [c.get("name") for c in before_st.get("channels", [])]
         count_before = _count_logic_tracks()
         if step == 8:
             note = Note.BANK_LEFT if d == "left" else Note.BANK_RIGHT
         else:
             note = Note.CHANNEL_LEFT if d == "left" else Note.CHANNEL_RIGHT
         self._send_button(note)
-        time.sleep(0.25)
-        st = self.get_mixer_state(wait_s=0.4)
+        # Poll for LCD scribble-strip update instead of a fixed sleep
+        st = before_st
+        deadline = time.monotonic() + 1.0
+        while time.monotonic() < deadline:
+            time.sleep(0.05)
+            st = self.get_mixer_state(wait_s=0.05)
+            cur_names = [c.get("name") for c in st.get("channels", [])]
+            if cur_names != before_names:
+                break
+        _log.decision(
+            "mcu.bank_channels",
+            f"bank {d} step={step}: {before_names} -> {[c.get('name') for c in st.get('channels', [])]}",
+            route="mcu",
+            action=f"note 0x{note:02x}",
+            expected="channels changed",
+            observed=[c.get("name") for c in st.get("channels", [])],
+        )
         count_after = _count_logic_tracks()
         unexpected = (
             count_before is not None

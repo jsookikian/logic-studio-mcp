@@ -122,89 +122,134 @@ def _mcu_channel_matches(channel: int, track_name: str) -> bool:
         return False
 
 
+def _inspector_fallback_enabled() -> bool:
+    import os as _os
+    return _os.environ.get("LOGIC_MCP_DISABLE_INSPECTOR_FALLBACK", "").strip().lower() not in ("1", "true", "yes")
+
+
 @mcp.tool()
 def set_fader_db(channel: int, db: float, track_name: str | None = None) -> dict[str, Any]:
     """Set fader level in dB (-inf to +6.0) for channel 1..8 (Master is read-only). MCU primary, Inspector AX fallback."""
     if channel == 9 or (track_name and track_name.strip().lower() == "master"):
         raise ValueError("Master fader is strictly read-only")
-    if track_name and not _mcu_channel_matches(channel, track_name):
+    fb = _inspector_fallback_enabled()
+    if fb and track_name and not _mcu_channel_matches(channel, track_name):
         from .routing import set_inspector_fader_db
-        return set_inspector_fader_db(track_name, db)
+        out = set_inspector_fader_db(track_name, db)
+        out["route"] = "inspector_ax"
+        return out
     try:
         res = _mcu.set_fader_db(channel=channel, db=db)
-        if track_name:
-            from .routing import read_inspector_strip_controls, set_inspector_fader_db
-            got = read_inspector_strip_controls(track_name).get("fader_db")
-            if got is None or abs(got - float(db)) > 0.35:
-                return set_inspector_fader_db(track_name, db)
+        res["route"] = "mcu"
+        if fb and track_name:
+            mcu_db = (res.get("strip") or {}).get("fader_db")
+            if mcu_db is None or abs(float(mcu_db) - float(db)) > 0.35:
+                from .routing import read_inspector_strip_controls, set_inspector_fader_db
+                got = read_inspector_strip_controls(track_name).get("fader_db")
+                if got is None or abs(float(got) - float(db)) > 0.35:
+                    out = set_inspector_fader_db(track_name, db)
+                    out["route"] = "inspector_ax"
+                    return out
         return res
     except Exception:
-        if track_name:
+        if fb and track_name:
             from .routing import set_inspector_fader_db
-            return set_inspector_fader_db(track_name, db)
+            out = set_inspector_fader_db(track_name, db)
+            out["route"] = "inspector_ax"
+            return out
         raise
 
 
 @mcp.tool()
 def set_pan(channel: int, pan: int, track_name: str | None = None) -> dict[str, Any]:
     """Set pan (-64..+63) for channel 1..8. MCU primary, Inspector AX fallback."""
-    if track_name and not _mcu_channel_matches(channel, track_name):
+    fb = _inspector_fallback_enabled()
+    if fb and track_name and not _mcu_channel_matches(channel, track_name):
         from .routing import set_inspector_pan
-        return set_inspector_pan(track_name, pan)
+        out = set_inspector_pan(track_name, pan)
+        out["route"] = "inspector_ax"
+        return out
     try:
         res = _mcu.set_pan(channel=channel, pan=pan)
-        if track_name:
-            from .routing import read_inspector_strip_controls, set_inspector_pan
-            got = read_inspector_strip_controls(track_name).get("pan")
-            if got is None or abs(int(got) - int(pan)) > 2:
-                return set_inspector_pan(track_name, pan)
+        res["route"] = "mcu"
+        if fb and track_name:
+            mcu_pan = (res.get("strip") or {}).get("pan")
+            if mcu_pan is None or abs(int(mcu_pan) - int(pan)) > 2:
+                from .routing import read_inspector_strip_controls, set_inspector_pan
+                got = read_inspector_strip_controls(track_name).get("pan")
+                if got is None or abs(int(got) - int(pan)) > 2:
+                    out = set_inspector_pan(track_name, pan)
+                    out["route"] = "inspector_ax"
+                    return out
         return res
     except Exception:
-        if track_name:
+        if fb and track_name:
             from .routing import set_inspector_pan
-            return set_inspector_pan(track_name, pan)
+            out = set_inspector_pan(track_name, pan)
+            out["route"] = "inspector_ax"
+            return out
         raise
 
 
 @mcp.tool()
 def set_mute(channel: int, mute: bool, track_name: str | None = None) -> dict[str, Any]:
     """Set mute state (true/false) for channel 1..8. MCU primary, Inspector AX fallback."""
-    if track_name and not _mcu_channel_matches(channel, track_name):
+    fb = _inspector_fallback_enabled()
+    if fb and track_name and not _mcu_channel_matches(channel, track_name):
         from .routing import set_inspector_mute
-        return set_inspector_mute(track_name, mute)
+        out = set_inspector_mute(track_name, mute)
+        out["route"] = "inspector_ax"
+        return out
     try:
         res = _mcu.set_mute(channel=channel, mute=mute)
-        if track_name:
-            from .routing import read_inspector_strip_controls, set_inspector_mute
-            got = read_inspector_strip_controls(track_name).get("mute")
-            if got is not bool(mute):
-                return set_inspector_mute(track_name, mute)
+        res["route"] = "mcu"
+        if fb and track_name:
+            mcu_m = (res.get("strip") or {}).get("mute")
+            if mcu_m is not bool(mute):
+                from .routing import read_inspector_strip_controls, set_inspector_mute
+                got = read_inspector_strip_controls(track_name).get("mute")
+                if got is not bool(mute):
+                    out = set_inspector_mute(track_name, mute)
+                    out["route"] = "inspector_ax"
+                    return out
         return res
     except Exception:
-        if track_name:
+        if fb and track_name:
             from .routing import set_inspector_mute
-            return set_inspector_mute(track_name, mute)
+            out = set_inspector_mute(track_name, mute)
+            out["route"] = "inspector_ax"
+            return out
         raise
 
 
 @mcp.tool()
 def set_solo(channel: int, solo: bool, track_name: str | None = None) -> dict[str, Any]:
     """Set solo state (true/false) for channel 1..8. MCU primary, Inspector AX fallback."""
-    if track_name and not _mcu_channel_matches(channel, track_name):
+    fb = _inspector_fallback_enabled()
+    if fb and track_name and not _mcu_channel_matches(channel, track_name):
         from .routing import set_inspector_solo
-        return set_inspector_solo(track_name, solo)
+        out = set_inspector_solo(track_name, solo)
+        out["route"] = "inspector_ax"
+        return out
     try:
         res = _mcu.set_solo(channel=channel, solo=solo)
-        if track_name:
-            from .routing import read_inspector_strip_controls, set_inspector_solo
-            got = read_inspector_strip_controls(track_name).get("solo")
-            if got is not bool(solo):
-                return set_inspector_solo(track_name, solo)
+        res["route"] = "mcu"
+        if fb and track_name:
+            mcu_s = (res.get("strip") or {}).get("solo")
+            if mcu_s is not bool(solo):
+                from .routing import read_inspector_strip_controls, set_inspector_solo
+                got = read_inspector_strip_controls(track_name).get("solo")
+                if got is not bool(solo):
+                    out = set_inspector_solo(track_name, solo)
+                    out["route"] = "inspector_ax"
+                    return out
         return res
     except Exception:
-        if track_name:
+        if fb and track_name:
             from .routing import set_inspector_solo
-            return set_inspector_solo(track_name, solo)
+            out = set_inspector_solo(track_name, solo)
+            out["route"] = "inspector_ax"
+            return out
         raise
 
 
@@ -213,6 +258,17 @@ def bank_channels(direction: str, step: int = 8) -> dict[str, Any]:
     """Bank visible mixer channels left or right by 1 or 8 channels."""
     return _mcu.bank_channels(direction=direction, step=step)
 
+
+
+@mcp.tool()
+def repair_control_surfaces(dry_run: bool = False) -> dict[str, Any]:
+    """Detect and remove duplicate Mackie Control surfaces in Logic Pro Control Surface Setup (AX, zero keystrokes).
+
+    Keeps one Mackie Control on LogicMCP plus any TouchOSC/OSC surface, disables Automatic Installation,
+    and ensures Mackie Control #1 uses LogicMCP for both Output and Input ports.
+    """
+    from .doctor import repair_control_surfaces as _repair_cs
+    return _repair_cs(dry_run=dry_run)
 
 @mcp.tool()
 def transport(action: str) -> dict[str, Any]:

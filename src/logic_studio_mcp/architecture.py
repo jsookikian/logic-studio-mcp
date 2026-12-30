@@ -616,27 +616,43 @@ def create_audio_track(
 ) -> dict[str, Any]:
     """Create a new audio track via Track > New Audio Track (zero dialog, zero keystrokes)."""
     _, app = _get_logic_app(activate=True)
+    def _mixer_names() -> list[str]:
+        la = _get_mixer_layout_area(app)
+        if la is None:
+            return []
+        return [_strip_name(c) for c in _children(la) if _attr(c, "AXRole") == "AXLayoutItem"]
+
     before_names = _header_names(app)
-    before_count = len(before_names)
+    before_mixer = _mixer_names()
+    before_sel = selected_tracks()
+    before_count = max(len(before_names), len(before_mixer))
 
     _press_app_menu_item(app, _L("Track"), _L("New Audio Track"))
 
-    # Wait for track count to increment
+    # Wait for track count to increment (handles scrolled viewports via Mixer strips + selection)
     deadline = time.monotonic() + 4.0
     after_names = before_names
+    after_mixer = before_mixer
+    sel = before_sel
+    created = False
     while time.monotonic() < deadline:
         after_names = _header_names(app)
-        if len(after_names) == before_count + 1:
+        after_mixer = _mixer_names()
+        sel = selected_tracks()
+        if len(after_names) > len(before_names) or len(after_mixer) > len(before_mixer):
+            created = True
+            break
+        if sel and sel != before_sel and any(s not in before_names and s not in before_mixer for s in sel):
+            created = True
             break
         time.sleep(0.12)
 
-    if len(after_names) != before_count + 1:
+    if not created:
         raise RuntimeError(
-            f"Expected track count {before_count + 1} after New Audio Track, got {len(after_names)}"
+            f"Expected track count to increment after New Audio Track (headers {len(before_names)}->{len(after_names)}, mixer {len(before_mixer)}->{len(after_mixer)})"
         )
 
-    sel = selected_tracks()
-    created_name = sel[0] if len(sel) == 1 else after_names[-1]
+    created_name = sel[0] if len(sel) == 1 else (after_names[-1] if len(after_names) > len(before_names) else (after_mixer[-1] if after_mixer else ""))
     final_name = created_name
 
     if name is not None and name.strip():

@@ -513,6 +513,12 @@ def _select_track_header_ax(track_name: str) -> dict[str, Any]:
         from .plugins import _quartz_click, _rect
         r = _rect(target_item)
         if r is not None and r[2] > 20 and r[3] > 10:
+            try:
+                AS.AXUIElementPerformAction(win, "AXRaise")
+                AS.AXUIElementSetAttributeValue(win, "AXMain", True)
+                time.sleep(0.06)
+            except Exception:
+                pass
             # Click the track-name/icon area (upper-left interior, avoiding M/S/R/I buttons)
             _quartz_click(r[0] + min(80.0, r[2] * 0.28), r[1] + min(16.0, r[3] * 0.28))
             time.sleep(0.2)
