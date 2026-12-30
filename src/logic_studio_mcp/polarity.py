@@ -94,23 +94,49 @@ def _open_windows(app: Any) -> list[tuple[str, str]]:
     return [(P._plugin_window_meta(w)["window_title"], P._plugin_window_meta(w)["plugin_name"]) for w in P._get_plugin_windows(app)]
 
 
+def _find_gain_window(app: Any, nm: str) -> Any | None:
+    nm_low = nm.strip().lower()
+    for w in P._get_plugin_windows(app):
+        meta = P._plugin_window_meta(w)
+        if meta["window_title"].strip().lower() == nm_low and meta["plugin_name"].strip().lower() == "gain":
+            return w
+    return None
+
+
+def _ensure_controls_view(w: Any) -> None:
+    if _gain_controls(w):
+        return
+    P._switch_to_controls_view(w)
+    deadline = time.monotonic() + 1.0
+    while time.monotonic() < deadline:
+        if _gain_controls(w):
+            return
+        time.sleep(0.05)
+
+
 def _open_gain_window(app: Any, track: str) -> Any:
+    w = _find_gain_window(app, track)
+    if w is not None:
+        _ensure_controls_view(w)
+        return w
     strip, nm = _inspector_strip(app, track)
+    w = _find_gain_window(app, nm)
+    if w is not None:
+        _ensure_controls_view(w)
+        return w
     grp = next((g for n, g in _strip_plugin_groups(strip) if n.lower() == "gain"), None)
     if grp is None:
         raise RuntimeError(f"No Gain plugin on {nm!r}")
-    for attempt in range(3):
-        wins = [w for w in P._get_plugin_windows(app)
-                if P._plugin_window_meta(w)["window_title"].strip().lower() == nm.lower()
-                and P._plugin_window_meta(w)["plugin_name"].strip().lower() == "gain"]
-        if wins:
-            w = wins[0]
-            P._switch_to_controls_view(w)
-            time.sleep(0.3)
-            return w
-        ob = next(k for k in R._children(grp) if R._attr(k, "AXDescription") == _L("open"))
+    ob = next(k for k in R._children(grp) if R._attr(k, "AXDescription") == _L("open"))
+    for _ in range(3):
         R._press(ob)
-        time.sleep(0.9)
+        deadline = time.monotonic() + 1.2
+        while time.monotonic() < deadline:
+            w = _find_gain_window(app, nm)
+            if w is not None:
+                _ensure_controls_view(w)
+                return w
+            time.sleep(0.05)
     raise RuntimeError(f"Gain plugin window on {nm!r} did not open")
 
 
@@ -162,15 +188,20 @@ def _radio_state(rows: dict[str, dict[str, Any]]) -> dict[str, str | None]:
     return st
 
 
-def _set_radio(app: Any, track: str, label: str, title: str) -> str | None:
-    win = _open_gain_window(app, track)
+def _set_radio(app: Any, track: str, label: str, title: str, win: Any = None) -> str | None:
+    if win is None:
+        win = _open_gain_window(app, track)
     rows = _gain_controls(win)
     if label not in rows or title not in rows[label]["radios"]:
         raise RuntimeError(f"Gain control {label!r}/{title!r} not found; available: {_radio_state(rows)}")
-    if not R._attr(rows[label]["radios"][title], "AXValue"):
-        R._press(rows[label]["radios"][title])
-        time.sleep(0.3)
-    win = _open_gain_window(app, track)
+    btn = rows[label]["radios"][title]
+    if not R._attr(btn, "AXValue"):
+        R._press(btn)
+        deadline = time.monotonic() + 0.8
+        while time.monotonic() < deadline:
+            if R._attr(btn, "AXValue"):
+                break
+            time.sleep(0.04)
     return _radio_state(_gain_controls(win)).get(label)
 
 
@@ -259,20 +290,17 @@ def _remove_gain_via_inspector(app: Any, track: str) -> dict[str, Any]:
     lb = next((k for k in R._children(grp) if R._attr(k, "AXDescription") == _L("list")), None)
     # The slot body itself opens the plug-in menu on AXPress? Use the group; fall back to list button.
     R._close_open_menus(app)
-    _press_async(grp)
     menus: list[Any] = []
-    for _ in range(15):
-        time.sleep(0.15)
-        menus = R._find_open_menus(app)
-        if menus:
-            break
-    if not menus and lb is not None:
-        _press_async(lb)
-        for _ in range(15):
-            time.sleep(0.15)
+    for target_el in ([lb, grp] if lb is not None else [grp]):
+        _press_async(target_el)
+        deadline = time.monotonic() + 1.0
+        while time.monotonic() < deadline:
             menus = R._find_open_menus(app)
             if menus:
                 break
+            time.sleep(0.05)
+        if menus:
+            break
     titles = []
     try:
         if menus:
@@ -281,7 +309,11 @@ def _remove_gain_via_inspector(app: Any, track: str) -> dict[str, Any]:
             nop = next((mi for mi in items if str(R._attr(mi, "AXTitle") or "").strip().lower() in (_L("no plug-in"), _L("no plugin"))), None)
             if nop is not None:
                 R._ax_async(lambda: R._press(nop))
-                time.sleep(1.0)
+                deadline = time.monotonic() + 1.2
+                while time.monotonic() < deadline:
+                    if _find_gain(nm) is None:
+                        break
+                    time.sleep(0.08)
     finally:
         R._close_open_menus(app)
     after = _plugins(nm)
@@ -349,8 +381,7 @@ def set_polarity(
                 raise ValueError(f"{nm!r} has a mono Gain instance; channel must be 'both'")
             labels = ["Phase Invert"]
         for lb in labels:
-            _set_radio(app, nm, lb, want)
-        win = _open_gain_window(app, nm)
+            _set_radio(app, nm, lb, want, win=win)
         state_after = _radio_state(_gain_controls(win))
         result["state_after"] = state_after
         result["verified"] = all(state_after.get(lb) == want for lb in labels)

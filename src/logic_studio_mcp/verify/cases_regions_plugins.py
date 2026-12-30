@@ -169,7 +169,6 @@ def _has_plugin(track: str, name: str) -> bool:
 def _ensure_plugin(ctx: Ctx, track: str, name: str = PLUGIN) -> None:
     if not _has_plugin(track, name):
         ctx.call("insert_plugin", track_name=track, plugin_name=name)
-        time.sleep(0.5)
 
 
 def _remove_named(ctx: Ctx, track: str, name: str) -> None:
@@ -179,10 +178,12 @@ def _remove_named(ctx: Ctx, track: str, name: str) -> None:
         if idx is None:
             return
         try:
-            ctx.call("remove_plugin", track_name=track, slot_or_name=name)
+            res = ctx.call("remove_plugin", track_name=track, slot_or_name=name)
         except Exception:
             return
-        time.sleep(0.3)
+        if isinstance(res, dict) and res.get("removed") and not any(name.lower() in str(p.get("name", "")).lower() for p in (res.get("after") or [])):
+            return
+        time.sleep(0.1)
 
 
 @case("insert_plugin", order=41, requires=("tracks",))
