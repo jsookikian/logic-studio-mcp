@@ -160,6 +160,170 @@ def _match_sidechain_item(menu: Any, source: str) -> tuple[Any | None, str | Non
     return None, None, avail
 
 
+def _child_menu(ctrl: Any) -> Any | None:
+    for ch in _children(ctrl):
+        if _attr(ch, "AXRole") == "AXMenu":
+            return ch
+    return None
+
+
+def _cancel_child_menu(ctrl: Any) -> None:
+    m = _child_menu(ctrl)
+    if m is not None:
+        try:
+            AS.AXUIElementPerformAction(m, "AXCancel")
+        except Exception:
+            pass
+
+
+def _sidechain_matches(after: str, before: str, want_internal: bool, want_token: str) -> bool:
+    na = _norm(after)
+    if want_internal:
+        return na in ("internal", "none", "off")
+    return bool(want_token and want_token in na) or (na != _norm(before) and bool(after))
+
+
+def _poll_sidechain_value(
+    sc_popup: Any,
+    before: str,
+    want_internal: bool,
+    want_token: str,
+    timeout: float = 0.5,
+) -> tuple[str, bool]:
+    deadline = time.monotonic() + timeout
+    after = str(_attr(sc_popup, "AXValue") or "")
+    while True:
+        if _sidechain_matches(after, before, want_internal, want_token):
+            return after, True
+        if time.monotonic() >= deadline:
+            return after, False
+        time.sleep(0.05)
+        after = str(_attr(sc_popup, "AXValue") or "")
+
+
+def _find_submenu_pair(menu: Any, parent_title: str, leaf_title: str) -> tuple[Any | None, Any | None]:
+    top_it = None
+    for it in _children(menu):
+        if str(_attr(it, "AXTitle") or "").strip().lower() == parent_title:
+            top_it = it
+            break
+    if top_it is None:
+        return None, None
+    sub_menu = _child_menu(top_it)
+    if sub_menu is None:
+        return top_it, None
+    leaf_it = None
+    for sub_it in _children(sub_menu):
+        st = str(_attr(sub_it, "AXTitle") or "").strip().lower()
+        if st == leaf_title or leaf_title in st:
+            leaf_it = sub_it
+            if st == leaf_title:
+                break
+    return top_it, leaf_it
+
+
+def _select_attr(el: Any) -> None:
+    try:
+        AS.AXUIElementSetAttributeValue(el, "AXSelected", True)
+    except Exception:
+        pass
+
+
+def _hover_element(el: Any) -> bool:
+    r = _rect(el)
+    if r is None or r[2] <= 0 or r[3] <= 0:
+        return False
+    cx, cy = r[0] + r[2] * 0.5, r[1] + r[3] * 0.5
+    ev = Quartz.CGEventCreateMouseEvent(None, Quartz.kCGEventMouseMoved, (cx, cy), 0)
+    Quartz.CGEventPost(Quartz.kCGHIDEventTap, ev)
+    return True
+
+
+def _reopen_sidechain_menu(app_el: Any, sc_popup: Any) -> Any | None:
+    m = _child_menu(sc_popup)
+    if m is not None:
+        return m
+    _ax_thread(lambda: AS.AXUIElementPerformAction(sc_popup, "AXPress"), timeout=0.1)
+    return _wait_open_menu(app_el, timeout=1.2, anchor_el=sc_popup)
+
+
+def _press_sidechain_item(
+    app_el: Any,
+    sc_popup: Any,
+    menu: Any,
+    target_item: Any,
+    label: str,
+    before: str,
+    want_internal: bool,
+    want_token: str,
+) -> tuple[int, str, bool]:
+    if " > " not in label:
+        _select_attr(target_item)
+        rc = int(AS.AXUIElementPerformAction(target_item, "AXPress"))
+        after, verified = _poll_sidechain_value(sc_popup, before, want_internal, want_token, timeout=0.8)
+        return rc, after, verified
+
+    parts = [p.strip() for p in label.split(" > ")]
+    parent_title = parts[0].lower()
+    leaf_title = parts[-1].lower()
+
+    # Attempt 1 (pure AX): select parent submenu item + select leaf + AXPress leaf.
+    # popup_menu.expand_submenu returns early when AXMenu already exists without selecting
+    # the parent, leaving Logic's submenu unexpanded so AXPress on the child is ignored.
+    top_it, sub_it = _find_submenu_pair(menu, parent_title, leaf_title)
+    if top_it is not None:
+        _select_attr(top_it)
+        time.sleep(0.06)
+        _, refreshed = _find_submenu_pair(menu, parent_title, leaf_title)
+        if refreshed is not None:
+            sub_it = refreshed
+    press_el = sub_it if sub_it is not None else target_item
+    _select_attr(press_el)
+    time.sleep(0.04)
+    rc = int(AS.AXUIElementPerformAction(press_el, "AXPress"))
+    after, verified = _poll_sidechain_value(sc_popup, before, want_internal, want_token, timeout=0.45)
+    if verified:
+        return rc, after, True
+
+    # Attempt 2 (pure AX): activate parent submenu via AXPress/AXShowMenu before pressing leaf.
+    menu2 = _reopen_sidechain_menu(app_el, sc_popup)
+    if menu2 is not None:
+        top_it, sub_it = _find_submenu_pair(menu2, parent_title, leaf_title)
+        if top_it is not None:
+            _select_attr(top_it)
+            _ax_thread(lambda: AS.AXUIElementPerformAction(top_it, "AXPress"), timeout=0.12)
+            time.sleep(0.08)
+            _, refreshed = _find_submenu_pair(menu2, parent_title, leaf_title)
+            if refreshed is not None:
+                sub_it = refreshed
+            if sub_it is not None:
+                _select_attr(sub_it)
+                time.sleep(0.04)
+                rc = int(AS.AXUIElementPerformAction(sub_it, "AXPress"))
+                after, verified = _poll_sidechain_value(sc_popup, before, want_internal, want_token, timeout=0.5)
+                if verified:
+                    return rc, after, True
+
+    # Attempt 3 (last-resort hover only, no click): let AppKit's NSMenu tracking open the submenu,
+    # then press the leaf via AXPress.
+    menu3 = _reopen_sidechain_menu(app_el, sc_popup)
+    if menu3 is not None:
+        top_it, sub_it = _find_submenu_pair(menu3, parent_title, leaf_title)
+        if top_it is not None and _hover_element(top_it):
+            time.sleep(0.12)
+            _, refreshed = _find_submenu_pair(menu3, parent_title, leaf_title)
+            if refreshed is not None:
+                sub_it = refreshed
+            if sub_it is not None:
+                _select_attr(sub_it)
+                time.sleep(0.04)
+                rc = int(AS.AXUIElementPerformAction(sub_it, "AXPress"))
+                after, verified = _poll_sidechain_value(sc_popup, before, want_internal, want_token, timeout=0.5)
+                return rc, after, verified
+
+    return rc, after, False
+
+
 def set_plugin_sidechain(
     track: str,
     slot_or_name: str | int,
@@ -168,16 +332,21 @@ def set_plugin_sidechain(
     """Set a plugin's Side Chain source via AX (zero keystrokes) and verify read-back. Master rejected."""
     _reject_master(track)
     opened = _plugins.open_plugin(track, slot_or_name, controls_view=False)
-    time.sleep(0.25)
 
     _, app_el = _get_logic_app(activate=True)
     p_wins = _get_plugin_windows(app_el)
     if not p_wins:
         raise RuntimeError(f"Plugin window did not open for {track!r} slot/name {slot_or_name!r}.")
     win = p_wins[0]
+    sc_popup = None
 
     try:
-        sc_popup = _find_sidechain_popup(win)
+        sc_deadline = time.monotonic() + 0.6
+        while sc_popup is None:
+            sc_popup = _find_sidechain_popup(win)
+            if sc_popup is not None or time.monotonic() >= sc_deadline:
+                break
+            time.sleep(0.05)
         if sc_popup is None:
             raise RuntimeError(
                 f"Plugin on {track!r} ({opened.get('window_title') or slot_or_name}) does not expose a Side Chain popup."
@@ -197,58 +366,24 @@ def set_plugin_sidechain(
                 "verified": True,
             }
 
-        _close_open_menus(app_el)
-        _ax_thread(lambda: AS.AXUIElementPerformAction(sc_popup, "AXPress"))
-        menu = _wait_open_menu(app_el, timeout=2.5, anchor_el=sc_popup)
+        _cancel_child_menu(sc_popup)
+        _ax_thread(lambda: AS.AXUIElementPerformAction(sc_popup, "AXPress"), timeout=0.1)
+        menu = _wait_open_menu(app_el, timeout=2.0, anchor_el=sc_popup)
         if menu is None:
             raise RuntimeError("Side Chain popup menu did not open.")
 
         target_item, label, avail = _match_sidechain_item(menu, source)
         if target_item is None:
             AS.AXUIElementPerformAction(menu, "AXCancel")
-            time.sleep(0.15)
+            time.sleep(0.1)
             raise ValueError(
                 f"Side Chain source {source!r} not found. Available (first 25): {avail[:25]}"
             )
 
-        # If target_item is inside a submenu (e.g. 'Audio > LSMV B (Audio 5)'), expand its parent submenu & press the live child
-        press_el = target_item
-        if " > " in label:
-            parts = [p.strip() for p in label.split(" > ")]
-            parent_title = parts[0].lower()
-            leaf_title = parts[-1].lower()
-            for top_it in _children(menu):
-                if str(_attr(top_it, "AXTitle") or "").strip().lower() == parent_title:
-                    try:
-                        from . import popup_menu as _pm
-                        sub_menu = _pm.expand_submenu(_pm.AXBackend(app_el), top_it, timeout=0.4, allow_hover=True)
-                        if sub_menu is not None:
-                            for sub_it in _children(sub_menu):
-                                st = str(_attr(sub_it, "AXTitle") or "").strip().lower()
-                                if st == leaf_title or leaf_title in st:
-                                    press_el = sub_it
-                                    break
-                    except Exception:
-                        pass
-                    break
-        rc = int(AS.AXUIElementPerformAction(press_el, "AXPress"))
         want_token = _norm(source.split(">")[-1])
-        deadline = time.monotonic() + 2.0
-        after = str(_attr(sc_popup, "AXValue") or "")
-        while time.monotonic() < deadline:
-            if want_internal:
-                if _norm(after) in ("internal", "none", "off"):
-                    break
-            else:
-                if want_token in _norm(after):
-                    break
-            time.sleep(0.1)
-            after = str(_attr(sc_popup, "AXValue") or "")
-
-        if want_internal:
-            verified = _norm(after) in ("internal", "none", "off")
-        else:
-            verified = want_token in _norm(after) or (_norm(after) != _norm(before) and bool(after))
+        rc, after, verified = _press_sidechain_item(
+            app_el, sc_popup, menu, target_item, label, before, want_internal, want_token
+        )
 
         return {
             "ok": verified,
@@ -262,7 +397,8 @@ def set_plugin_sidechain(
             "verified": verified,
         }
     finally:
-        _close_open_menus(app_el)
+        if sc_popup is not None:
+            _cancel_child_menu(sc_popup)
         _plugins.close_plugin_windows()
 
 
@@ -270,14 +406,42 @@ def set_plugin_sidechain(
 # 2. copy_channel_strip_setting
 # ---------------------------------------------------------------------------
 
-def _click_setting_menu_item(track: str, item_title: str) -> tuple[str, int]:
+def _enclosing_strip(el: Any) -> Any | None:
+    cur = el
+    for _ in range(4):
+        cur = _attr(cur, "AXParent")
+        if cur is None:
+            break
+        if _attr(cur, "AXRole") == "AXLayoutItem":
+            return cur
+    return None
+
+
+def _strip_plugin_names(strip: Any | None, track: str) -> list[str]:
+    if strip is None:
+        return _read_plugin_names(track)
+    names = [name for _, name, _ in _strip_audio_fx_groups(strip)]
+    if names and all(n.lower() == "audio plug-in" for n in names):
+        return _read_plugin_names(track)
+    return names
+
+
+def _click_setting_menu_item(
+    track: str,
+    item_title: str,
+    *,
+    located: tuple[Any, Any, str, bool] | None = None,
+) -> tuple[str, int]:
     """Open the channel strip 'setting' menu on track and press item_title."""
     from . import channel_strip_settings as css
-    app_el, btn, resolved, positional = css.locate(track)
+    if located is not None:
+        app_el, btn, resolved, positional = located
+    else:
+        app_el, btn, resolved, positional = css.locate(track)
 
-    _close_open_menus(app_el)
-    _ax_thread(lambda: AS.AXUIElementPerformAction(btn, "AXPress"), timeout=0.35)
-    menu = _wait_open_menu(app_el, timeout=2.5, anchor_el=btn)
+    _cancel_child_menu(btn)
+    _ax_thread(lambda: AS.AXUIElementPerformAction(btn, "AXPress"), timeout=0.1)
+    menu = _wait_open_menu(app_el, timeout=2.0, anchor_el=btn)
     if menu is not None and positional:
         try:
             css.check_titles([_attr(mi, "AXTitle") for mi in _children(menu)], resolved)
@@ -300,11 +464,15 @@ def _click_setting_menu_item(track: str, item_title: str) -> tuple[str, int]:
             break
     if target is None:
         AS.AXUIElementPerformAction(menu, "AXCancel")
-        time.sleep(0.15)
+        time.sleep(0.1)
         raise RuntimeError(f"Menu item {item_title!r} not found in Setting menu. Available: {avail[:20]}")
 
     rc = int(AS.AXUIElementPerformAction(target, "AXPress"))
-    time.sleep(0.35)
+    close_deadline = time.monotonic() + 0.35
+    while time.monotonic() < close_deadline:
+        if _child_menu(btn) is None:
+            break
+        time.sleep(0.03)
     return resolved, rc
 
 
@@ -313,14 +481,33 @@ def copy_channel_strip_setting(from_track: str, to_track: str) -> dict[str, Any]
 
     Rejects Master (and Stereo Out as destination).
     """
+    from . import channel_strip_settings as css
     _reject_master(from_track)
     _reject_master(to_track, also_stereo_out=True)
 
-    before_names = _read_plugin_names(to_track)
     src_resolved, rc_copy = _click_setting_menu_item(from_track, _L("Copy Channel Strip Setting"))
-    dst_resolved, rc_paste = _click_setting_menu_item(to_track, _L("Paste Channel Strip Setting"))
-    time.sleep(0.4)
-    after_names = _read_plugin_names(dst_resolved)
+    dst_located = css.locate(to_track)
+    _, dst_btn, dst_resolved, _ = dst_located
+    dst_strip = _enclosing_strip(dst_btn)
+    raw_before = [name for _, name, _ in _strip_audio_fx_groups(dst_strip)] if dst_strip is not None else []
+    before_names = _strip_plugin_names(dst_strip, dst_resolved)
+
+    dst_resolved, rc_paste = _click_setting_menu_item(
+        dst_resolved, _L("Paste Channel Strip Setting"), located=dst_located
+    )
+
+    if dst_strip is not None:
+        poll_deadline = time.monotonic() + 0.8
+        raw_after = raw_before
+        while time.monotonic() < poll_deadline:
+            raw_after = [name for _, name, _ in _strip_audio_fx_groups(dst_strip)]
+            if raw_after != raw_before:
+                break
+            time.sleep(0.05)
+        after_names = _strip_plugin_names(dst_strip, dst_resolved)
+    else:
+        time.sleep(0.3)
+        after_names = _read_plugin_names(dst_resolved)
 
     return {
         "ok": True,

@@ -303,13 +303,25 @@ def _dialogs(b: pm.AXBackend) -> list[Any]:
     return out
 
 
-def _wait_dialog(b: pm.AXBackend, timeout: float = 6.0, exclude: Sequence[Any] = ()) -> Any | None:
+def _wait_dialog(
+    b: pm.AXBackend,
+    timeout: float = 6.0,
+    exclude: Sequence[Any] = (),
+    stop_when_closed: Any | None = None,
+) -> Any | None:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
-        for d in _dialogs(b):
+        dlgs = _dialogs(b)
+        for d in dlgs:
             if not any(d == e for e in exclude):
                 return d
-        b.sleep(0.15)
+        if stop_when_closed is not None and not any(d == stop_when_closed for d in dlgs):
+            b.sleep(0.08)
+            for d in _dialogs(b):
+                if not any(d == e for e in exclude):
+                    return d
+            return None
+        b.sleep(0.08)
     return None
 
 
@@ -707,7 +719,7 @@ def _setting_button(track_name: str) -> tuple[pm.AXBackend, Any, str]:
 def list_channel_strip_settings(track_name: str) -> dict[str, Any]:
     """List the channel strip Setting menu (commands and saved settings) for a track. Read-only. Not yet live-verified."""
     b, btn, resolved = _setting_button(track_name)
-    r = pm.read_popup(b, btn, probe_submenus=True)
+    r = pm.read_popup(b, btn, probe_submenus=False)
     return {"track": resolved, "items": r["items"], "checked": [pm.path_str(p) for p in r["checked_paths"]],
             "menu_closed": r["menu_closed"], "live_verified": LIVE_VERIFIED}
 
@@ -722,7 +734,7 @@ def load_channel_strip_setting(track_name: str, setting: str | Sequence[str], co
     from .advanced import _read_plugin_names
     before_plugins = _read_plugin_names(resolved)
     if not confirm:
-        r = pm.read_popup(b, btn, probe_submenus=True)
+        r = pm.read_popup(b, btn, probe_submenus=False)
         matched, err = None, None
         try:
             matched = pm.path_str(pm.match_path(r["items"], setting)["path"])
@@ -731,8 +743,8 @@ def load_channel_strip_setting(track_name: str, setting: str | Sequence[str], co
         return {"track": resolved, "dry_run": True, "requested": setting, "matched": matched, "error": err,
                 "available": [it["path_str"] for it in r["items"]], "plugins_before": before_plugins,
                 "live_verified": LIVE_VERIFIED}
-    sel = pm.select_popup_path(b, btn, setting, verify=False, probe_submenus=True)
-    b.sleep(0.5)
+    sel = pm.select_popup_path(b, btn, setting, verify=False, probe_submenus=False)
+    b.sleep(0.25)
     after_plugins = _read_plugin_names(resolved)
     return {"track": resolved, "dry_run": False, "requested": setting, "matched": pm.path_str(sel.get("matched_path")),
             "plugins_before": before_plugins, "plugins_after": after_plugins,
@@ -768,7 +780,7 @@ def save_channel_strip_setting(track_name: str, name: str, confirm: bool = False
             "steps": ["Open the channel strip Setting menu", "Press 'Save Channel Strip Setting As...'",
                       "Set the name in the save panel and press Save", "Verify the setting appears in the Setting menu"]}
     if not confirm:
-        r = pm.read_popup(b, btn, probe_submenus=True)
+        r = pm.read_popup(b, btn, expand=False, probe_submenus=False)
         plan["existing_menu_items"] = [it["path_str"] for it in r["items"]]
         return {"dry_run": True, "plan": plan, "live_verified": LIVE_VERIFIED}
     from . import channel_strip_settings as css
@@ -780,10 +792,9 @@ def save_channel_strip_setting(track_name: str, name: str, confirm: bool = False
         pm.close_menus(b)
         raise RuntimeError(f"'Save Channel Strip Setting As...' not found. Items: {[it['title'] for it in items]}")
     b.perform(target["_el"], "AXPress")
-    b.sleep(0.6)
-    pm.close_menus(b)
-    dlg = _wait_dialog(b)
+    dlg = _wait_dialog(b, timeout=4.0)
     if dlg is None:
+        pm.close_menus(b)
         raise RuntimeError("Save Channel Strip Setting panel did not appear")
     nodes = _walk(b, dlg, 10)
     field = next((n for n in nodes if b.role(n) == "AXTextField"
@@ -798,7 +809,7 @@ def save_channel_strip_setting(track_name: str, name: str, confirm: bool = False
     if _press_button(b, dlg, [_L("Save")]) is None:
         _cancel_dialog(b, dlg)
         raise RuntimeError("Save button not found")
-    repl = _wait_dialog(b, timeout=1.5, exclude=[dlg])
+    repl = _wait_dialog(b, timeout=1.5, exclude=[dlg], stop_when_closed=dlg)
     replaced = False
     if repl is not None:
         if overwrite:
@@ -808,12 +819,12 @@ def save_channel_strip_setting(track_name: str, name: str, confirm: bool = False
             _cancel_dialog(b, dlg)
             return {"ok": False, "dry_run": False, "plan": plan, "error": "A setting with this name exists; pass overwrite=True to replace it",
                     "live_verified": LIVE_VERIFIED}
-    b.sleep(0.5)
+    b.sleep(0.3 if replaced else 0.15)
     # Saving replaces the Setting control's label with the new setting name.
     saved_files = [p for p, state in _saved_strip_files(name).items() if files_before.get(p) != state]
     try:
         b, btn, resolved = _setting_button(resolved)
-        after = pm.read_popup(b, btn, probe_submenus=True)
+        after = pm.read_popup(b, btn, expand=False, probe_submenus=False)
         menu_items = [it["path_str"] for it in after["items"]]
         in_menu = any(pm.norm(it["title"]) == pm.norm(name) or pm.norm(it["title"]) == pm.norm(name + ".cst") for it in after["items"])
         read_error = None
