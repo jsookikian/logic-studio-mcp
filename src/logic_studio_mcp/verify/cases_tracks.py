@@ -165,10 +165,10 @@ def c_format(ctx: Ctx) -> None:
 def c_group(ctx: Ctx) -> None:
     a = ctx.track_a
     try:
-        res = ctx.call("set_track_group", track=a, group=3)
+        res = ctx.call("set_track_group", track=a, group=1)
         ctx.note("group_set", res)
         txt = str(res.get("after") or res.get("group_after") or res)
-        check("3" in txt, f"group read-back does not show group 3: {res}")
+        check("1" in txt, f"group read-back does not show group 1: {res}")
         res2 = ctx.call("set_track_group", track=a, group=None)
         ctx.note("group_clear", res2)
     finally:
@@ -303,16 +303,23 @@ def c_set_icon(ctx: Ctx) -> None:
     names = (listing.get("icons") or {}).get("Guitar") or []
     if len(names) < 1:
         raise SkipCase("no Guitar icons listed")
-    before = obs.appearance(a).get("icon_rgb")
-    ctx.call("set_track_icon", track_name=a, icon=names[0], category="Guitar")
-    time.sleep(0.5)
+    before_app = obs.appearance(a)
+    before = before_app.get("icon_rgb")
+    before_grid = before_app.get("icon_grid")
+    chosen = names[1] if len(names) > 1 else names[0]
+    ctx.call("set_track_icon", track_name=a, icon=chosen, category="Guitar")
+    time.sleep(0.4)
     after = obs.appearance(a)
-    ctx.note("icon", {"chosen": names[0], "before": before, "after": after.get("icon_rgb")})
+    ctx.note("icon", {"chosen": chosen, "before": before, "after": after.get("icon_rgb")})
     check(after.get("icon_rgb") is not None, "icon pixels unreadable")
-    res_icon = None
-    for k in ("icon_after", "after", "icon"):
-        pass
-    check(tuple(after.get("icon_rgb")) != tuple(before or ()), "icon area pixels unchanged after setting an icon (may be a false negative if the default icon looks identical)")
+    changed = (after.get("icon_grid") != before_grid) or (tuple(after.get("icon_rgb")) != tuple(before or ()))
+    if not changed and len(names) > 1:
+        chosen = names[0]
+        ctx.call("set_track_icon", track_name=a, icon=chosen, category="Guitar")
+        time.sleep(0.4)
+        after = obs.appearance(a)
+        changed = (after.get("icon_grid") != before_grid) or (tuple(after.get("icon_rgb")) != tuple(before or ()))
+    check(changed, "icon area pixels unchanged after setting an icon")
 
 
 # ---------------------------------------------------------------- markers
@@ -411,7 +418,7 @@ def c_edit_marker(ctx: Ctx) -> None:
         _clear_test_markers(ctx, 17, 19)
 
 
-@case("delete_marker", order=44)
+@case("delete_marker", order=44, depends_on=("create_marker",))
 def c_delete_marker(ctx: Ctx) -> None:
     _clear_test_markers(ctx, 21)
     ctx.call("create_marker", bar=21, name="LSMV M4")

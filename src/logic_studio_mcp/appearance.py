@@ -209,18 +209,28 @@ def _ensure_selected(app: Any, track: str) -> str:
 # ---------------- pixel sampling ----------------
 
 class _Shot:
-    def __init__(self) -> None:
+    def __init__(self, rect: tuple[float, float, float, float] | None = None) -> None:
         from AppKit import NSBitmapImageRep
-        paths = []
-        tmp = tempfile.mkdtemp(prefix="logic-appearance-")
-        for i in range(1, 4):
-            paths.append(f"{tmp}/d{i}.png")
-        _log.subprocess_run(["screencapture", "-x", *paths], capture_output=True, timeout=15)
+        import os
         self.displays = []
-        # Map screenshots to displays using NSScreen frames (points).
+        tmp = tempfile.mkdtemp(prefix="logic-appearance-")
+        if rect is not None and rect[2] > 0 and rect[3] > 0:
+            rx, ry, rw, rh = rect
+            p = f"{tmp}/rect.png"
+            _log.subprocess_run(
+                ["screencapture", "-x", "-R", f"{int(rx)},{int(ry)},{int(rw)},{int(rh)}", p],
+                capture_output=True,
+                timeout=8,
+            )
+            if os.path.exists(p):
+                rep = NSBitmapImageRep.imageRepWithContentsOfFile_(p)
+                if rep is not None:
+                    self.displays.append((rep, float(int(rx)), float(int(ry)), float(int(rw)), float(int(rh))))
+                    return
+        paths = [f"{tmp}/d{i}.png" for i in range(1, 4)]
+        _log.subprocess_run(["screencapture", "-x", *paths], capture_output=True, timeout=15)
         from AppKit import NSScreen
         screens = list(NSScreen.screens() or [])
-        import os
         for p, scr in zip(paths, screens):
             if not os.path.exists(p):
                 continue
@@ -228,7 +238,6 @@ class _Shot:
             if rep is None:
                 continue
             fr = scr.frame()
-            # Cocoa y origin bottom-left; AX uses top-left of primary. Convert.
             primary_h = float(screens[0].frame().size.height)
             ox = float(fr.origin.x)
             oy = primary_h - (float(fr.origin.y) + float(fr.size.height))
@@ -245,15 +254,79 @@ class _Shot:
         return None
 
 
+def _rgb_dist(a: tuple[int, int, int] | None, b: tuple[int, int, int] | None) -> float:
+    if a is None or b is None:
+        return 999.0
+    return float(abs(a[0] - b[0]) + abs(a[1] - b[1]) + abs(a[2] - b[2]))
+
+
+def _median_rgb(samples: list[tuple[int, int, int]]) -> tuple[int, int, int] | None:
+    if not samples:
+        return None
+    rs = sorted(p[0] for p in samples)
+    gs = sorted(p[1] for p in samples)
+    bs = sorted(p[2] for p in samples)
+    mid = len(samples) // 2
+    return (rs[mid], gs[mid], bs[mid])
+
+
 def read_track_appearance(track: str) -> dict[str, Any]:
-    """Read a track's header color (left color bar) and icon background color from a screenshot."""
+    """Read a track's header color bar and icon region from a screenshot using child AX rects."""
     _, app = _get_logic_app(activate=False)
     it, nm = _find_header(app, track)
     x, y, w, h = _rect(it)
-    shot = _Shot()
-    bar = shot.px(x + 4, y + h / 2 - 2)
-    icon = shot.px(x + 59, y + 13)
-    return {"track": nm, "color_bar_rgb": bar, "icon_rgb": icon, "header_rect": (x, y, w, h)}
+    focus_rect = None
+    right_edge_min = None
+    for ch in _children(it):
+        r = _attr(ch, "AXRole")
+        d = str(_attr(ch, "AXDescription") or "")
+        cr = _rect(ch)
+        if cr is None:
+            continue
+        if r == "AXRadioButton" and ("focus" in d.lower() or cr[2] <= 28.0):
+            focus_rect = cr
+        elif r in ("AXCheckBox", "AXTextField") and cr[0] > x + 28.0:
+            if right_edge_min is None or cr[0] < right_edge_min:
+                right_edge_min = cr[0]
+
+    shot = _Shot((x, y, w, h))
+    # Color bar lies inside the 'Has Focus' child rect (typically x+10..x+30); take median of 3x3 grid to ignore track number text.
+    if focus_rect is not None:
+        fx, fy, fw, fh = focus_rect
+        bar_pts = [
+            shot.px(fx + fw * ux, fy + fh * uy)
+            for ux in (0.25, 0.55, 0.80)
+            for uy in (0.18, 0.50, 0.82)
+        ]
+    else:
+        bar_pts = [
+            shot.px(x + dx, y + h * uy)
+            for dx in (12.0, 16.0, 20.0)
+            for uy in (0.20, 0.50, 0.80)
+        ]
+    bar_valid = [p for p in bar_pts if p is not None]
+    bar = _median_rgb(bar_valid) or shot.px(x + 16, y + h / 2)
+
+    # Icon sits between the color bar right edge and Mute/name left edge, vertically centered in the header.
+    ix0 = (focus_rect[0] + focus_rect[2] + 4.0) if focus_rect is not None else (x + 32.0)
+    ix1 = (right_edge_min - 4.0) if (right_edge_min is not None and right_edge_min > ix0 + 12.0) else (ix0 + 40.0)
+    iw = max(8.0, ix1 - ix0)
+    icon_grid: list[tuple[int, int, int] | None] = [
+        shot.px(ix0 + iw * ux, y + h * uy)
+        for uy in (0.20, 0.35, 0.50, 0.65, 0.80)
+        for ux in (0.15, 0.32, 0.50, 0.68, 0.85)
+    ]
+    valid_icon = [p for p in icon_grid if p is not None]
+    # Pick the pixel furthest from header background gray (most saturated / distinct icon pixel)
+    bg = shot.px(ix0 + 1.0, y + 4.0) or (115, 115, 115)
+    icon = max(valid_icon, key=lambda p: (max(p) - min(p)) + 0.5 * _rgb_dist(p, bg)) if valid_icon else shot.px(ix0 + iw * 0.5, y + h * 0.5)
+    return {
+        "track": nm,
+        "color_bar_rgb": bar,
+        "icon_rgb": icon,
+        "icon_grid": icon_grid,
+        "header_rect": (x, y, w, h),
+    }
 
 
 def _close_color_window(app: Any) -> bool:
@@ -356,7 +429,7 @@ def set_track_color(track: str, color: str | int, row: int | None = None, col: i
         if target is None:
             raise RuntimeError(f"Swatch for {label} row={r} col={c} not found among {len(sw)} swatches")
         x, y, bw, bh = target
-        target_rgb = _Shot().px(x + bw / 2, y + bh / 2)
+        target_rgb = _Shot((x, y, max(bw, 4.0), max(bh, 4.0))).px(x + bw / 2, y + bh / 2)
         _click(x + bw / 2, y + bh / 2)
         time.sleep(0.6)
     except Exception as exc:
@@ -376,7 +449,7 @@ def set_track_color(track: str, color: str | int, row: int | None = None, col: i
         "method": "track_menu_color_window_mouse_click_on_ax_swatch",
         "color_window_was_open": was_open,
         "color_window_closed": _color_window(app) is None,
-        "verified": error is None,
+        "verified": bool(error is None and (changed or (target_rgb is not None and _rgb_dist(after["color_bar_rgb"], target_rgb) <= 60.0))),
         "note": "verified means the swatch was located and clicked and the Color window closed; compare before/after color_bar_rgb to confirm the visual change.",
     }
     if error:
@@ -541,10 +614,10 @@ def set_track_icon(track: str, icon: str, category: str | None = None) -> dict[s
         "matched": matched,
         "before": before,
         "after": after,
-        "changed": before["icon_rgb"] != after["icon_rgb"],
+        "changed": (before.get("icon_grid") != after.get("icon_grid")) or (before["icon_rgb"] != after["icon_rgb"]),
         "method": "track_menu_icon_popover_category_axselected_double_mouse_click",
         "popover_closed": closed,
-        "verified": error is None and matched is not None,
+        "verified": bool(error is None and matched is not None and ((before.get("icon_grid") != after.get("icon_grid")) or (before["icon_rgb"] != after["icon_rgb"]))),
     }
     if error:
         out["error"] = error

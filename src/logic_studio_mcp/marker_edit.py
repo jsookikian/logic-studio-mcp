@@ -156,13 +156,18 @@ def _descendants(el: Any, depth: int = 4) -> list[Any]:
 
 def _select_row(win: Any, index: int) -> Any:
     import ApplicationServices as AS
+    from .markers import _find_table
 
     rows = _rows(win)
     if not 1 <= index <= len(rows):
         raise RuntimeError(f"Marker row {index} not found in Marker List ({len(rows)} rows)")
     row = rows[index - 1]
+    tbl = _find_table(win)
+    if tbl is not None:
+        AS.AXUIElementSetAttributeValue(tbl, "AXSelectedRows", [row])
+        AS.AXUIElementSetAttributeValue(tbl, "AXSelectedChildren", [row])
     AS.AXUIElementSetAttributeValue(row, "AXSelected", True)
-    time.sleep(0.2)
+    time.sleep(0.15)
     return row
 
 
@@ -237,11 +242,10 @@ def _find_at(markers: list[dict[str, Any]], bar: int, beat: int) -> dict[str, An
 # ---------------------------------------------------------------------------
 
 def rename_marker(index_or_name: int | str, new_name: str) -> dict[str, Any]:
-    """Rename a marker via the Marker List Edit pane + AX menu Select All/Paste (zero keystrokes)."""
-    import subprocess
+    """Rename a marker via Marker List AXSelectedRows + Edit + AXTextArea AXValue (zero mouse, zero keystrokes)."""
     import ApplicationServices as AS
     from .markers import _attr
-    from .plugins import _get_logic_app, _quartz_click, _rect
+    from .plugins import _get_logic_app
 
     want = str(new_name).strip()
     if not want:
@@ -249,80 +253,57 @@ def rename_marker(index_or_name: int | str, new_name: str) -> dict[str, Any]:
     before = _snapshot()
     target = resolve_marker(before, index_or_name)
     _, app_el = _get_logic_app(activate=True)
-    old_clip = None
-    try:
-        old_clip = subprocess.run(["pbpaste"], capture_output=True, text=True, timeout=3).stdout
-    except Exception:
-        old_clip = None
+
     win, was_open = _open_marker_list(app_el)
     wrote = False
     try:
         AS.AXUIElementPerformAction(win, "AXRaise")
         AS.AXUIElementSetAttributeValue(win, "AXMain", True)
-        time.sleep(0.1)
-        row = _select_row(win, target["index"])
-        r_rect = _rect(row)
-        if r_rect is not None and r_rect[2] > 10 and r_rect[3] > 5:
-            _quartz_click(r_rect[0] + min(40.0, r_rect[2] * 0.2), r_rect[1] + r_rect[3] * 0.5)
-            time.sleep(0.12)
+        time.sleep(0.12)
+        _select_row(win, target["index"])
 
-        # Find Marker List's 'Edit' button and AXTextArea
         all_nodes = _descendants(win, 7)
         edit_btn = next(
             (n for n in all_nodes if _attr(n, "AXRole") == "AXButton" and str(_attr(n, "AXTitle") or "").strip() == "Edit"),
             None,
         )
         if edit_btn is not None:
-            # Ensure Edit mode is ON (check AXFocusedUIElement so we never accidentally toggle it OFF!)
             fe0 = _attr(app_el, "AXFocusedUIElement")
             if fe0 is None or _attr(fe0, "AXRole") != "AXTextArea":
                 AS.AXUIElementPerformAction(edit_btn, "AXPress")
-                time.sleep(0.2)
+                time.sleep(0.15)
             ta = next((n for n in _descendants(win, 7) if _attr(n, "AXRole") == "AXTextArea"), None)
             if ta is not None:
-                tr = _rect(ta)
-                if tr is not None and tr[2] > 10 and tr[3] > 10:
-                    _quartz_click(tr[0] + min(30.0, tr[2] * 0.2), tr[1] + min(15.0, tr[3] * 0.3))
-                    time.sleep(0.12)
-                # Double-check Edit mode is actually active (focused element is AXTextArea)
-                fe1 = _attr(app_el, "AXFocusedUIElement")
-                if fe1 is None or _attr(fe1, "AXRole") != "AXTextArea":
-                    AS.AXUIElementPerformAction(edit_btn, "AXPress")
-                    time.sleep(0.18)
-                    if tr is not None and tr[2] > 10 and tr[3] > 10:
-                        _quartz_click(tr[0] + min(30.0, tr[2] * 0.2), tr[1] + min(15.0, tr[3] * 0.3))
-                        time.sleep(0.12)
-                subprocess.run(["pbcopy"], input=want, text=True, check=True, timeout=3)
-                mi_sa = _menu_item(app_el, ["Edit", "Select All"])
-                mi_pa = _menu_item(app_el, ["Edit", "Paste"])
-                if mi_sa is not None and bool(_attr(mi_sa, "AXEnabled")):
-                    AS.AXUIElementPerformAction(mi_sa, "AXPress")
-                    time.sleep(0.1)
-                if mi_pa is not None and bool(_attr(mi_pa, "AXEnabled")):
-                    AS.AXUIElementPerformAction(mi_pa, "AXPress")
-                    time.sleep(0.15)
+                AS.AXUIElementSetAttributeValue(ta, "AXFocused", True)
+                err_v = AS.AXUIElementSetAttributeValue(ta, "AXValue", want)
+                time.sleep(0.12)
+                if err_v == 0:
                     wrote = True
-                # Commit & exit Edit mode
                 AS.AXUIElementPerformAction(edit_btn, "AXPress")
                 time.sleep(0.15)
     finally:
-        if old_clip is not None:
-            try:
-                subprocess.run(["pbcopy"], input=old_clip, text=True, timeout=3)
-            except Exception:
-                pass
-        _close_if_needed(win, was_open)
+        if not was_open:
+            _close_window(win)
+
     after = _snapshot()
     ok = any(m["index"] == target["index"] and str(m["name"]).strip() == want for m in after)
     from . import log as _log_d
-    _log_d.decision("marker.rename", f"rename marker {target['index']} -> {want!r} ok={ok}", route="ax", expected=want, observed=[m["name"] for m in after if m["index"] == target["index"]])
+    _log_d.decision(
+        "marker.rename",
+        f"rename marker {target['index']} -> {want!r} ok={ok} via AXSelectedRows+AXTextArea",
+        route="ax",
+        expected=want,
+        observed=next((m["name"] for m in after if m["index"] == target["index"]), None),
+    )
     return {
         "ok": ok,
-        "live_verified": LIVE_VERIFIED,
+        "verified": ok,
+        "live_verified": ok,
         "ax_write_attempted_ok": wrote,
+        "method": "marker_list_ax_textarea",
         "before": target,
         "markers": after,
-        "note": None if ok else "Rename not confirmed via Marker List Edit pane.",
+        "note": None if ok else "Marker name did not change after Marker List AXTextArea write.",
     }
 
 
