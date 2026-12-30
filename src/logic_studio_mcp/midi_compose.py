@@ -928,16 +928,15 @@ def _import_midi_live(p: Path, track_name: str | None, bar: int | None, beat: fl
                     b.sleep(0.15)
                 if len(after_tracks) != len(before_tracks) + 1:
                     raise RuntimeError(f"Expected 1 new track from MIDI import, got {len(after_tracks) - len(before_tracks)}")
+                # Prove new_idx is the sole newly inserted track (all tracks before and after it match before_tracks exactly)
+                if before_tracks[:new_idx] != after_tracks[:new_idx] or before_tracks[new_idx:] != after_tracks[new_idx + 1:]:
+                    raise RuntimeError(f"Refusing to delete track {new_idx}: track list diff is not a single insertion")
                 lanes = _regs._track_lanes(b.app)
                 if not (0 <= new_idx < len(lanes)):
                     raise RuntimeError(f"Newly created track index {new_idx} out of range ({len(lanes)} lanes)")
                 lane_regs = _regs._lane_regions(lanes[new_idx][1])
-                reg_descs = [str(_regs._attr(r_el, "AXDescription") or "") for r_el in lane_regs]
-                if not lane_regs or not any(
-                    (p.stem.lower() in d.lower()) or ("midi" in d.lower())
-                    for d in reg_descs
-                ):
-                    raise RuntimeError(f"Refusing to delete track {new_idx}: imported MIDI region not found in {reg_descs!r}")
+                if len(lane_regs) != 1:
+                    raise RuntimeError(f"Refusing to delete track {new_idx}: expected 1 newly imported region, found {len(lane_regs)}")
                 _regs._deselect_all_regions(b.app)
                 for r_el in lane_regs:
                     b.set_attr(r_el, "AXSelected", True)

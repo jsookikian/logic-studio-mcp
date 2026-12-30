@@ -263,34 +263,28 @@ def _inspector_value(prefix: str) -> Any:
 
 @case("get_region_midi_params", order=70, requires=("midi_region",))
 def c_get_midi_params(ctx: Ctx) -> None:
-    try:
-        t = _ensure_midi_region(ctx)
-        ctx.call("select_regions", tracks=[t], region_indices=[0])
-        res = ctx.call("get_region_midi_params", track_name=t, region_index=0)
-        check(isinstance(res, dict) and res.get("ok") is not False, f"bad result {res}")
-        ctx.note("params", res.get("params") or res)
-    finally:
-        _drop_inst(ctx)
+    t = _ensure_midi_region(ctx)
+    ctx.call("select_regions", tracks=[t], region_indices=[0])
+    res = ctx.call("get_region_midi_params", track_name=t, region_index=0)
+    check(isinstance(res, dict) and res.get("ok") is not False, f"bad result {res}")
+    ctx.note("params", res.get("params") or res)
 
 
 def _param_case(ctx: Ctx, tool: str, kwargs: dict[str, Any], prefix: str, expect: str | None) -> None:
-    try:
-        t = _ensure_midi_region(ctx)
-        ctx.call("select_regions", tracks=[t], region_indices=[0])
-        v0 = _inspector_value(prefix)
-        dry = ctx.call(tool, track_name=t, region_index=0, confirm=False, **kwargs)
-        cs.expect_dry(dry, tool, _inspector_value(prefix) == v0)
-        res = ctx.call(tool, track_name=t, region_index=0, confirm=True, **kwargs)
-        time.sleep(0.3)
-        v1 = _inspector_value(prefix)
-        ctx.note(tool, {"before": v0, "after": v1})
-        changed = v1 != v0
-        cs.expect_write(res, tool, changed, noop_ok=True)
-        if expect is not None and v1 is not None:
-            check(expect.lower() in str(v1).lower() or changed, f"{tool}: inspector {prefix} reads {v1!r}")
-        check(isinstance(res, dict) and res.get("ok") is not False, f"{tool} failed: {res}")
-    finally:
-        _drop_inst(ctx)
+    t = _ensure_midi_region(ctx)
+    ctx.call("select_regions", tracks=[t], region_indices=[0])
+    v0 = _inspector_value(prefix)
+    dry = ctx.call(tool, track_name=t, region_index=0, confirm=False, **kwargs)
+    cs.expect_dry(dry, tool, _inspector_value(prefix) == v0)
+    res = ctx.call(tool, track_name=t, region_index=0, confirm=True, **kwargs)
+    time.sleep(0.3)
+    v1 = _inspector_value(prefix)
+    ctx.note(tool, {"before": v0, "after": v1})
+    changed = v1 != v0
+    cs.expect_write(res, tool, changed, noop_ok=True)
+    if expect is not None and v1 is not None:
+        check(expect.lower() in str(v1).lower() or changed, f"{tool}: inspector {prefix} reads {v1!r}")
+    check(isinstance(res, dict) and res.get("ok") is not False, f"{tool} failed: {res}")
 
 
 @case("set_region_midi_params", order=71, requires=("midi_region",), destructive=True)
