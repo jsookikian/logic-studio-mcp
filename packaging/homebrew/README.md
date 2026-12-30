@@ -10,4 +10,4 @@ Before publishing:
 4. Homebrew normally builds without network access. Convert the dependency installation to pinned Homebrew resources (`Language::Python::Virtualenv`), or separately allow the required network access, before submitting to a tap.
 5. Run `brew audit --strict --online` and `brew test` locally.
 
-The project URL assumes the repository remains at `<owner>/logic-studio-mcp`.
+The project URL assumes the repository remains at `jsookikian/logic-studio-mcp`.

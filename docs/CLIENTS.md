@@ -3,9 +3,9 @@
 ## Install
 
 ```bash
-uv tool install --python 3.12 "git+https://github.com/<owner>/logic-studio-mcp"
+uv tool install --python 3.12 "git+https://github.com/jsookikian/logic-studio-mcp"
 # or
-pipx install --python 3.12 "git+https://github.com/<owner>/logic-studio-mcp"
+pipx install --python 3.12 "git+https://github.com/jsookikian/logic-studio-mcp"
 ```
 
 From a local checkout, replace the git URL with `.`.

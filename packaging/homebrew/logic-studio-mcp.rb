@@ -3,8 +3,8 @@
 # See packaging/homebrew/README.md.
 class LogicStudioMcp < Formula
   desc "MCP server for controlling Logic Pro without keystrokes"
-  homepage "https://github.com/<owner>/logic-studio-mcp"
-  url "https://github.com/<owner>/logic-studio-mcp/archive/refs/tags/v0.1.0.tar.gz"
+  homepage "https://github.com/jsookikian/logic-studio-mcp"
+  url "https://github.com/jsookikian/logic-studio-mcp/archive/refs/tags/v0.1.0.tar.gz"
   sha256 "REPLACE_WITH_RELEASE_TARBALL_SHA256"
   version "0.1.0"
   # Add a license line once the project owner has chosen a license.
