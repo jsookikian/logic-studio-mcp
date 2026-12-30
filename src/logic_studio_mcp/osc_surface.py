@@ -998,15 +998,19 @@ class TouchOSCController:
             return True, self._latest_num(control_addr), cur_disp, "already_at_display"
 
         lo, hi = 0.0, 1.0
-        ok_lo, _, disp_lo, detail_lo = self._write_control_with_echo(control_addr, lo, display_addr)
-        if not ok_lo:
-            return False, None, disp_lo, detail_lo
-        num_lo, _ = parse_display_number(disp_lo)
-
+        # Probe hi=1.0 first: Logic's TouchOSC surface drops 0.0 as the first write on an untouched EQ gain control.
         ok_hi, _, disp_hi, detail_hi = self._write_control_with_echo(control_addr, hi, display_addr)
         if not ok_hi:
             return False, None, disp_hi, detail_hi
         num_hi, _ = parse_display_number(disp_hi)
+
+        ok_lo, _, disp_lo, detail_lo = self._write_control_with_echo(control_addr, lo, display_addr)
+        if not ok_lo:
+            lo = 0.01
+            ok_lo, _, disp_lo, detail_lo = self._write_control_with_echo(control_addr, lo, display_addr)
+            if not ok_lo:
+                return False, None, disp_lo, detail_lo
+        num_lo, _ = parse_display_number(disp_lo)
 
         if num_lo is None or num_hi is None:
             return False, None, disp_hi, "Could not parse echoed display numbers"

@@ -547,7 +547,19 @@ def select_track(b: Any, track: str) -> tuple[Any, str]:
         if parent is None:
             raise RuntimeError("Track header has no parent")
         b.set_attr(parent, "AXSelectedChildren", [h])
-        b.sleep(0.2)
+        b.sleep(0.12)
+        if [norm(x) for x in selected_tracks()] != [norm(nm)]:
+            # Logic's AXSelectedChildren toggles already-selected headers; send the XOR delta!
+            delta = []
+            for hh in _track_headers(b.app):
+                dd = str(b.attr(hh, "AXDescription") or "")
+                nn = dd.split("“", 1)[1].split("”", 1)[0] if "“" in dd else dd
+                is_sel = bool(b.attr(hh, "AXSelected"))
+                if (norm(nn) == norm(nm)) != is_sel:
+                    delta.append(hh)
+            if delta:
+                b.set_attr(parent, "AXSelectedChildren", delta)
+                b.sleep(0.12)
     if [norm(x) for x in selected_tracks()] != [norm(nm)]:
         try:
             from .regions import select_track as _regions_select_track

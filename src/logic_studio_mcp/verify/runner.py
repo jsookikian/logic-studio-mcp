@@ -1211,6 +1211,14 @@ def run(options: Any) -> tuple[int, dict[str, Any]]:
             except SafetyError as exc:
                 report["teardown_warning"] = str(exc)
             report["teardown"] = guard.teardown()
+            # Always restore _lsm_verify_scratch.logicx on disk from pristine copy after closing
+            # so cases that call save_project (e.g. mix_to_template / create_template_from_project)
+            # never leave dirty state on disk for the next run.
+            try:
+                from .safety import ensure_scratch_file as _refresh_scratch
+                _refresh_scratch(scratch, refresh=True)
+            except Exception:
+                pass
         else:
             report["teardown"] = {"closed": False, "reason": "--keep-open"}
     if cov["missing"] and exit_code == 0:

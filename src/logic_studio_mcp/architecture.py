@@ -250,18 +250,37 @@ def _select_headers(app: Any, track_names: list[str]) -> list[str]:
         resolved_headers.append(h)
         resolved_names.append(rname)
 
-    err = _set_attr(parent, "AXSelectedChildren", resolved_headers)
-    time.sleep(0.2)
+    want_lower = {r.lower() for r in resolved_names}
+    err = 0
+    for attempt in range(4):
+        cur = selected_tracks()
+        cur_lower = {c.lower() for c in cur}
+        if cur_lower == want_lower:
+            return resolved_names
+        if attempt == 0:
+            err = _set_attr(parent, "AXSelectedChildren", resolved_headers)
+        else:
+            # Logic Pro's AXSelectedChildren toggles already-selected headers; send the XOR delta!
+            cur_hdrs = _track_headers(app)
+            delta = []
+            for h in cur_hdrs:
+                d = str(_attr(h, "AXDescription") or "")
+                nm = d.split("“", 1)[1].split("”", 1)[0] if "“" in d else d
+                is_sel = bool(_attr(h, "AXSelected"))
+                if (nm.lower() in want_lower) != is_sel:
+                    delta.append(h)
+            if delta:
+                err = _set_attr(parent, "AXSelectedChildren", delta)
+        time.sleep(0.12)
     cur = selected_tracks()
-    if err != 0 or not all(r in cur for r in resolved_names):
-        if len(resolved_names) == 1:
-            _ensure_selected(app, resolved_names[0])
-            time.sleep(0.15)
-            cur = selected_tracks()
-        if not all(r in cur for r in resolved_names):
-            raise RuntimeError(
-                f"Failed to select tracks {resolved_names} (err={err}, currently selected={cur})"
-            )
+    if len(resolved_names) == 1 and [c.lower() for c in cur] != [resolved_names[0].lower()]:
+        _ensure_selected(app, resolved_names[0])
+        time.sleep(0.15)
+        cur = selected_tracks()
+    if not all(r in cur for r in resolved_names):
+        raise RuntimeError(
+            f"Failed to select tracks {resolved_names} (err={err}, currently selected={cur})"
+        )
     return resolved_names
 
 
@@ -988,16 +1007,22 @@ def _pick_bus_from_input_menu(app: Any, input_btn: Any, bus_label: str) -> str:
         if not sub_menus:
             raise RuntimeError("'Bus' submenu has no AXMenu child.")
 
-        chosen = None
-        chosen_title = ""
-        for sub_it in _children(sub_menus[0]):
-            t = str(_attr(sub_it, "AXTitle") or "")
-            nt = _norm(t)
-            # Matches 'Bus 20' or 'Bus 20 (Some Name)'
-            if nt == want or nt.startswith(want + " ") or nt.startswith(want + "("):
-                chosen = sub_it
-                chosen_title = t
-                break
+        def _find_in_menu(m: Any, depth: int = 0) -> tuple[Any, str] | None:
+            for sub_it in _children(m):
+                t = str(_attr(sub_it, "AXTitle") or "")
+                nt = _norm(t)
+                if nt == want or nt.startswith(want + " ") or nt.startswith(want + "("):
+                    return sub_it, t
+                if depth < 3:
+                    nested = [c for c in _children(sub_it) if _attr(c, "AXRole") == "AXMenu"]
+                    for nm in nested:
+                        hit = _find_in_menu(nm, depth + 1)
+                        if hit is not None:
+                            return hit
+            return None
+
+        hit = _find_in_menu(sub_menus[0])
+        chosen, chosen_title = hit if hit is not None else (None, "")
         if chosen is None:
             raise ValueError(f"{bus_label!r} not found in Aux input Bus submenu.")
         _press(chosen)
@@ -1052,7 +1077,15 @@ def _rename_mixer_strip(app: Any, strip: Any, new_name: str) -> str:
     if name_el is None:
         raise RuntimeError("Name field not found on Mixer strip.")
     field = None
+    # First try zero-click AXFocused=True on the strip's AXTextField
+    _set_attr(name_el, "AXFocused", True)
+    time.sleep(0.12)
+    f0 = _attr(app, "AXFocusedUIElement")
+    if f0 is not None and _attr(f0, "AXRole") == "AXTextField" and _norm(str(_attr(f0, "AXValue") or "")) == _norm(expected_before):
+        field = f0
     for attempt in range(2):
+        if field is not None:
+            break
         r = _rect(name_el)
         if r is None:
             raise RuntimeError("Could not read rect of Mixer strip name field.")
