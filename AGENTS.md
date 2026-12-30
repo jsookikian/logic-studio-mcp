@@ -32,6 +32,10 @@ All modules live in `src/logic_studio_mcp/`.
 | `uad_dsp.py` | Offline UAD DSP inventory and native-plugin swap advice. |
 | `uad_console.py` | Strictly read-only client for Universal Audio's local mixer engine (Apollo status and monitoring). |
 | `save.py` | `get_open_project`, `open_project`, `close_project_without_saving`, `save_project`, and default-template resolution from local config. |
+| `global_tracks.py` | Tempo, time and key signatures, Smart Tempo and global track visibility. Not yet live-verified. |
+| `automation_ext.py` | Popup-based automation modes, automation lanes and automation points. Not yet live-verified. |
+| `mastering.py`, `stem_splitter.py` | Mastering Assistant, loudness meter, ChromaGlow and Stem Splitter. Not yet live-verified. |
+| `recording.py`, `project_ui.py` | Count-in, metronome, cycle, autopunch and monitoring settings; shared bounded AX helpers. Not yet live-verified. |
 | `hot_reload.py`, `_runtime.py` | Transactional hot reload, automatic file watching, and process-lifetime state (the running server and MIDI connection) that survives reloads. |
 | `templates.py` | `create_template_from_project`: makes a Logic Project Template from a mixed project, working on a copy. Not yet live-verified. |
 | `organize.py` | `organize_session` (classify tracks, plan colors/icons/stacks/starter chains) and `mix_to_template`. Not yet live-verified. |
@@ -175,3 +179,13 @@ When verifying them live, on a scratch project only, check:
 - Stacks: the disclosure triangle's role and value on a stack header.
 - Project files: the menu titles File > New, File > New from Template, File > Save As..., File > Save a Copy As...; whether the save panel lets the destination folder be set through a path field or the Where pop-up without keystrokes; and the prompts shown when another project is open.
 - Project settings: the titles of the Project Settings windows and the Sample Rate and Bit Depth pop-ups.
+
+Global tracks, automation, mastering and recording tools (not yet live-verified):
+
+- Tempo, signatures and global tracks: `get_tempo`, `get_time_signature`, `get_key_signature`, `set_tempo`, `add_tempo_change`, `set_time_signature`, `set_key_signature`, `delete_global_event`, `get_smart_tempo`, `set_smart_tempo`, `get_global_tracks`, `set_global_tracks`
+- Automation: `get_track_automation_mode`, `set_track_automation_mode`, `show_automation_lane`, `read_automation_points`, `add_automation_points`, `delete_automation_points`, `delete_all_track_automation`
+- Mastering Assistant and ChromaGlow: `get_mastering_assistant`, `set_mastering_assistant_enabled`, `set_mastering_assistant`, `analyze_mastering_assistant`, `read_loudness_meter`, `insert_chromaglow`
+- Stem Splitter: `split_stems`
+- Recording settings: `get_recording_settings`, `set_count_in`, `get_metronome_settings`, `set_metronome`, `get_cycle_recording`, `set_cycle_recording`, `set_autopunch`, `get_monitoring_settings`, `set_monitoring_settings`, `set_low_latency_mode`
+
+When verifying these live, on a scratch project only, check: the Tempo List and Signature List columns and create buttons; both signature dialogs; the Smart Tempo, Recording, Metronome and Audio settings labels and window titles; the automation popup values including Trim; whether the Automation Event List opens without keystrokes; the Mastering Assistant slot, bypass polarity and controls; the Stem Splitter shortcuts and checkboxes; and the autopunch locator fields.

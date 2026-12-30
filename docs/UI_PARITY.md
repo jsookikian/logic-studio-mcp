@@ -81,11 +81,11 @@ Implementation routes:
 | VCA assignment / create VCA | Missing |  | Output slot is not VCA; group/VCA via Mixer Options > Create New VCA, or track's Group slot popup; MCU VCA | P2 |
 | Groups (assign, settings) | Partial | `set_track_group`, `get_track_group` (new, not yet live-verified), `assign_tracks_to_group` (new, not yet live-verified) | Group slot popup. Group settings window (which parameters are linked) missing | P2 |
 | Stereo Out mono check | Covered | `toggle_mono_out` | Gain plugin | P1 |
-| ChromaGlow (saturation plug-in) | Partial | `insert_plugin`, `set_plugin_param` | Insert slot popup > Audio Units/Logic > ChromaGlow, then plugin parameters | P2 |
-| Mastering Assistant (open, analyze, character, loudness compensation) | Missing |  | Mastering Assistant button on the Stereo Out strip; assistant window AX controls | P1 |
-| Loudness Meter plug-in / loudness metering | Partial | `analyze_mix` measures LUFS offline | Insert Loudness Meter; read plugin window values via AX | P1 |
+| ChromaGlow (saturation plug-in) | Covered (not yet live-verified) | `insert_chromaglow` (uses `insert_plugin`, Distortion > ChromaGlow), `set_plugin_param` | Insert slot popup > Audio Units/Logic > ChromaGlow, then plugin parameters | P2 |
+| Mastering Assistant (open, analyze, character, loudness compensation) | Covered (not yet live-verified) | `get_mastering_assistant`, `set_mastering_assistant_enabled`, `set_mastering_assistant`, `analyze_mastering_assistant` | Stereo Out Mastering slot; Mix > Mastering Assistant; plugin window AX | P1 |
+| Loudness Meter plug-in / loudness metering | Partial | `read_loudness_meter`; `analyze_mix` measures LUFS offline | Read accessible values from an open Loudness Meter or Mastering Assistant window | P1 |
 | Level meters read (peak) | Partial | `get_mixer_state` | Mixer strip meter AXValue if exposed | P2 |
-| Stem Splitter on a region | Missing |  | Right-click region > Processing > Stem Splitter; Stem Splitter window checkboxes and Apply | P2 |
+| Stem Splitter on a region | Covered (not yet live-verified) | `split_stems` | Region shortcut menu Processing > Stem Splitter; checkboxes; Apply | P2 |
 
 ## Track stacks, auxes and buses
 
@@ -147,15 +147,15 @@ Implementation routes:
 
 | Capability | Status | MCP tool(s) | Zero-keystroke route | Priority |
 | --- | --- | --- | --- | --- |
-| Read tempo | Partial | `track_mapping` reads BPM from project metadata | LCD | P1 |
-| Set tempo | Missing |  | LCD tempo field AXValue, or tempo list editor | P1 |
-| Time signature read/set | Missing |  | LCD signature field; Signature List editor | P1 |
-| Key signature | Missing |  | Signature List / LCD | P2 |
-| Tempo changes / tempo track | Missing |  | Global Tracks tempo track | P2 |
-| Key signature read/set | Missing |  | Signature List editor; LCD signature display; global Key Signature track | P1 |
-| Smart Tempo (analyze, adapt/keep modes, Smart Tempo editor) | Missing |  | File > Project Settings > Smart Tempo popup; Edit > Tempo submenu; Smart Tempo Editor | P2 |
+| Read tempo | Covered (not yet live-verified) | `get_tempo` | Tempo List AX | P1 |
+| Set tempo | Covered (not yet live-verified) | `set_tempo` | Tempo List initial event AXValue | P1 |
+| Time signature read/set | Covered (not yet live-verified) | `get_time_signature`, `set_time_signature` | Signature List; Add Signature; Time Signature dialog | P1 |
+| Key signature | Covered (not yet live-verified) | `get_key_signature`, `set_key_signature` | Signature List; Key Signature dialog | P2 |
+| Tempo changes / tempo track | Covered (not yet live-verified) | `get_tempo`, `add_tempo_change`, `delete_global_event` | Tempo List: move playhead, Add Tempo, edit value; Edit > Delete | P2 |
+| Key signature read/set | Covered (not yet live-verified) | `get_key_signature`, `set_key_signature` | Signature List editor; LCD signature display; global Key Signature track | P1 |
+| Smart Tempo (analyze, adapt/keep modes, Smart Tempo editor) | Partial | `get_smart_tempo`, `set_smart_tempo` (settings; Smart Tempo analysis and editor not yet) | File > Project Settings > Smart Tempo | P2 |
 | Beat mapping | Missing |  | Global Beat Mapping track; Quartz | P3 |
-| Global tracks show/hide and configure | Missing |  | Menu bar Track > Global Tracks submenu | P2 |
+| Global tracks show/hide and configure | Covered (not yet live-verified) | `get_global_tracks`, `set_global_tracks` | Track > Global Tracks | P2 |
 | Arrangement markers (create, move, rename) | Missing |  | Arrangement global track; Quartz; arrangement marker shortcut menu | P2 |
 | Chord track (create chords, analyze chords) | Missing |  | Chord global track; Quartz; Chord track shortcut menu | P3 |
 
@@ -170,13 +170,13 @@ Implementation routes:
 | Zoom (horizontal/vertical, fit) | Missing |  | Zoom sliders AXValue; View/menu bar zoom commands | P2 |
 | Show/hide Mixer, Inspector, editors | Partial | Mixer is opened on demand internally | Control Bar checkboxes AX; View menu bar | P2 |
 | Screensets | Missing |  | View > Screensets menu bar | P3 |
-| Metronome (click) on/off and settings | Missing |  | Control Bar Metronome button AX; Record > ... settings; Project Settings > Metronome | P1 |
+| Metronome (click) on/off and settings | Covered (not yet live-verified) | `get_metronome_settings`, `set_metronome` | Control bar Metronome; File > Project Settings > Metronome | P1 |
 | Tuner | Missing |  | Control Bar Tuner button or Tuner plug-in window AX | P2 |
-| Count-in | Missing |  | Menu bar Record > Count-in submenu (check marks readable) | P1 |
-| Low Latency Mode | Missing |  | Control Bar Low Latency Mode button AX; Record menu | P1 |
-| Auto input monitoring / punch settings | Missing |  | Menu bar Record > Auto Input Monitoring, Record > Allow Quick Punch-In | P2 |
-| Autopunch locators | Missing |  | Control Bar Autopunch button; LCD punch locators AX | P2 |
-| Loop recording modes (take folder, new track, tracks and mute) | Missing |  | Menu bar Record > Overlapping Audio Recordings > Cycle submenu | P2 |
+| Count-in | Covered (not yet live-verified) | `get_recording_settings`, `set_count_in` | Control bar Count-in; Record > Count-in | P1 |
+| Low Latency Mode | Covered (not yet live-verified) | `set_low_latency_mode`, `set_monitoring_settings` | Control bar; Logic Pro > Settings > Audio > General | P1 |
+| Auto input monitoring / punch settings | Covered (not yet live-verified) | `get_monitoring_settings`, `set_monitoring_settings` | Record > Auto Input Monitoring; Logic Pro > Settings > Audio > General | P2 |
+| Autopunch locators | Covered (not yet live-verified) | `set_autopunch` | Control bar Autopunch and punch locator fields; Record > Allow Quick Punch-In | P2 |
+| Loop recording modes (take folder, new track, tracks and mute) | Covered (not yet live-verified) | `get_cycle_recording`, `set_cycle_recording` | Control bar Cycle; Logic Pro > Settings > Recording overlapping recording popups | P2 |
 | Replace / merge recording modes | Missing |  | Control Bar buttons AX; Record menu | P3 |
 | Varispeed | Missing |  | Control Bar Varispeed display; LCD AX | P3 |
 | Solo modes (solo, solo lock, solo safe) | Partial | `set_solo` | MCU solo; Control-click solo for safe | P2 |
@@ -185,11 +185,11 @@ Implementation routes:
 
 | Capability | Status | MCP tool(s) | Zero-keystroke route | Priority |
 | --- | --- | --- | --- | --- |
-| Automation mode read/set (read/touch/latch/write) | Covered | `get_automation_mode`, `set_automation_mode` | Inspector/Mixer automation popup; MCU | P1 |
+| Automation mode read/set (read/touch/latch/write) | Covered | `get_automation_mode`, `set_automation_mode`, `get_track_automation_mode`, `set_track_automation_mode` | Channel strip automation popup, including Off, Write and Trim (popup tools not yet live-verified); MCU | P1 |
 | Fader / send / plugin parameter rides | Covered | `write_fader_ride`, `write_send_ride`, `write_plugin_param_ride` | MCU while playing | P1 |
-| Show automation lanes / choose parameter | Missing |  | Mix > Show Automation; automation parameter popup on track header | P2 |
-| Create / edit / delete automation points offline | Missing |  | Quartz clicks on the automation lane; region-based automation menu commands | P2 |
-| Delete track automation | Missing |  | Mix > Delete Automation submenu | P1 |
+| Show automation lanes / choose parameter | Covered (not yet live-verified) | `show_automation_lane` | Mix > Show Automation; track header Automation Parameter popup | P2 |
+| Create / edit / delete automation points offline | Partial | `read_automation_points`, `add_automation_points`, `delete_automation_points` | Automation Event List or exposed lane points; Availability depends on Logic accessibility; otherwise use real-time rides | P2 |
+| Delete track automation | Covered (not yet live-verified) | `delete_all_track_automation` | Mix > Delete Automation > Delete All Automation on Selected Track | P1 |
 | Track vs region automation | Missing |  | Automation parameter popup; Mix > Convert Automation | P2 |
 | Copy / move / delete automation selections | Missing |  | Mix menu automation commands; Quartz selection on lanes | P2 |
 

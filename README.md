@@ -207,3 +207,68 @@ Project files (confirm-gated; the open project is never closed or replaced unles
 - `get_project_settings()` reads the tempo and sample rate from the saved project metadata, and reads the sample rate and recording bit depth from File > Project Settings > Audio and Recording, closing those windows afterwards. `set_project_sample_rate(sample_rate, confirm=False)` uses the Sample Rate pop-up menu in File > Project Settings > Audio.
 
 New, New from Template and Open Recent refuse to replace an open project unless `close_current_without_saving=True`. When the open project has unsaved changes, that flag discards them, so save first if you want to keep them.
+
+## Global tracks, automation, mastering and recording (not yet live-verified)
+
+Every tool in this section is **not yet live-verified**. All state-changing tools return a plan unless `confirm=True`, and then read back the result. Master remains read-only. None of these tools saves or closes a project, and none sends keystrokes.
+
+### Tempo, signatures and global tracks
+
+Tempo and signature tools use the Tempo List and Signature List. Creating an event moves the playhead and restores its previous bar and beat afterwards. Signature changes are entered in Logic's Time Signature and Key Signature dialogs.
+
+- `get_tempo()`: Read the live tempo at the playhead and every tempo event from the Tempo List.
+- `get_time_signature()`: Read the time signature at the playhead and all time signature events from the Signature List.
+- `get_key_signature()`: Read the key signature at the playhead and all key signature events from the Signature List.
+- `set_tempo(bpm, confirm=False)`: Set the project's initial tempo (the first Tempo List event). Later tempo changes are preserved.
+- `add_tempo_change(bar, bpm, beat=1, replace=False, confirm=False)`: Add a tempo change at a bar and beat in the Tempo List. replace=True edits an existing tempo event there.
+- `set_time_signature(time_signature, bar=1, confirm=False)`: Set the time signature (for example '3/4') at a bar, creating or editing that bar's event.
+- `set_key_signature(key, bar=1, beat=1, confirm=False)`: Set the key signature (for example 'F minor') at a bar and beat, creating or editing that position's event.
+- `delete_global_event(kind, bar, beat=1, confirm=False)`: Delete one tempo, time_signature or key_signature change. The initial event is protected.
+- `get_smart_tempo()`: Read File > Project Settings > Smart Tempo: project tempo mode and defaults for new recordings and imports.
+- `set_smart_tempo(mode=None, new_recordings=None, imported_files=None, trim_new_regions=None, confirm=False)`: Set Smart Tempo. mode: Keep, Adapt or Automatic. new_recordings/imported_files: off, flex_only, on, align_bars or align_bars_and_beats. Adapt mode can turn Cycle off and changes project tempo.
+- `get_global_tracks()`: Read whether global tracks are shown and which individual global tracks are enabled.
+- `set_global_tracks(visible=None, tracks=None, confirm=False)`: Show or hide global tracks and/or individual ones such as {'Tempo': True, 'Marker': False}.
+
+### Automation
+
+Modes are chosen from the channel strip's automation popup. Lanes are shown with Mix > Show Automation and the track header's Automation Parameter popup. Point tools use the Automation Event List if a zero-keystroke menu command opens it, or accessibility-exposed points on the automation lane. Apple documents the Automation Event List as a key command, so it may not be available without one; no keystroke fallback is used. If neither route exposes numeric points, the tools stop without guessing coordinates, and the existing real-time rides (write_fader_ride, write_send_ride, write_plugin_param_ride) remain available. Reading automation points selects the track and shows its automation lane.
+
+- `get_track_automation_mode(track_name)`: Read a track's automation mode from its channel strip automation popup.
+- `set_track_automation_mode(track_name, mode, confirm=False)`: Set Off, Read, Touch, Latch, Write or Trim through the channel strip's automation popup. Trim uses Touch when the track is not already in Touch or Latch. Write erases existing automation during playback. Master is blocked.
+- `show_automation_lane(track_name, parameter="volume", plugin=None, visible=True, confirm=False)`: Show a track's automation for volume, pan, or a plugin parameter (parameter + plugin), via Mix > Show Automation. visible=False hides automation on all tracks.
+- `read_automation_points(track_name, parameter="volume", plugin=None, start_bar=None, end_bar=None)`: Read automation points for volume, pan or a plugin parameter. Selects the track and shows that automation lane. If Logic exposes no points, reports that and does not claim the lane is empty.
+- `add_automation_points(track_name, points, parameter="volume", plugin=None, replace=False, confirm=False)`: Add automation points [{'bar': 5, 'beat': 1, 'value': -6}] for volume (dB), pan (-64 to 63) or a plugin parameter. replace=True edits existing points at the same positions. Dry run unless confirm=True; reads select the track and show its automation.
+- `delete_automation_points(track_name, parameter="volume", plugin=None, bar=None, beat=1, start_bar=None, end_bar=None, confirm=False)`: Delete automation points of one parameter at a bar/beat or within an inclusive bar range.
+- `delete_all_track_automation(track_name, confirm=False)`: Delete all automation on exactly one track with Mix > Delete Automation > Delete All Automation on Selected Track. Never uses the all-tracks command. Master is blocked.
+
+### Mastering Assistant and ChromaGlow
+
+Mastering Assistant is used only on Stereo Out. Disabling it bypasses it and keeps its settings. Loudness and width use the values that Logic displays.
+
+- `get_mastering_assistant()`: Read Mastering Assistant state and settings on Stereo Out. Does not create it if absent.
+- `set_mastering_assistant_enabled(enabled, confirm=False)`: Enable or bypass Mastering Assistant on Stereo Out. Enabling adds it through Mix > Mastering Assistant if absent, which starts analysis. Disabling bypasses it without removing it.
+- `set_mastering_assistant(character=None, loudness=None, eq=None, excite=None, width=None, auto_eq=None, loudness_compensation=None, low_freq=None, low_gain=None, mid_freq=None, mid_gain=None, high_freq=None, high_gain=None, confirm=False)`: Change Mastering Assistant on Stereo Out. character: Clean, Valve, Punch or Transparent. loudness and width use the values Logic displays. eq toggles Custom EQ; auto_eq is a percentage.
+- `analyze_mastering_assistant(timeout_seconds=120, confirm=False)`: Analyze or reanalyze the project with Mastering Assistant on Stereo Out. Uses the cycle range if Logic has one set. This recalculates mastering settings.
+- `read_loudness_meter(open_mastering_assistant=False)`: Read loudness values exposed by an open Loudness Meter or Mastering Assistant window. Set open_mastering_assistant=True to open the existing Mastering Assistant. Does not start playback or create plugins.
+- `insert_chromaglow(track_name, parameters=None, allow_duplicate=False, confirm=False)`: Insert the stock ChromaGlow saturation plugin into an empty Audio FX slot on any track, reusing an existing instance unless allow_duplicate=True, and optionally set its parameters. Master is blocked.
+
+### Stem Splitter
+
+The separator uses the region's Processing > Stem Splitter shortcut menu unless a menu-bar command is available. It requires Apple silicon.
+
+- `split_stems(stems, track_name=None, region_index=None, submix=None, timeout_seconds=300, confirm=False)`: Run Stem Splitter on one audio region. stems: Vocals, Drums, Bass, Other, and Guitar/Piano in Logic 11.2. Uses the single selected region unless track_name and zero-based region_index are given. Creates a summing stack and mutes the original region.
+
+### Recording settings
+
+These tools only change settings; they never start recording. Hidden control-bar buttons may need to be added by customizing the control bar.
+
+- `get_recording_settings()`: Read control-bar and Record menu states: count-in, metronome, cycle, replace, autopunch, quick punch, low latency and monitoring, plus autopunch locators. None means the control is hidden or unreadable.
+- `set_count_in(enabled=None, duration=None, confirm=False)`: Turn count-in on/off and/or set its duration ('1 Bar' to '6 Bars', or beats like '2/4', or 'None') via Record > Count-in.
+- `get_metronome_settings()`: Read the metronome button and File > Project Settings > Metronome.
+- `set_metronome(enabled=None, settings=None, confirm=False)`: Turn the metronome on/off and/or change metronome settings: simple_mode, click_while_recording, only_during_count_in, click_while_playing, polyphonic, audio_click, bar, group, beat, division, tone, volume.
+- `get_cycle_recording()`: Read Cycle and Replace states and the overlapping-recording modes in Logic Pro > Settings > Recording.
+- `set_cycle_recording(enabled=None, start_bar=None, end_bar=None, audio_mode=None, midi_mode=None, replace=None, confirm=False)`: Set Cycle, its bar range, audio and MIDI behavior for overlapping cycle recordings, and Replace mode. Does not start recording.
+- `set_autopunch(enabled=None, start_bar=None, end_bar=None, start_beat=1, end_beat=1, quick_punch=None, confirm=False)`: Set Autopunch mode and its punch-in/punch-out locators, and optionally Allow Quick Punch-In. Does not start recording.
+- `get_monitoring_settings()`: Read low-latency and input-monitoring defaults from Logic Pro > Settings > Audio > General and Record > Auto Input Monitoring.
+- `set_monitoring_settings(software_monitoring=None, auto_input_monitoring=None, input_monitoring_focused_track_only=None, independent_monitoring_level=None, low_latency=None, low_latency_limit_ms=None, confirm=False)`: Set default input monitoring and Low Latency Monitoring mode (Logic Pro > Settings > Audio > General). These software preferences apply beyond the current project.
+- `set_low_latency_mode(enabled, confirm=False)`: Turn Low Latency Monitoring mode on or off.
