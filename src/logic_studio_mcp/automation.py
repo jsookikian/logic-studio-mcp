@@ -308,23 +308,27 @@ def set_automation_mode(track_name: str, mode: str) -> dict[str, Any]:
 
 
 def _find_mcu_channel(mcu: LogicMcu, track_name: str, max_banks: int = 5) -> int:
-    """Bank Mackie Control to locate track_name (matching 6-char LCD abbreviation or prefix) and return 1-based channel 1..8."""
-    q = "".join(c for c in track_name.lower() if c.isalnum())
+    """Bank Mackie Control to locate track_name (exact, prefix, or 6-char LCD abbreviation) and return 1-based channel 1..8.
+
+    Refuses ambiguity when multiple channels tie for the best match.
+    """
+    from .mcu import resolve_mcu_channel_in_bank
     from .routing import _ensure_mcu_mixer_names
-    for direction in (None, "left", "right"):
-        if direction is None:
-            st = _ensure_mcu_mixer_names(mcu, wait_s=0.5)
-            for ch in st["channels"]:
-                nm = "".join(c for c in ch["name"].lower() if c.isalnum())
-                if nm and (nm == q or q.startswith(nm) or nm in q):
-                    return int(ch["channel"])
-            continue
+    st = _ensure_mcu_mixer_names(mcu, wait_s=0.5)
+    hit = resolve_mcu_channel_in_bank(st["channels"], track_name)
+    if hit is not None:
+        return hit
+    prev_names = [c["name"] for c in st["channels"]]
+    for direction in ("left", "right"):
         for _ in range(max_banks):
             st = mcu.bank_channels(direction, step=8)
-            for ch in st["channels"]:
-                nm = "".join(c for c in ch["name"].lower() if c.isalnum())
-                if nm and (nm == q or q.startswith(nm) or nm in q):
-                    return int(ch["channel"])
+            hit = resolve_mcu_channel_in_bank(st["channels"], track_name)
+            if hit is not None:
+                return hit
+            cur_names = [c["name"] for c in st["channels"]]
+            if cur_names == prev_names:
+                break
+            prev_names = cur_names
     raise ValueError(f"Track {track_name!r} not found across Mackie Control banks")
 
 
@@ -657,10 +661,9 @@ def _find_automation_event_list_window() -> dict[str, Any]:
 
 
 def open_automation_event_list() -> dict[str, Any]:
-    """Open Logic Pro's Automation Event List (MIDI key command when bound, else Window menu AX).
+    """Open Logic Pro's Track Automation Event List (Ctrl+Cmd+E shortcut, or MIDI key command if configured).
 
-    Unblocks individual automation-point editing without keystrokes.
-    Not yet live-verified.
+    Logic Pro 11.2.2 exposes no menu item or List Editors button for the Track Automation Event List.
     """
     from .midi_keycmds import try_run_key_command_route
     from .routes import RouteResult, dispatch_route
@@ -683,28 +686,6 @@ def open_automation_event_list() -> dict[str, Any]:
             return RouteResult(route="keycmd", status="not_applicable", sent=False, detail=res.detail or "keycmd did not open AEL")
         return res
 
-    def _via_menu() -> RouteResult:
-        try:
-            from .file_ops import _app, press_menu_bar_path
-            b, _ = _app()
-            result = press_menu_bar_path(b, ["Window", "Open Automation Event List"])
-            if not result.get("pressed"):
-                raise RuntimeError("Window > Open Automation Event List is disabled")
-        except Exception as exc:
-            return RouteResult(
-                route="menu",
-                status="not_applicable",
-                sent=False,
-                detail=f"Window > Open Automation Event List unavailable: {exc}",
-            )
-        ver = _verify_after()
-        return RouteResult(
-            route="menu",
-            status="confirmed" if ver.get("verified") else "unverified",
-            sent=True,
-            data={"opened": bool(ver.get("verified")), **ver},
-        )
-
     def _via_keystroke() -> RouteResult:
         try:
             _send_open_ael_keystroke()
@@ -720,5 +701,5 @@ def open_automation_event_list() -> dict[str, Any]:
 
     return dispatch_route(
         "automation.open_event_list",
-        {"keycmd": _via_keycmd, "keystroke": _via_keystroke, "menu": _via_menu},
+        {"keystroke": _via_keystroke, "keycmd": _via_keycmd},
     ).data

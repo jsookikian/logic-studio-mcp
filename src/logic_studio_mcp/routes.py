@@ -45,7 +45,7 @@ DEFAULT_ROUTES: dict[str, list[str]] = {
     "transport.pause": ["keycmd", "mcu"],
     "transport.resume": ["keycmd", "mcu"],
     "transport.action": ["mcu", "osc", "keycmd"],
-    "automation.open_event_list": ["keystroke", "keycmd", "menu"],
+    "automation.open_event_list": ["keystroke", "keycmd"],
     "automation.toggle_view": ["keycmd", "menu"],
     "region.split_at_playhead": ["keycmd", "menu"],
 }

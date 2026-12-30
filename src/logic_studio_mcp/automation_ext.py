@@ -150,7 +150,9 @@ def values_match(spec: dict[str, Any], actual: Any, wanted: Any) -> bool:
     if a is not None and w is not None:
         if a == w:
             return True
-        tol = 0.05 if spec["kind"] == "volume" else max(0.01, abs(w) * 0.005)
+        if spec["kind"] == "volume":
+            return abs(a - w) <= 0.05 or _db_to_fader(a) == _db_to_fader(w)
+        tol = max(0.01, abs(w) * 0.005)
         return abs(a - w) <= tol
     return ui.norm(actual) == ui.norm(wanted)
 
@@ -558,48 +560,6 @@ def _open_event_list(b: Any, track: str) -> Any | None:
         from .automation import open_automation_event_list as _open_ael
         _open_ael()
         win = _automation_window(b)
-        if win is not None:
-            return win
-    except Exception:
-        pass
-    candidates: list[list[str]] = []
-    mix = ui.submenu_items(b, ["Mix"])
-    for i in mix:
-        if "automation event list" in ui.norm(i["title"]) and i["enabled"]:
-            candidates.append(i["path"])
-    for parent in (["Mix", "Automation"], ["Window"], ["Navigate"], ["View"]):
-        for i in ui.submenu_items(b, parent):
-            if "automation event list" in ui.norm(i["title"]) and i["enabled"]:
-                candidates.append(i["path"])
-    if candidates:
-        ui.press_menu(b, candidates[:1])
-        return ui.wait_for(b, lambda: _automation_window(b), 2.5)
-
-    lane = _lane(b, track)
-    if lane is not None:
-        # Use only an accessibility shortcut menu; a blind right-click is not needed here.
-        for target in (lane, _header(b, track)[0]):
-            if "AXShowMenu" not in b.actions(target):
-                continue
-            b.perform(target, "AXShowMenu", timeout=1.5)
-            menus = pm.find_open_menus(b)
-            opened = False
-            try:
-                if menus:
-                    items = pm.walk_menu(b, menus[-1], max_depth=1)
-                    hit = next((i for i in items if "automation event list" in ui.norm(i["title"]) and i["enabled"]), None)
-                    if hit:
-                        b.perform(hit["_el"], "AXPress")
-                        b.sleep(0.3)
-                        opened = True
-            finally:
-                pm.close_menus(b)
-            if opened:
-                return ui.wait_for(b, lambda: _automation_window(b), 2.5)
-    try:
-        from .automation import _send_open_ael_keystroke
-        _send_open_ael_keystroke()
-        win = ui.wait_for(b, lambda: _automation_window(b), 2.0)
         if win is not None:
             return win
     except Exception:

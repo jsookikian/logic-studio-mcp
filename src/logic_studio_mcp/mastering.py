@@ -8,7 +8,7 @@ from . import popup_menu as pm
 from . import project_ui as ui
 from .preconditions import Postcondition, Preconditions, attach_postcondition, verify_postcondition, with_preconditions
 
-_MA_PRE = Preconditions(transport_stopped=True, focus_main_window=True, panes={'Mixer': True}, preserve_windows=False)
+_MA_PRE = Preconditions(transport_stopped=True, focus_main_window=True, panes={'Mixer': True}, preserve_windows=True)
 
 CHARACTERS = ("Clean", "Valve", "Punch", "Transparent")
 

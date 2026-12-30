@@ -123,11 +123,9 @@ def read_strip_controls(track: str | None, channel: int | None) -> dict[str, Any
 
 
 def _mcu_name_matches(lcd: Any, track: Any) -> bool:
-    """Exact match, or the MCU LCD's 7-character truncation of the track name."""
-    n, q = _norm(lcd), _norm(track)
-    if not n or not q:
-        return False
-    return n == q or (len(n) >= 7 and len(q) > len(n) and q.startswith(n))
+    """Exact match, prefix truncation, or Logic's 6-char MCU LCD abbreviation."""
+    from .mcu import mcu_name_match_score
+    return mcu_name_match_score(lcd, track) > 0
 
 
 def read_plugins(track: str) -> dict[str, Any]:
@@ -690,11 +688,34 @@ def check(name: str, kw: dict[str, Any], result: Any, before: dict[str, Any] | N
     if name == "bounce_section":
         path = kw.get("output_path") or result.get("path")
         if not path:
-            return _verdict(name, "bounce file exists (> 1 KB)", {"path": None}, "filesystem_stat", False, False, t0)
+            return _verdict(name, "non-silent bounce file (> 1 KB)", {"path": None}, "audio_inspect", False, False, t0)
         exists = os.path.isfile(str(path))
         size = os.path.getsize(str(path)) if exists else 0
-        return _verdict(name, "bounce file exists (> 1 KB)", {"path": path, "size_bytes": size}, "filesystem_stat",
-                        True, exists and size > 1024, t0)
+        if not (exists and size > 1024):
+            return _verdict(name, "non-silent bounce file (> 1 KB)", {"path": path, "size_bytes": size}, "filesystem_stat",
+                            True, False, t0, note="Bounce file missing or empty")
+        try:
+            import math as _math
+            from pathlib import Path as _Path
+            from .audio_verify import inspect_audio
+            info = inspect_audio(_Path(str(path)))
+            peak = float(info.get("peak") or 0.0)
+            dur = float(info.get("duration_s") or 0.0)
+            peak_dbfs = round(20.0 * _math.log10(peak), 2) if peak > 0.0 else None
+            non_silent = peak > 1e-6 and dur > 0.0
+            return _verdict(
+                name,
+                "non-silent bounce file (> 1 KB, peak > -120 dBFS)",
+                {"path": path, "size_bytes": size, "duration_s": round(dur, 3), "peak": round(peak, 6), "peak_dbfs": peak_dbfs, "silent": not non_silent},
+                "audio_inspect",
+                True,
+                non_silent,
+                t0,
+                note=None if non_silent else "Bounced audio file is silent (peak=0.0); check mute/solo/fader/Master levels",
+            )
+        except Exception as exc:
+            return _verdict(name, "non-silent bounce file (> 1 KB)", {"path": path, "size_bytes": size, "error": str(exc)},
+                            "audio_inspect_error", False, False, t0)
     return None
 
 

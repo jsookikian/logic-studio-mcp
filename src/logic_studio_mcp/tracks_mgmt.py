@@ -980,7 +980,7 @@ def create_stack(tracks: Sequence[str], stack_type: str = "summing", name: str |
             "verified": ok, "live_verified": LIVE_VERIFIED}
 
 
-@with_preconditions(Preconditions(transport_stopped=True, focus_main_window=True, focus_tracks_area=True, panes={'Mixer': False, 'Editors': False}, preserve_windows=True))
+@with_preconditions(Preconditions(transport_stopped=True, focus_main_window=True, focus_tracks_area=True, preserve_windows=True))
 def flatten_stack(stack_track: str, confirm: bool = False) -> dict[str, Any]:
     """Flatten (unpack) a track stack so its subtracks become normal tracks (Track > Flatten Stack).
     Dry run unless confirm=True. Not yet live-verified."""

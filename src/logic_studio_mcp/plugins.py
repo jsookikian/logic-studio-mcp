@@ -1933,19 +1933,33 @@ def set_channel_eq_band(
         )
 
     def _via_ax() -> RouteResult:
-        param_query = f"{band} {parameter}".strip()
-        data = _set_plugin_param_ax(
-            param_name=param_query,
-            value=value,
-            track_name=track_name,
-            slot_or_name="Channel EQ",
-            value_display=value_display,
-        )
-        return RouteResult(
-            route="ax_window",
-            status="confirmed" if data.get("verified", True) else "unverified",
-            sent=True,
-            data=data,
-        )
+        from .preconditions import get_pane_states, set_pane_state
+        _, _app = _get_logic_app(activate=False)
+        _panes_before = get_pane_states(_app, ("Mixer", "Editors"))
+        try:
+            param_query = f"{band} {parameter}".strip()
+            data = _set_plugin_param_ax(
+                param_name=param_query,
+                value=value,
+                track_name=track_name,
+                slot_or_name="Channel EQ",
+                value_display=value_display,
+            )
+            return RouteResult(
+                route="ax_window",
+                status="confirmed" if data.get("verified", True) else "unverified",
+                sent=True,
+                data=data,
+            )
+        finally:
+            try:
+                now = get_pane_states(_app, ("Mixer", "Editors"))
+                if _panes_before.get("Mixer") is False and now.get("Mixer") is True:
+                    if _panes_before.get("Editors") is True:
+                        set_pane_state(_app, "Editors", True)
+                    else:
+                        set_pane_state(_app, "Mixer", False)
+            except Exception:
+                pass
 
     return dispatch_route("eq.set_band", {"osc": _via_osc, "ax_window": _via_ax}).data

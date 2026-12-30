@@ -485,7 +485,7 @@ def toggle_mono_out(enabled: bool, remove_when_off: bool = False) -> dict[str, A
     _, _app = _get_logic_app(activate=False)
     _panes_before = get_pane_states(_app, ("Mixer", "Editors"))
     try:
-        with ensure_preconditions(Preconditions(transport_stopped=True, focus_main_window=True, panes={"Inspector": True, "Mixer": False, "Editors": False}, preserve_windows=True)):
+        with ensure_preconditions(Preconditions(transport_stopped=True, focus_main_window=True, panes={"Inspector": True}, preserve_windows=True)):
             return _toggle_mono_out_impl(enabled=enabled, remove_when_off=remove_when_off)
     finally:
         # Reading Stereo Out from the Mixer opens the Mixer pane when it was hidden; put the

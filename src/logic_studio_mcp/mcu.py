@@ -597,3 +597,101 @@ class LogicMcu:
         st = self.get_mixer_state(wait_s=0.25)
         return {"action": key, "transport": st["transport"], "time_display": st["time_display"], "route": "mcu"}
 
+
+
+def _is_subsequence(needle: str, haystack: str) -> bool:
+    it = iter(haystack)
+    return all(c in it for c in needle)
+
+
+def _multiword_abbrev_matches(lcd_alnum: str, words: list[str]) -> bool:
+    """True if lcd_alnum is an ordered subsequence spanning >= 2 words of track_name, starting at words[0][0]."""
+    if not lcd_alnum or len(words) < 2 or lcd_alnum[0] != words[0][0]:
+        return False
+    # DP over (lcd_index, word_index, used_words_count): can we partition lcd_alnum into
+    # non-empty or empty ordered subsequences of each word such that >= 2 words contribute?
+    n = len(lcd_alnum)
+    w_count = len(words)
+    # Precompute for each word w and start i all end j > i where lcd_alnum[i:j] is a subsequence of words[w]
+    reach: list[list[list[int]]] = []
+    for w in words:
+        w_reach: list[list[int]] = [[] for _ in range(n + 1)]
+        for i in range(n):
+            wi = 0
+            for j in range(i, n):
+                ch = lcd_alnum[j]
+                pos = w.find(ch, wi)
+                if pos == -1:
+                    break
+                wi = pos + 1
+                w_reach[i].append(j + 1)
+        reach.append(w_reach)
+    # dp[i] = max number of distinct words used to cover lcd_alnum[:i] (or -1 if unreachable)
+    # First word must contribute at least lcd_alnum[0] (start at words[0][0])
+    dp = [-1] * (n + 1)
+    for j in reach[0][0]:
+        dp[j] = 1
+    for wi in range(1, w_count):
+        nxt = list(dp)
+        w_reach = reach[wi]
+        for i in range(1, n):
+            if dp[i] < 0:
+                continue
+            for j in w_reach[i]:
+                if dp[i] + 1 > nxt[j]:
+                    nxt[j] = dp[i] + 1
+        dp = nxt
+    return dp[n] >= 2
+
+
+def mcu_name_match_score(lcd: Any, track: Any) -> int:
+    """Score how well a 6-7 char Mackie Control LCD label matches a full Logic track name.
+
+    Returns:
+      4: exact alphanumeric match
+      3: direct prefix truncation (len(lcd) >= 4)
+      2: Logic Pro 6-char LCD abbreviation (e.g. "Natural Strum" -> "NatStr",
+         "Tracking Vocal" -> "TrcVoc", "Studio Grand" -> "StdGrn", "Hi-Fi DI" -> "Hi-FiI")
+      0: no match
+    """
+    import re
+    lcd_s = str(lcd or "").strip()
+    track_s = str(track or "").strip()
+    n = "".join(c for c in lcd_s.lower() if c.isalnum())
+    q = "".join(c for c in track_s.lower() if c.isalnum())
+    if not n or not q:
+        return 0
+    if n == q:
+        return 4
+    if len(n) >= 4 and len(q) > len(n) and q.startswith(n):
+        return 3
+    if 4 <= len(n) <= 7 and len(q) > len(n) and n[0] == q[0] and _is_subsequence(n, q):
+        words = re.findall(r"[a-z0-9]+", track_s.lower())
+        if len(words) >= 2:
+            if _multiword_abbrev_matches(n, words):
+                return 2
+        elif len(n) >= 5:
+            return 2
+    return 0
+
+
+def resolve_mcu_channel_in_bank(channels: list[dict[str, Any]], track_name: str) -> int | None:
+    """Return 1-based MCU channel (1..8) matching track_name in a bank, or None.
+
+    Refuses ambiguity: if multiple channels tie for the best match tier, raises ValueError.
+    """
+    best = 0
+    winners: list[dict[str, Any]] = []
+    for ch in channels:
+        sc = mcu_name_match_score(ch.get("name"), track_name)
+        if sc > best:
+            best = sc
+            winners = [ch]
+        elif sc == best and sc > 0:
+            winners.append(ch)
+    if best == 0:
+        return None
+    if len(winners) > 1:
+        cands = [(int(c["channel"]), str(c.get("name", ""))) for c in winners]
+        raise ValueError(f"Ambiguous MCU channel match for {track_name!r}: candidates={cands}")
+    return int(winners[0]["channel"])

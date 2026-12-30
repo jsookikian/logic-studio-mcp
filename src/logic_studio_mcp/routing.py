@@ -247,12 +247,10 @@ def _locate_mcu_channel(mcu: Any, track_name: str) -> tuple[int, int]:
     q = _norm(track_name)
     moved = 0
 
+    from .mcu import resolve_mcu_channel_in_bank
+
     def match(st: dict[str, Any]) -> int | None:
-        for ch in st["channels"]:
-            nm = _norm(ch["name"])
-            if nm and _name_match(nm, q):
-                return int(ch["channel"])
-        return None
+        return resolve_mcu_channel_in_bank(st["channels"], track_name)
 
     # Ensure LCD is showing multi-channel mixer track names without blindly toggling Pan out of multi-channel mode.
     st = _ensure_mcu_mixer_names(mcu)
