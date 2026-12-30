@@ -44,11 +44,9 @@ OFFLINE_TOOLS = frozenset({
     "get_apollo_monitor_state",
     "offline_read_project",
     "get_recent_logs", "explain_last_failure",
-    "doctor",
     "write_midi_file",
     "read_midi_file",
     "get_routing_config",
-    "list_session_player_styles",
 })
 
 
@@ -742,6 +740,19 @@ def _per_case_hygiene() -> None:
         if tracks_win is not None:
             AS.AXUIElementPerformAction(tracks_win, "AXRaise")
             AS.AXUIElementSetAttributeValue(tracks_win, "AXMain", True)
+        # Cheap health probe: log warning immediately if Logic menus are disabled or modal sheet persists
+        try:
+            _, mb = AS.AXUIElementCopyAttributeValue(app, "AXMenuBar", None)
+            _, top = AS.AXUIElementCopyAttributeValue(mb, "AXChildren", None) if mb else (0, None)
+            tm = next((m for m in (top or []) if AS.AXUIElementCopyAttributeValue(m, "AXTitle", None)[1] == "Track"), None)
+            if tm is not None:
+                _, sub = AS.AXUIElementCopyAttributeValue(tm, "AXChildren", None)
+                _, items = AS.AXUIElementCopyAttributeValue(sub[0], "AXChildren", None) if sub else (0, None)
+                nat = next((it for it in (items or []) if AS.AXUIElementCopyAttributeValue(it, "AXTitle", None)[1] == "New Audio Track"), None)
+                if nat is not None and not bool(AS.AXUIElementCopyAttributeValue(nat, "AXEnabled", None)[1]):
+                    _log.event("verify.health_probe", "Track > New Audio Track disabled after case (possible modal/focus wedge)", level="WARNING")
+        except Exception:
+            pass
     except Exception:
         pass
     # Legitimately clear any unknown-state write latch via a REAL read-only state read
