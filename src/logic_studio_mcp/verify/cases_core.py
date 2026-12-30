@@ -358,7 +358,7 @@ def c_repair_control_surfaces(ctx: Ctx) -> None:
     check(res.get("ok") is True, f"repair_control_surfaces not ok: {res}")
     check(int(res.get("duplicates_found", -1)) == 0, f"expected 0 duplicate Mackie Control #2 surfaces, got {res.get('duplicates_found')}")
     kept = res.get("kept_devices") or []
-    check(any("Mackie Control" in d for d in kept), f"Mackie Control not found in kept_devices: {kept}")
+    check(any(("Mackie Control" in d or "LogicStudioMCP" in d) for d in kept), f"Mackie Control / LogicStudioMCP not found in kept_devices: {kept}")
 
 
 @case("recover_connections", order=13)

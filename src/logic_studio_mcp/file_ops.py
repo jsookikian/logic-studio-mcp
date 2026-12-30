@@ -132,22 +132,21 @@ def _menu_bar_item(b: pm.AXBackend, path: Sequence[str]) -> tuple[Any | None, li
             return None, avail
         item = m
         if i < len(path) - 1:
-            b.perform(m, "AXPress")
-            b.sleep(0.25)
-            opened.append(m)
             subs = b.children(m)
             level = b.children(subs[0]) if subs else []
+            if not level and i > 0:
+                b.perform(m, "AXPress")
+                b.sleep(0.15)
+                opened.append(m)
+                subs = b.children(m)
+                level = b.children(subs[0]) if subs else []
     return item, []
 
 
 def _close_menu_bar(b: pm.AXBackend) -> None:
-    mb = b.attr(b.app, "AXMenuBar")
-    for m in b.children(mb):
-        for sub in b.children(m):
-            try:
-                b.perform(sub, "AXCancel", timeout=1.0)
-            except Exception:
-                pass
+    # No-op: _menu_bar_item reads AXMenu children without opening top-level menus,
+    # avoiding macOS menu-tracking mode and AXCancel storms across all 12 menus.
+    return None
 
 
 def press_menu_bar_path(b: pm.AXBackend, path: Sequence[str]) -> dict[str, Any]:

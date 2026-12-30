@@ -451,7 +451,7 @@ class McuDaemonServer:
             while time.monotonic() < deadline and not self._stop.is_set():
                 with self._lock:
                     r1, _ = self.state.lcd_rows()
-                    if r1.strip() and (time.time() - self.state.last_rx_time) > 0.12:
+                    if r1.strip():
                         return {"ok": True, "synced": True, "state": self.state.to_dict()}
                 time.sleep(0.04)
             with self._lock:

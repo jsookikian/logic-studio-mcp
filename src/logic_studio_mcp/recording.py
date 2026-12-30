@@ -59,7 +59,7 @@ SETTINGS: dict[str, tuple[tuple[str, ...], list[list[str]]]] = {
                   [["File", "Project Settings", "Metronome"]]),
     "project_recording": (("Recording", "Project Settings - Recording", "Project Settings: Recording"),
                           [["File", "Project Settings", "Recording"]]),
-    "audio": (("Audio", "General", "Audio Settings"),
+    "audio": (("Audio", "General", "Audio Settings", "Settings"),
               [["Logic Pro", "Settings", "Audio"], ["Logic Pro", "Settings", "Audio", "General"]]),
 }
 
@@ -112,6 +112,10 @@ def _settings(b: Any, kind: str) -> Iterator[Any]:
         raise RuntimeError(f"Could not open {kind} settings")
     try:
         if kind == "audio":
+            aud_tb = ui.find_control(b, w, ("Audio",), roles=("AXButton", "AXRadioButton", "AXTab"))
+            if aud_tb is not None and ui.find_control(b, w, ("Low Latency Monitoring Mode", "Software Monitoring"), roles=("AXCheckBox",)) is None:
+                ui.press(b, aud_tb)
+                b.sleep(0.25)
             tab = ui.find_control(b, w, ("General",), roles=("AXButton", "AXRadioButton", "AXCheckBox", "AXTab"))
             if tab is not None and ui.find_control(b, w, ("Low Latency Monitoring Mode",), roles=("AXCheckBox",)) is None:
                 ui.press(b, tab)
