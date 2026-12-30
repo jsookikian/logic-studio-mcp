@@ -431,6 +431,29 @@ class LogicMcu:
         return st
 
     def transport(self, action: str) -> dict[str, Any]:
+        key = action.lower().strip()
+        if key in ("pause", "resume"):
+            from .midi_keycmds import try_run_key_command_route
+            from .routes import RouteResult, dispatch_route
+
+            def _via_keycmd() -> RouteResult:
+                return try_run_key_command_route("pause")
+
+            def _via_mcu() -> RouteResult:
+                self.ensure_synced()
+                note = Note.PLAY if key == "resume" else Note.STOP
+                self._send_button(note)
+                time.sleep(0.15)
+                st = self.get_mixer_state(wait_s=0.25)
+                return RouteResult(
+                    route="mcu",
+                    status="confirmed",
+                    sent=True,
+                    data={"action": key, "transport": st["transport"], "time_display": st["time_display"]},
+                )
+
+            return dispatch_route(f"transport.{key}", {"keycmd": _via_keycmd, "mcu": _via_mcu}).data
+
         self.ensure_synced()
         mapping = {
             "play": Note.PLAY,
@@ -438,11 +461,10 @@ class LogicMcu:
             "cycle": Note.CYCLE,
             "record": Note.RECORD,
         }
-        key = action.lower()
         if key not in mapping:
-            raise ValueError(f"action must be one of {list(mapping)}")
+            raise ValueError(f"action must be one of {list(mapping) + ['pause', 'resume']}")
         self._send_button(mapping[key])
         time.sleep(0.15)
         st = self.get_mixer_state(wait_s=0.25)
-        return {"action": key, "transport": st["transport"], "time_display": st["time_display"]}
+        return {"action": key, "transport": st["transport"], "time_display": st["time_display"], "route": "mcu"}
 

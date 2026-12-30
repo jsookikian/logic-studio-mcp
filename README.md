@@ -143,3 +143,28 @@ Logic often hides a control's value from accessibility. The mixer Input/Output s
 - `list_undo_history(close=True)` opens Edit > Undo History, reads the steps and closes the window.
 
 All of these reject Master where they change a track. None has been checked against a running Logic Pro yet.
+
+## Silent control routes (not yet live-verified)
+
+To keep mixing fast and window-free ("silent mixing"), the server adds two background control routes alongside MCU and Accessibility, coordinated by an ordered route-selection layer (`routes.py`):
+
+### 1. TouchOSC control surface (`osc_surface.py`)
+Talks to Logic Pro's built-in TouchOSC control-surface plugin over UDP using a pure-Python OSC 1.0 codec (no extra dependencies).
+- **Discovery & pairing:** advertises a Bonjour `_osc._udp` proxy record via `dns-sd -P "LogicStudioMCP [iPad] (TouchOSC)" _osc._udp local <port> logicstudiomcp-osc.local <lan-ip>` (Logic requires the `[iPad] (TouchOSC)` suffix and a non-loopback LAN IPv4 address). Logic receives on UDP 7000 and sends echoes to our local UDP port (default 9000).
+- **One-time Connect alert:** on the very first press from a newly advertised surface, Logic displays `"OSC app … wants to connect"`. Clicking Connect once (or passing `auto_accept_connect_alert=True` to `setup_osc_surface`) persists the device so Logic re-binds silently afterward.
+- **Crash-safe supervisor:** withdrawing a bound Bonjour advert while Logic Pro is running can crash Logic, so `dns-sd` runs under a supervisor shell that remains alive until both the MCP server and Logic Pro have exited.
+- **Echo-proof writes & rollback:** before writing any value, the controller proves track, insert, and parameter identity from Logic's own echoes. Any track, insert-focus, or parameter-page move is walked back on completion or refusal. A write is reported as `confirmed` only when Logic echoes the sent value back within tolerance (accounting for stepped controls such as `/4/loslvq` and `/4/hislvq`). If target identity cannot be proved, it returns `not_applicable` (`sent=False`) so the route layer falls back to Accessibility.
+- **Tools:** `osc_surface_status()`, `setup_osc_surface(confirm=False, ...)`, `teardown_osc_surface(confirm=False, ...)`, `get_channel_eq_band(track_name, band)`, `set_channel_eq_band(track_name, band, parameter, value=None, value_display=None)`, `select_track(track_name)`.
+
+### 2. MIDI-triggered key commands (`midi_keycmds.py`)
+Triggers Logic Pro 11 key commands without keystrokes by sending MIDI Control Change (CC) messages on Channel 16 over a dedicated virtual CoreMIDI port (`LogicMCP Keys` by default; never collides with MCU's `LogicMCP`).
+- **Binding & verification:** `bind_key_command` and `bind_default_key_commands` open `Logic Pro > Key Commands > Edit Assignments…` via menu AX, set the search field's `AXValue`, select the command row, press `Learn New Assignment`, transmit the Channel 16 CC, disarm Learn, and verify the learned assignment via AX. Bindings are saved in `~/.config/logic-studio-mcp/keycmd_bindings.json`.
+- **Tools:** `list_key_command_bindings(include_defaults=True)`, `bind_key_command(command, cc=None, confirm=False)`, `bind_default_key_commands(commands=None, confirm=False)`, `run_key_command(command, confirm=False, verify=True)`, `unbind_key_command(command, confirm=False, remove_in_logic=False)`, `open_automation_event_list()`.
+
+### 3. Route-selection layer (`routes.py`)
+Each supported operation has an ordered route list (for example `plugin.set_param`: `["osc", "ax_window"]`, `send.set_level`: `["osc", "ax_mcu"]`, `automation.open_event_list`: `["keycmd", "menu"]`, `transport.pause`: `["keycmd", "mcu"]`).
+- **No-double-action invariant:** fallback occurs *only* when a route returns `status="not_applicable"` with `sent=False`. Once a route transmits a mutation (`sent=True`), the router stops immediately and never falls back.
+- **Configuration:** override per-operation order under `[routes]` in `~/.config/logic-studio-mcp/config.toml` or via `LOGIC_MCP_ROUTES` (JSON), or disable a route globally with `LOGIC_MCP_DISABLE_OSC=1` / `LOGIC_MCP_DISABLE_KEYCMD=1`. Inspect the active table with `get_routing_config()`.
+- **Existing tools upgraded:** `set_plugin_param`, `get_plugin_params`, `toggle_plugin_bypass`, `list_track_plugins`, `set_send_level`, `list_track_sends`, `split_at_playhead`, and `transport("pause" | "resume")` now dispatch through `routes.py` and report their active `route`. Additionally, `open_plugin` is now idempotent (no longer toggles an already-open window closed), `toggle_send_bypass` re-reads fresh AX state and parses real bus labels instead of `"send button"`, and `add_track_send` / Inspector helpers automatically select the target track if the Inspector is showing another track.
+
+All silent-control tools and upgraded routes are **not yet live-verified** against a running Logic Pro.

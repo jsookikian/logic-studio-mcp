@@ -580,3 +580,62 @@ def write_send_ride(
     if error:
         out["error"] = error
     return out
+
+
+def _find_automation_event_list_window() -> dict[str, Any]:
+    """Check via AX whether Logic's Automation Event List window is open."""
+    try:
+        from .plugins import _attr, _children, _get_logic_app
+        _, app_el = _get_logic_app(activate=False)
+        for win in _children(app_el):
+            title = str(_attr(win, "AXTitle") or "")
+            if "automation event list" in title.lower():
+                return {"verified": True, "window_title": title}
+        return {"verified": False, "window_title": None}
+    except Exception as exc:
+        return {"verified": False, "error": str(exc)}
+
+
+def open_automation_event_list() -> dict[str, Any]:
+    """Open Logic Pro's Automation Event List (MIDI key command when bound, else Window menu AX).
+
+    Unblocks individual automation-point editing without keystrokes.
+    Not yet live-verified.
+    """
+    from .midi_keycmds import try_run_key_command_route
+    from .routes import RouteResult, dispatch_route
+
+    def _verify_after() -> dict[str, Any]:
+        for _ in range(15):
+            st = _find_automation_event_list_window()
+            if st.get("verified"):
+                return st
+            time.sleep(0.1)
+        return _find_automation_event_list_window()
+
+    def _via_keycmd() -> RouteResult:
+        return try_run_key_command_route("open_automation_event_list", verifier=_verify_after)
+
+    def _via_menu() -> RouteResult:
+        try:
+            from .file_ops import press_menu_bar_path
+            press_menu_bar_path(["Window", "Open Automation Event List"])
+        except Exception as exc:
+            return RouteResult(
+                route="menu",
+                status="not_applicable",
+                sent=False,
+                detail=f"Window > Open Automation Event List unavailable: {exc}",
+            )
+        ver = _verify_after()
+        return RouteResult(
+            route="menu",
+            status="confirmed" if ver.get("verified") else "unverified",
+            sent=True,
+            data={"opened": bool(ver.get("verified")), **ver},
+        )
+
+    return dispatch_route(
+        "automation.open_event_list",
+        {"keycmd": _via_keycmd, "menu": _via_menu},
+    ).data

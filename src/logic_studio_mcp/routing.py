@@ -39,6 +39,24 @@ def _parse_db(vdesc: Any) -> float | None:
         return None
 
 
+def _extract_send_bus_label(group_desc: str, sub_elements: list[Any]) -> str:
+    """Resolve the real bus label for a Mixer send group, avoiding generic 'send button' labels."""
+    generic = {"", "send", "send button", "sends", "button"}
+    if group_desc.strip().lower() not in generic:
+        return group_desc.strip()
+    for el in sub_elements:
+        role = str(_attr(el, "AXRole") or "")
+        for attr_name in ("AXTitle", "AXValue", "AXDescription", "AXHelp"):
+            val = _attr(el, attr_name)
+            if not isinstance(val, str):
+                continue
+            cand = val.strip()
+            if cand and cand.lower() not in generic and cand.lower() not in ("bypass", "list", "open", "send knob"):
+                if role in ("AXStaticText", "AXButton", "AXPopUpButton") or "bus" in cand.lower():
+                    return cand
+    return group_desc.strip()
+
+
 def _get_strip_sends(strip: Any) -> list[dict[str, Any]]:
     """Pair each active Send AXGroup (with bypass checkbox + list button, NOT a plugin with 'open') with its adjacent send knob AXSlider."""
     kids = _children(strip)
@@ -54,7 +72,8 @@ def _get_strip_sends(strip: Any) -> list[dict[str, Any]]:
             list_btn = next((k for k in sub if _attr(k, "AXRole") == "AXButton" and _attr(k, "AXDescription") == "list"), None)
             open_btn = next((k for k in sub if _attr(k, "AXRole") == "AXButton" and _attr(k, "AXDescription") == "open"), None)
             if bypass_cb is not None and list_btn is not None and open_btn is None:
-                send_groups.append((_pos_y(ch), ch, bypass_cb, d))
+                bus_label = _extract_send_bus_label(d, sub)
+                send_groups.append((_pos_y(ch), ch, bypass_cb, bus_label))
         elif r == "AXSlider" and d == "send knob":
             send_knobs.append((_pos_y(ch), ch))
 
@@ -101,26 +120,50 @@ def _match_send(sends: list[dict[str, Any]], send_index_or_bus: int | str) -> di
     raise ValueError(f"Send {send_index_or_bus!r} not found. Active sends: {[s['bus'] for s in sends]}")
 
 
+def _osc_controller_or_none():
+    try:
+        from .osc_surface import get_live_controller
+        return get_live_controller(auto_start=False)
+    except Exception:
+        return None
+
+
 def list_track_sends(track_name: str) -> dict[str, Any]:
-    """List all active send slots on a Logic Pro channel strip (index, bus target, level in dB, bypassed state)."""
-    _, app_el = _get_logic_app(activate=False)
-    strip, matched = _find_channel_strip(app_el, track_name)
-    sends = _get_strip_sends(strip)
-    return {
-        "track": matched,
-        "send_count": len(sends),
-        "sends": [
-            {
-                "index": s["index"],
-                "bus": s["bus"],
-                "level_db": s["level_db"],
-                "level_display": s["level_display"],
-                "raw_value": s["raw_value"],
-                "bypassed": s["bypassed"],
-            }
-            for s in sends
-        ],
-    }
+    """List all active send slots on a Logic Pro channel strip (TouchOSC when connected, else Mixer AX)."""
+    from .routes import RouteResult, dispatch_route
+
+    def _via_osc() -> RouteResult:
+        ctrl = _osc_controller_or_none()
+        if ctrl is None:
+            return RouteResult(route="osc", status="not_applicable", sent=False, detail="OSC surface inactive")
+        return ctrl.list_sends(track_name)
+
+    def _via_ax() -> RouteResult:
+        _, app_el = _get_logic_app(activate=False)
+        strip, matched = _find_channel_strip(app_el, track_name)
+        sends = _get_strip_sends(strip)
+        return RouteResult(
+            route="ax_mixer",
+            status="confirmed",
+            sent=False,
+            data={
+                "track": matched,
+                "send_count": len(sends),
+                "sends": [
+                    {
+                        "index": s["index"],
+                        "bus": s["bus"],
+                        "level_db": s["level_db"],
+                        "level_display": s["level_display"],
+                        "raw_value": s["raw_value"],
+                        "bypassed": s["bypassed"],
+                    }
+                    for s in sends
+                ],
+            },
+        )
+
+    return dispatch_route("send.list", {"osc": _via_osc, "ax_mixer": _via_ax}).data
 
 
 
@@ -316,6 +359,30 @@ def _set_send_level_via_ax(
 
 
 def set_send_level(track_name: str, send_index_or_bus: int | str, db: float) -> dict[str, Any]:
+    """Set a send level in dB (uses TouchOSC /3/sendlevelN silently when connected, else AX/MCU fallback)."""
+    if track_name.strip().lower() == "master":
+        raise ValueError("Master is strictly read-only")
+    from .routes import RouteResult, dispatch_route
+
+    def _via_osc() -> RouteResult:
+        ctrl = _osc_controller_or_none()
+        if ctrl is None:
+            return RouteResult(route="osc", status="not_applicable", sent=False, detail="OSC surface inactive")
+        return ctrl.set_send_level(track_name, send_index_or_bus, db)
+
+    def _via_ax_mcu() -> RouteResult:
+        data = _set_send_level_ax_mcu(track_name, send_index_or_bus, db)
+        return RouteResult(
+            route="ax_mcu",
+            status="confirmed" if data.get("verified") else "unverified",
+            sent=True,
+            data=data,
+        )
+
+    return dispatch_route("send.set_level", {"osc": _via_osc, "ax_mcu": _via_ax_mcu}).data
+
+
+def _set_send_level_ax_mcu(track_name: str, send_index_or_bus: int | str, db: float) -> dict[str, Any]:
     """Set a track send level on any send slot (1..8) with AX send-knob bisection + MCU Send+Flip fallback, verified by AX readback."""
     if track_name.strip().lower() == "master":
         raise ValueError("Master is strictly read-only")
@@ -456,25 +523,45 @@ def toggle_send_bypass(
     send_index_or_bus: int | str,
     bypassed: bool | None = None,
 ) -> dict[str, Any]:
-    """Toggle or set bypass on a track's send slot via native Mixer AX (zero keystrokes)."""
+    """Toggle or set bypass on a track's send slot via native Mixer AX (zero keystrokes).
+
+    Re-reads the strip's send slot fresh after pressing so stale AX checkbox
+    references cannot cause false verified=False results.
+    """
+    if track_name.strip().lower() == "master":
+        raise ValueError("Master is strictly read-only")
     _, app_el = _get_logic_app(activate=True)
     strip, matched = _find_channel_strip(app_el, track_name)
     sends = _get_strip_sends(strip)
     target = _match_send(sends, send_index_or_bus)
+    slot_idx = target["index"]
     cb = target["_bypass_cb"]
 
     before = bool(_attr(cb, "AXValue"))
     want = (not before) if bypassed is None else bool(bypassed)
+    after = before
     if before != want:
-        _press(cb)
-        time.sleep(0.15)
-    after = bool(_attr(cb, "AXValue"))
+        for attempt in range(2):
+            _press(cb)
+            time.sleep(0.18)
+            fresh_strip, _ = _find_channel_strip(app_el, matched)
+            fresh_sends = _get_strip_sends(fresh_strip)
+            fresh = next((s for s in fresh_sends if s["index"] == slot_idx), None)
+            if fresh is not None:
+                after = bool(fresh["bypassed"])
+                cb = fresh["_bypass_cb"]
+            else:
+                after = bool(_attr(cb, "AXValue"))
+            if after == want:
+                break
     return {
         "track": matched,
+        "send_index": slot_idx,
         "bus": target["bus"],
         "before_bypassed": before,
         "after_bypassed": after,
         "verified": after == want,
+        "route": "ax_mixer",
     }
 
 
@@ -932,12 +1019,7 @@ def _ax_thread(fn, timeout: float = 8.0):
     return res[0] if res else None
 
 
-def _inspector_strip(track_name: str) -> tuple[Any, Any, str]:
-    appns, app = _get_logic_app(activate=True)
-    win = _get_main_window(app)
-    insp = next((c for c in _children(win) if _attr(c, "AXDescription") == "Inspector"), None)
-    if insp is None:
-        raise RuntimeError("Inspector is not visible in the Tracks window")
+def _scan_inspector_for_track(insp: Any, track_name: str) -> tuple[Any, str] | None:
     q = track_name.strip().lower()
     partial = None
     stack = [(insp, 0)]
@@ -950,13 +1032,41 @@ def _inspector_strip(track_name: str) -> tuple[Any, Any, str]:
         if _attr(el, "AXRole") == "AXLayoutItem":
             nm = str(_attr(el, "AXDescription") or "").strip()
             if nm.lower() == q:
-                return app, el, nm
+                return el, nm
             if partial is None and q and q in nm.lower():
                 partial = (el, nm)
         if d < 8:
             stack.extend((k, d + 1) for k in _children(el))
-    if partial:
-        return app, partial[0], partial[1]
+    return partial
+
+
+def _inspector_strip(track_name: str, *, _select_fn=None) -> tuple[Any, Any, str]:
+    appns, app = _get_logic_app(activate=True)
+    win = _get_main_window(app)
+    insp = next((c for c in _children(win) if _attr(c, "AXDescription") == "Inspector"), None)
+    if insp is None:
+        raise RuntimeError("Inspector is not visible in the Tracks window")
+    hit = _scan_inspector_for_track(insp, track_name)
+    if hit is not None:
+        return app, hit[0], hit[1]
+
+    # Inspector currently shows a different track: select target track first and re-scan.
+    selector = _select_fn
+    if selector is None:
+        from .regions import select_track
+        selector = select_track
+    try:
+        selector(track_name)
+        time.sleep(0.25)
+    except Exception:
+        pass
+
+    win = _get_main_window(app)
+    insp = next((c for c in _children(win) if _attr(c, "AXDescription") == "Inspector"), None)
+    if insp is not None:
+        hit = _scan_inspector_for_track(insp, track_name)
+        if hit is not None:
+            return app, hit[0], hit[1]
     raise ValueError(f"Track {track_name!r} not found in Inspector")
 
 

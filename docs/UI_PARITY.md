@@ -216,3 +216,11 @@ Implementation routes:
 8. Mixer views, zoom, navigation commands, Smart Controls, Track and Project Alternatives, project sample rate and audio settings.
 
 
+
+## Silent control routes update (not yet live-verified)
+
+Added two background zero-keystroke routes and a unified route-selection layer (`routes.py`):
+
+- **TouchOSC surface (`osc_surface.py`)**: silent plugin parameter read/write (`/3/parN`, `/3/valueN`), insert bypass (`/3/insertbypass/(13-N)/1`), Channel EQ bands (`/4/...`), send levels (`/3/sendlevelN`, `/3/sendvalN`), and track selection (`/3/track+`/`/3/track-`) without opening plugin windows. New tools: `osc_surface_status`, `setup_osc_surface`, `teardown_osc_surface`, `get_channel_eq_band`, `set_channel_eq_band`, `select_track`.
+- **MIDI-triggered key commands (`midi_keycmds.py`)**: Channel 16 CCs on dedicated virtual port `LogicMCP Keys` learned via AX `Key Commands > Edit Assignments…`. Unblocks menu-less Logic commands such as `Open Automation Event List`, `Pause`, `Go to Position…`, `Toggle Zoom Focused Track`, `Join Regions`, and `Nudge`. New tools: `list_key_command_bindings`, `bind_key_command`, `bind_default_key_commands`, `run_key_command`, `unbind_key_command`, `open_automation_event_list`, `get_routing_config`.
+- **Bug fixes on existing tools**: idempotent `open_plugin`, real bus-label parsing and fresh AX readback in `toggle_send_bypass`, auto-selecting the target track in `_inspector_strip` (`add_track_send`), and silent OSC routing for `set_plugin_param`, `get_plugin_params`, `toggle_plugin_bypass`, `list_track_plugins`, `set_send_level`, and `list_track_sends`.

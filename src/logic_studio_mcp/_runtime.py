@@ -10,6 +10,8 @@ lock = threading.RLock()
 condition = threading.Condition(lock)
 mcp: Any = None
 mcu: Any = None
+osc_surface: Any = None
+midi_keycmds: Any = None
 active_calls = 0
 reloading = False
 sessions: list[Any] = []
@@ -32,7 +34,47 @@ def close_mcu() -> None:
         mcu.close()
 
 
+def get_osc_surface(factory: Any) -> Any:
+    global osc_surface
+    with lock:
+        if osc_surface is None:
+            osc_surface = factory()
+        return osc_surface
+
+
+def close_osc_surface() -> None:
+    global osc_surface
+    with lock:
+        if osc_surface is not None:
+            try:
+                osc_surface.stop()
+            except Exception:
+                pass
+            osc_surface = None
+
+
+def get_midi_keycmds(factory: Any) -> Any:
+    global midi_keycmds
+    with lock:
+        if midi_keycmds is None:
+            midi_keycmds = factory()
+        return midi_keycmds
+
+
+def close_midi_keycmds() -> None:
+    global midi_keycmds
+    with lock:
+        if midi_keycmds is not None:
+            try:
+                midi_keycmds.close()
+            except Exception:
+                pass
+            midi_keycmds = None
+
+
 atexit.register(close_mcu)
+atexit.register(close_osc_surface)
+atexit.register(close_midi_keycmds)
 
 
 def remember_context(context: Any) -> None:
@@ -78,4 +120,3 @@ def end_reload() -> None:
     with condition:
         reloading = False
         condition.notify_all()
-

@@ -641,29 +641,99 @@ def _parse_controls_rows(win: Any) -> list[dict[str, Any]]:
     return params
 
 
+def _osc_controller_or_none():
+    try:
+        from .osc_surface import get_live_controller
+        return get_live_controller(auto_start=False)
+    except Exception:
+        return None
+
+
+def _match_open_plugin_window(p_wins: list[Any], matched_track: str, target_plugin_name: str) -> Any | None:
+    """Return an already-open floating plugin window matching track + plugin name, else None."""
+    want_track = matched_track.strip().lower()
+    want_tok = target_plugin_name.strip().lower().split()[0] if target_plugin_name.strip() else ""
+    for w in p_wins:
+        meta = _plugin_window_meta(w)
+        w_title = str(meta.get("window_title") or "").strip().lower()
+        w_plug = str(meta.get("plugin_name") or "").strip().lower()
+        if w_title == want_track and want_tok and (
+            want_tok in w_plug or target_plugin_name.strip().lower() in w_plug
+        ):
+            return w
+    return None
+
+
 def list_track_plugins(track_name: str) -> dict[str, Any]:
     """List all Audio FX insert plugins on a Logic Pro channel strip (including Stereo Out & Auxes)."""
-    _, app_el = _get_logic_app(activate=False)
-    strip, matched = _find_channel_strip(app_el, track_name)
-    slots = _get_strip_plugins(strip)
-    return {
-        "track_name": track_name,
-        "matched_strip": matched,
-        "strip_visible": True,
-        "plugin_count": len(slots),
-        "plugins": [
-            {"slot": s["slot"], "name": s["name"], "bypassed": s["bypassed"]}
-            for s in slots
-        ],
-    }
+    from .routes import RouteResult, dispatch_route
+
+    def _via_osc() -> RouteResult:
+        ctrl = _osc_controller_or_none()
+        if ctrl is None:
+            return RouteResult(route="osc", status="not_applicable", sent=False, detail="OSC surface inactive")
+        res = ctrl.list_inserts(track_name)
+        if res.status == "confirmed":
+            res.data.setdefault("track_name", track_name)
+            res.data.setdefault("matched_strip", res.data.get("track", track_name))
+            res.data.setdefault("strip_visible", True)
+        return res
+
+    def _via_ax() -> RouteResult:
+        _, app_el = _get_logic_app(activate=False)
+        strip, matched = _find_channel_strip(app_el, track_name)
+        slots = _get_strip_plugins(strip)
+        return RouteResult(
+            route="ax_mixer",
+            status="confirmed",
+            sent=False,
+            data={
+                "track_name": track_name,
+                "matched_strip": matched,
+                "strip_visible": True,
+                "plugin_count": len(slots),
+                "plugins": [
+                    {"slot": s["slot"], "name": s["name"], "bypassed": s["bypassed"]}
+                    for s in slots
+                ],
+            },
+        )
+
+    return dispatch_route("plugin.list", {"osc": _via_osc, "ax_mixer": _via_ax}).data
 
 
 def open_plugin(track_name: str, slot_or_name: str | int, controls_view: bool = True) -> dict[str, Any]:
-    """Open a plugin window on a track via AXPress on its Mixer insert slot (zero keystrokes)."""
+    """Open a plugin window on a track via AXPress on its Mixer insert slot (zero keystrokes).
+
+    Idempotent: if the target plugin window is already open, raises it instead
+    of pressing the insert button (which would toggle the window closed).
+    """
     _, app_el = _get_logic_app(activate=True)
     strip, matched = _find_channel_strip(app_el, track_name)
     slots = _get_strip_plugins(strip)
     target = _match_plugin_slot(slots, slot_or_name)
+
+    existing = _match_open_plugin_window(_get_plugin_windows(app_el), matched, target["name"])
+    if existing is not None:
+        try:
+            AS.AXUIElementPerformAction(existing, "AXRaise")
+        except Exception:
+            pass
+        if controls_view:
+            _switch_to_controls_view(existing)
+        meta = _plugin_window_meta(existing)
+        params = _parse_controls_rows(existing) if meta["view"] == "Controls" else []
+        return {
+            "track": matched,
+            "slot": target["slot"],
+            "plugin_name": meta["plugin_name"],
+            "window_title": meta["window_title"],
+            "view": meta["view"],
+            "bypassed": meta["bypassed"],
+            "param_count": len(params),
+            "already_open": True,
+            "route": "ax_window",
+        }
 
     _press(target["_open_btn"])
 
@@ -702,39 +772,57 @@ def open_plugin(track_name: str, slot_or_name: str | int, controls_view: bool = 
 
 
 def get_plugin_params(track_name: str | None = None, slot_or_name: str | int | None = None) -> dict[str, Any]:
-    """Read all exposed parameters of a plugin in Controls view (opens it first if track & slot/name given)."""
-    if track_name is not None and slot_or_name is not None:
-        closed = close_plugin_windows()
-        if closed.get("closed"):
-            time.sleep(0.25)
-        open_plugin(track_name, slot_or_name, controls_view=True)
+    """Read all exposed parameters of a plugin (uses TouchOSC silently when connected, else Controls view AX)."""
+    from .routes import RouteResult, dispatch_route
 
-    _, app_el = _get_logic_app(activate=False)
-    p_wins = _get_plugin_windows(app_el)
-    if not p_wins:
-        raise RuntimeError("No open plugin window found. Pass track_name and slot_or_name to open one.")
-    win = p_wins[0]
-    _switch_to_controls_view(win)
-    meta = _plugin_window_meta(win)
-    raw_params = _parse_controls_rows(win)
-    return {
-        "track": meta["window_title"],
-        "plugin_name": meta["plugin_name"],
-        "view": meta["view"],
-        "bypassed": meta["bypassed"],
-        "param_count": len(raw_params),
-        "params": [
-            {
-                "name": p["name"],
-                "role": p["role"],
-                "value": p["value"],
-                "value_description": p["value_description"],
-                "min": p["min"],
-                "max": p["max"],
-            }
-            for p in raw_params
-        ],
-    }
+    def _via_osc() -> RouteResult:
+        if track_name is None or slot_or_name is None:
+            return RouteResult(route="osc", status="not_applicable", sent=False, detail="track_name and slot_or_name required for OSC")
+        ctrl = _osc_controller_or_none()
+        if ctrl is None:
+            return RouteResult(route="osc", status="not_applicable", sent=False, detail="OSC surface inactive")
+        return ctrl.get_plugin_params(track_name, slot_or_name)
+
+    def _via_ax() -> RouteResult:
+        if track_name is not None and slot_or_name is not None:
+            closed = close_plugin_windows()
+            if closed.get("closed_count"):
+                time.sleep(0.25)
+            open_plugin(track_name, slot_or_name, controls_view=True)
+
+        _, app_el = _get_logic_app(activate=False)
+        p_wins = _get_plugin_windows(app_el)
+        if not p_wins:
+            raise RuntimeError("No open plugin window found. Pass track_name and slot_or_name to open one.")
+        win = p_wins[0]
+        _switch_to_controls_view(win)
+        meta = _plugin_window_meta(win)
+        raw_params = _parse_controls_rows(win)
+        return RouteResult(
+            route="ax_window",
+            status="confirmed",
+            sent=False,
+            data={
+                "track": meta["window_title"],
+                "plugin_name": meta["plugin_name"],
+                "view": meta["view"],
+                "bypassed": meta["bypassed"],
+                "param_count": len(raw_params),
+                "params": [
+                    {
+                        "name": p["name"],
+                        "role": p["role"],
+                        "value": p["value"],
+                        "value_description": p["value_description"],
+                        "min": p["min"],
+                        "max": p["max"],
+                    }
+                    for p in raw_params
+                ],
+            },
+        )
+
+    return dispatch_route("plugin.get_params", {"osc": _via_osc, "ax_window": _via_ax}).data
 
 
 def _open_popup_menu_for_control(app_el: Any, win: Any, ctrl: Any) -> Any | None:
@@ -801,7 +889,7 @@ def set_plugin_param(
     slot_or_name: str | int | None = None,
     value_display: str | float | None = None,
 ) -> dict[str, Any]:
-    """Set a plugin parameter in Controls view via native Accessibility (zero keystrokes) and verify readback.
+    """Set a plugin parameter (uses TouchOSC silently when connected, else Controls view AX) and verify readback.
 
     For AXSlider (including 0-10000 UAD sliders), pass either:
     - raw numeric value (legacy/raw mode), OR
@@ -810,6 +898,48 @@ def set_plugin_param(
     """
     if value is None and value_display is None:
         raise ValueError("Pass either value or value_display")
+
+    from .routes import RouteResult, dispatch_route
+
+    def _via_osc() -> RouteResult:
+        if track_name is None or slot_or_name is None:
+            return RouteResult(route="osc", status="not_applicable", sent=False, detail="track_name and slot_or_name required for OSC")
+        ctrl = _osc_controller_or_none()
+        if ctrl is None:
+            return RouteResult(route="osc", status="not_applicable", sent=False, detail="OSC surface inactive")
+        return ctrl.set_plugin_param(
+            track_name,
+            slot_or_name,
+            param_name,
+            value=value,
+            value_display=value_display,
+        )
+
+    def _via_ax() -> RouteResult:
+        data = _set_plugin_param_ax(
+            param_name=param_name,
+            value=value,
+            track_name=track_name,
+            slot_or_name=slot_or_name,
+            value_display=value_display,
+        )
+        return RouteResult(
+            route="ax_window",
+            status="confirmed" if data.get("verified", True) else "unverified",
+            sent=True,
+            data=data,
+        )
+
+    return dispatch_route("plugin.set_param", {"osc": _via_osc, "ax_window": _via_ax}).data
+
+
+def _set_plugin_param_ax(
+    param_name: str,
+    value: str | float | bool | None = None,
+    track_name: str | None = None,
+    slot_or_name: str | int | None = None,
+    value_display: str | float | None = None,
+) -> dict[str, Any]:
 
     if track_name is not None and slot_or_name is not None:
         open_plugin(track_name, slot_or_name, controls_view=True)
@@ -943,13 +1073,39 @@ def toggle_plugin_bypass(
     slot_or_name: str | int,
     bypassed: bool | None = None,
 ) -> dict[str, Any]:
-    """Set or toggle bypass on exactly one Audio FX insert slot via Mixer AX (zero keystrokes).
+    """Set or toggle bypass on exactly one Audio FX insert slot (TouchOSC silently when connected, else Mixer AX).
 
     Refuses Master and ambiguous track or plugin names, snapshots the entire insert chain,
     and verifies ONLY the targeted slot changed.
     """
     if track_name.strip().lower() == "master":
         raise ValueError("Master is strictly read-only")
+
+    from .routes import RouteResult, dispatch_route
+
+    def _via_osc() -> RouteResult:
+        ctrl = _osc_controller_or_none()
+        if ctrl is None:
+            return RouteResult(route="osc", status="not_applicable", sent=False, detail="OSC surface inactive")
+        return ctrl.toggle_plugin_bypass(track_name, slot_or_name, bypassed=bypassed)
+
+    def _via_ax() -> RouteResult:
+        data = _toggle_plugin_bypass_ax(track_name, slot_or_name, bypassed=bypassed)
+        return RouteResult(
+            route="ax_window",
+            status="confirmed" if data.get("verified") else "unverified",
+            sent=True,
+            data=data,
+        )
+
+    return dispatch_route("plugin.toggle_bypass", {"osc": _via_osc, "ax_window": _via_ax}).data
+
+
+def _toggle_plugin_bypass_ax(
+    track_name: str,
+    slot_or_name: str | int,
+    bypassed: bool | None = None,
+) -> dict[str, Any]:
     _, app_el = _get_logic_app(activate=True)
     strip, matched = _find_channel_strip(app_el, track_name, strict=True)
     slots = _get_strip_plugins(strip)
@@ -1537,3 +1693,72 @@ def remove_plugin(track_name: str, slot_or_name: str | int) -> dict:
         out["error"] = error
         out["verified"] = False
     return out
+
+
+def get_channel_eq_band(track_name: str, band: str) -> dict[str, Any]:
+    """Read a Channel EQ band's Frequency, Q, and Gain (TouchOSC page 4 silently when connected, else AX Controls view).
+
+    Not yet live-verified.
+    """
+    from .routes import RouteResult, dispatch_route
+
+    def _via_osc() -> RouteResult:
+        ctrl = _osc_controller_or_none()
+        if ctrl is None:
+            return RouteResult(route="osc", status="not_applicable", sent=False, detail="OSC surface inactive")
+        return ctrl.get_channel_eq_band(track_name, band)
+
+    def _via_ax() -> RouteResult:
+        data = get_plugin_params(track_name=track_name, slot_or_name="Channel EQ")
+        q = band.strip().lower()
+        matching = [p for p in data.get("params", []) if q in str(p.get("name", "")).lower()]
+        return RouteResult(
+            route="ax_window",
+            status="confirmed",
+            sent=False,
+            data={"track": data.get("track", track_name), "band": band, "parameters": matching},
+        )
+
+    return dispatch_route("eq.get_band", {"osc": _via_osc, "ax_window": _via_ax}).data
+
+
+def set_channel_eq_band(
+    track_name: str,
+    band: str,
+    parameter: str,
+    value: float | None = None,
+    value_display: str | float | None = None,
+) -> dict[str, Any]:
+    """Set a Channel EQ band parameter (Frequency, Q, or Gain) via TouchOSC page 4 silently or AX fallback.
+
+    Not yet live-verified.
+    """
+    if track_name.strip().lower() == "master":
+        raise ValueError("Master is strictly read-only")
+    from .routes import RouteResult, dispatch_route
+
+    def _via_osc() -> RouteResult:
+        ctrl = _osc_controller_or_none()
+        if ctrl is None:
+            return RouteResult(route="osc", status="not_applicable", sent=False, detail="OSC surface inactive")
+        return ctrl.set_channel_eq_band(
+            track_name, band, parameter, value=value, value_display=value_display
+        )
+
+    def _via_ax() -> RouteResult:
+        param_query = f"{band} {parameter}".strip()
+        data = _set_plugin_param_ax(
+            param_name=param_query,
+            value=value,
+            track_name=track_name,
+            slot_or_name="Channel EQ",
+            value_display=value_display,
+        )
+        return RouteResult(
+            route="ax_window",
+            status="confirmed" if data.get("verified", True) else "unverified",
+            sent=True,
+            data=data,
+        )
+
+    return dispatch_route("eq.set_band", {"osc": _via_osc, "ax_window": _via_ax}).data
