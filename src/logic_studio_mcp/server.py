@@ -1070,6 +1070,79 @@ def create_markers_from_map(items: list[dict[str, Any]], confirm: bool = True) -
     return _f(items=items, confirm=confirm)
 
 
+# --- take extraction tools ---
+@mcp.tool()
+def extract_take_audio(
+    start_bar: int,
+    end_bar: int,
+    output_dir: str,
+    source_project_path: str | None = None,
+    pre_roll_bars: int = 1,
+    post_roll_bars: int = 1,
+    tracks: list[str] | None = None,
+    method: str = "auto",
+    exported_dir: str | None = None,
+    exported_start_bar: int = 1,
+    bpm: float | None = None,
+    confirm: bool = False,
+) -> dict[str, Any]:
+    """Write one WAV per track for a take's bar range plus pre/post-roll (phase 1 of extract_take_to_new_project).
+
+    start_bar is inclusive, end_bar is exclusive (cycle end). All outputs start at the same sample, have the
+    same length, and keep the source sample rate, bit depth and channel count. method: auto | files | slice |
+    export. auto uses exported_dir when given, else slices the source files when each track has exactly one
+    file starting at bar 1, else plans Logic's export of the cycle range (export_all_tracks), which drives the
+    open project. Reports per-track RMS, silence and an alignment check. Dry run unless confirm=True.
+    Not yet live-verified.
+    """
+    from .extract_take import extract_take_audio as _f
+
+    return _f(start_bar=start_bar, end_bar=end_bar, output_dir=output_dir, source_project_path=source_project_path,
+              pre_roll_bars=pre_roll_bars, post_roll_bars=post_roll_bars, tracks=tracks, method=method,
+              exported_dir=exported_dir, exported_start_bar=exported_start_bar, bpm=bpm, confirm=confirm)
+
+
+@mcp.tool()
+def extract_take_to_new_project(
+    start_bar: int,
+    end_bar: int,
+    new_project_path: str,
+    template: str | None = None,
+    pre_roll_bars: int = 1,
+    post_roll_bars: int = 1,
+    source_project_path: str | None = None,
+    tracks: list[str] | None = None,
+    keep_inputs: bool = True,
+    confirm: bool = False,
+    method: str = "auto",
+    exported_dir: str | None = None,
+    exported_start_bar: int = 1,
+    bpm: float | None = None,
+    name_map: dict[str, str] | None = None,
+    target_track_names: list[str] | None = None,
+    save_new: bool = False,
+    allow_closing_dirty: bool = False,
+) -> dict[str, Any]:
+    """Move one take (bar range plus pre/post-roll) into a new project made from a copy of a template.
+
+    Copies the template (default from local config) to new_project_path, never modifying the template;
+    writes the per-track WAVs into the new project's Media/Extracted Take folder; opens the new project;
+    imports each WAV at bar 1 onto the matching track (alias table, exact, compact, fuzzy; creates a track
+    only if nothing matches); records inputs with get_track_io before and after and restores any that
+    changed when keep_inputs=True. The source project is never saved; it is closed without saving only if
+    it has no unsaved changes or allow_closing_dirty=True. Saves the new project only if save_new=True.
+    Dry run unless confirm=True. Not yet live-verified.
+    """
+    from .extract_take import extract_take_to_new_project as _f
+
+    return _f(start_bar=start_bar, end_bar=end_bar, new_project_path=new_project_path, template=template,
+              pre_roll_bars=pre_roll_bars, post_roll_bars=post_roll_bars, source_project_path=source_project_path,
+              tracks=tracks, keep_inputs=keep_inputs, confirm=confirm, method=method, exported_dir=exported_dir,
+              exported_start_bar=exported_start_bar, bpm=bpm, name_map=name_map,
+              target_track_names=target_track_names, save_new=save_new, allow_closing_dirty=allow_closing_dirty)
+# --- end take extraction tools ---
+
+
 @mcp.tool()
 async def reload_server(ctx: Context = None) -> dict[str, Any]:
     """Reload the server's Python code without restarting the server or reconnecting MIDI. Call after editing code. If an edit is broken, the previous tools remain active and the errors are returned."""

@@ -128,6 +128,7 @@ These tools are implemented and unit-tested offline, but have not been verified 
 - `mix_to_template`
 - `create_marker`, `rename_marker`, `edit_marker`, `delete_marker`, `delete_markers`, `create_markers_from_map`
 - `track_mapping` with `create_markers=True`, which now creates markers through `create_markers_from_map`
+- `extract_take_audio`, `extract_take_to_new_project`
 
 Things to check when verifying them live, on a scratch project only:
 - Template creation: whether Edit > Select > All selects regions in the Tracks area, whether Edit > Delete removes them, and the layout of the File > Save as Template dialog.
@@ -148,3 +149,5 @@ Added to the live-unverified list (see `docs/UI_PARITY.md`):
 - `list_undo_history`
 
 When verifying them live, on a scratch project only, check: that the Input/Output slot buttons open their menus with `AXPress`; that submenu children are exposed (or need `probe_submenus` hovering); that the open and save panels let a file or folder be chosen through a text field or browser row without keystrokes; and the exact menu titles for import, export and channel strip settings.
+
+When verifying take extraction live, on a scratch project only, check: that `export_all_tracks` with a bar range writes files that start exactly at the cycle start and have the cycle length, and how the exported files are named; that importing a WAV at bar 1 lands exactly on bar 1 and does not change the track's input; and that closing the previous project behaves as planned when it has unsaved changes.
