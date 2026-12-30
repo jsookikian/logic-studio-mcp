@@ -247,9 +247,35 @@ def _config() -> dict[str, Any]:
     return _check("config.file", PASS, "No local config file; defaults are used (optional).")
 
 
+def _mcu_daemon() -> dict[str, Any]:
+    from .mcu_daemon import daemon_status, inspect_cs_prefs
+    st = daemon_status()
+    cs = inspect_cs_prefs()
+    dups = int(cs.get("mackie_duplicates", 0))
+    if st.get("running") and dups == 0:
+        return _check(
+            "mcu_daemon", PASS,
+            f"MCU daemon running pid={st.get('pid')} uids=({hex(st.get('dest_uid', 0))},{hex(st.get('src_uid', 0))}) rx={st.get('rx_count', 0)} touchosc={cs.get('has_touchosc')}",
+            details={"daemon": st, "control_surfaces": cs},
+        )
+    if dups > 0:
+        return _check(
+            "mcu_daemon", WARN,
+            f"Duplicate Mackie Control #2 surfaces detected ({dups}); daemon running={st.get('running')}",
+            remediation="Run recover_connections(auto_fix=True) or repair_control_surfaces()",
+            details={"daemon": st, "control_surfaces": cs},
+        )
+    return _check(
+        "mcu_daemon", WARN,
+        f"MCU port daemon not running yet (starts automatically on first MCU call; stale_pid={st.get('stale_pid')})",
+        remediation="Run recover_connections(auto_fix=True) to start the persistent MCU daemon",
+        details={"daemon": st, "control_surfaces": cs},
+    )
+
+
 CHECKS: list[Callable[[], dict[str, Any]]] = [
     _macos_version, _logic_version, _logic_running, _accessibility, _automation, _screen_recording,
-    _midi_port, _mcu_surface, _ua_engine, _python_deps, _config,
+    _midi_port, _mcu_daemon, _mcu_surface, _ua_engine, _python_deps, _config,
 ]
 
 

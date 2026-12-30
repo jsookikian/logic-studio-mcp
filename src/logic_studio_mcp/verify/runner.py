@@ -728,6 +728,14 @@ def run(options: Any) -> tuple[int, dict[str, Any]]:
             write_reports(run_dir, report)
         return code, report
 
+    # Start cautiously: run read-only preflight + safe auto-recovery before touching Logic
+    if not getattr(options, "list", False):
+        try:
+            from ..mcu_daemon import recover_connections as _recover_connections
+            report["preflight_recovery"] = _recover_connections(auto_fix=True)
+        except Exception as _exc:
+            report["preflight_recovery"] = {"ok": False, "error": str(_exc)}
+
     if cov["missing"]:
         print("COVERAGE FAILURE: registered tools without a verification case:")
         for t in cov["missing"]:
@@ -914,6 +922,19 @@ def run(options: Any) -> tuple[int, dict[str, Any]]:
                 exit_code = 1
     finally:
         live_log.phase('teardown')
+        # Fail neatly: dismiss any stray Logic sheets/dialogs via safe AX cancel (zero keystrokes)
+        try:
+            from .. import ax as _ax
+            _app = _ax.logic_app()
+            for _w in _ax.children(_app):
+                for _c in _ax.children(_w):
+                    if _ax.role(_c) in ("AXSheet", "AXDialog"):
+                        for _b in _ax.walk(_c, max_depth=4):
+                            if _ax.role(_b) == "AXButton" and (_ax.title(_b) or "").strip() in ("Cancel", "Close", "Don't Save"):
+                                _ax.press(_b)
+                                break
+        except Exception:
+            pass
         live_log.close()
         if pool is not None:
             pool.shutdown(wait=False)

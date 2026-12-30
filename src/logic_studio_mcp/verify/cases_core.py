@@ -343,3 +343,13 @@ def c_repair_control_surfaces(ctx: Ctx) -> None:
     check(int(res.get("duplicates_found", -1)) == 0, f"expected 0 duplicate Mackie Control #2 surfaces, got {res.get('duplicates_found')}")
     kept = res.get("kept_devices") or []
     check(any("Mackie Control" in d for d in kept), f"Mackie Control not found in kept_devices: {kept}")
+
+
+@case("recover_connections", order=13)
+def c_recover_connections(ctx: Ctx) -> None:
+    res = ctx.call("recover_connections", auto_fix=True)
+    ctx.note("recover_connections", res)
+    check(res.get("ok") is True, f"recover_connections not ok: {res}")
+    cs = res.get("control_surfaces") or {}
+    check(int(cs.get("mackie_duplicates", 0)) == 0, f"duplicate Mackie surfaces remain: {cs}")
+    check(bool((res.get("daemon") or {}).get("running")), f"MCU daemon not running: {res.get('daemon')}")

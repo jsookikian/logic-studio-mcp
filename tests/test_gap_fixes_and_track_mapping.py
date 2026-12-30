@@ -119,6 +119,8 @@ class TestSliderScalingAndMenuPaths(unittest.TestCase):
 class TestMcuGuards(unittest.TestCase):
     def test_refuses_empty_channel(self) -> None:
         m = mcu_mod.LogicMcu("LogicMCP")
+        m._use_daemon = False
+        m.state.rx_count = 1
         fake_st = {"channels": [{"channel": i + 1, "name": "Kick" if i == 0 else ""} for i in range(8)]}
         with mock.patch.object(m, "ensure_synced"), mock.patch.object(m, "get_mixer_state", return_value=fake_st):
             with self.assertRaises(ValueError):
@@ -126,6 +128,8 @@ class TestMcuGuards(unittest.TestCase):
 
     def test_flags_unexpected_track_count_change(self) -> None:
         m = mcu_mod.LogicMcu("LogicMCP")
+        m._use_daemon = False
+        m.state.rx_count = 1
         fake_st = {"channels": [{"channel": 1, "name": "Kick", "fader_db": -6.0}] + [{"channel": i, "name": ""} for i in range(2, 9)]}
         with (
             mock.patch.object(m, "ensure_synced"),

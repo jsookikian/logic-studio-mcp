@@ -270,6 +270,13 @@ def repair_control_surfaces(dry_run: bool = False) -> dict[str, Any]:
     from .doctor import repair_control_surfaces as _repair_cs
     return _repair_cs(dry_run=dry_run)
 
+
+@mcp.tool()
+def recover_connections(auto_fix: bool = True) -> dict[str, Any]:
+    """Start-cautiously preflight and safe auto-recovery for MCU daemon, control surfaces, and OSC."""
+    from .mcu_daemon import recover_connections as _recover
+    return _recover(auto_fix=auto_fix)
+
 @mcp.tool()
 def transport(action: str) -> dict[str, Any]:
     """Control Logic Pro transport: 'play', 'stop', 'cycle', or 'record'."""

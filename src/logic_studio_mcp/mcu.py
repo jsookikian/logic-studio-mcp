@@ -4,6 +4,7 @@ from __future__ import annotations
 from . import log as _log
 
 import json
+import os
 import math
 import threading
 import time
@@ -145,7 +146,7 @@ def _count_logic_tracks(timeout_s: float = 1.5) -> int | None:
 
 
 class LogicMcu:
-    """Thread-safe virtual Mackie Control connection to Logic Pro over 'LogicMCP'."""
+    """Thread-safe Mackie Control client talking to the persistent CoreMIDI MCU port daemon."""
 
     def __init__(self, port_name: str = "LogicMCP") -> None:
         self.port_name = port_name
@@ -155,8 +156,50 @@ class LogicMcu:
         self._midi_in: rtmidi.MidiIn | None = None
         self._midi_out: rtmidi.MidiOut | None = None
         self._connected = False
+        self._use_daemon = os.environ.get("LOGIC_MCP_MCU_DIRECT", "").strip().lower() not in ("1", "true", "yes")
+
+    def _apply_daemon_state(self, st: dict[str, Any]) -> None:
+        if not st:
+            return
+        with self._lock:
+            r1 = str(st.get("lcd_row1") or "").encode("ascii", errors="replace").ljust(LCD_WIDTH, b" ")[:LCD_WIDTH]
+            r2 = str(st.get("lcd_row2") or "").encode("ascii", errors="replace").ljust(LCD_WIDTH, b" ")[:LCD_WIDTH]
+            self.state.lcd[:LCD_WIDTH] = r1
+            self.state.lcd[LCD_WIDTH:] = r2
+            faders = st.get("faders")
+            if isinstance(faders, list) and len(faders) == 9:
+                self.state.faders = [int(x) for x in faders]
+            vpot = st.get("vpot_pos")
+            if isinstance(vpot, list) and len(vpot) == 8:
+                self.state.vpot_pos = [int(x) for x in vpot]
+            leds = st.get("leds")
+            if isinstance(leds, dict):
+                self.state.leds = {int(k): bool(v) for k, v in leds.items()}
+            td = st.get("time_digits")
+            if isinstance(td, list) and len(td) == 10:
+                self.state.time_digits = [str(x) for x in td]
+            tdots = st.get("time_dots")
+            if isinstance(tdots, list) and len(tdots) == 10:
+                self.state.time_dots = [bool(x) for x in tdots]
+            self.state.rx_count = int(st.get("rx_count", self.state.rx_count))
+            self.state.last_rx_time = float(st.get("last_rx_time", self.state.last_rx_time))
+            self.state.handshake_seen = bool(st.get("handshake_seen", self.state.handshake_seen))
+
+    def _pull_daemon_state(self) -> None:
+        if not self._use_daemon:
+            return
+        from .mcu_daemon import daemon_rpc
+        resp = daemon_rpc({"cmd": "state"})
+        if resp.get("ok") and isinstance(resp.get("state"), dict):
+            self._apply_daemon_state(resp["state"])
 
     def connect(self) -> None:
+        if self._use_daemon:
+            from .mcu_daemon import ensure_daemon_running
+            ensure_daemon_running()
+            self._connected = True
+            self._pull_daemon_state()
+            return
         with self._lock:
             if self._connected:
                 return
@@ -171,6 +214,9 @@ class LogicMcu:
             self._connected = True
 
     def close(self) -> None:
+        if self._use_daemon:
+            self._connected = False
+            return
         with self._lock:
             if self._midi_in is not None:
                 try:
@@ -187,8 +233,24 @@ class LogicMcu:
                 self._midi_out = None
             self._connected = False
 
+    def _assert_handshake_ready(self) -> None:
+        """Start-cautiously guard: refuse MCU writes until handshake/feedback is confirmed."""
+        if self._use_daemon:
+            self._pull_daemon_state()
+        if self.state.rx_count <= 0:
+            self.ensure_synced(timeout_s=1.2)
+        if self.state.rx_count <= 0:
+            raise RuntimeError(
+                "MCU handshake/feedback not ready (rx_count=0); refusing to send blind MCU write. "
+                "Run recover_connections() or check Logic Pro Control Surface Setup."
+            )
+
     @_log.traced("mcu", "mcu.send", args=(0,), method=True)
     def _send(self, data: bytes) -> None:
+        if self._use_daemon:
+            from .mcu_daemon import daemon_rpc
+            daemon_rpc({"cmd": "send", "hex": bytes(data).hex()})
+            return
         if self._midi_out is not None:
             self._midi_out.send_message(list(data))
 
@@ -247,6 +309,12 @@ class LogicMcu:
 
     def ensure_synced(self, timeout_s: float = 2.0) -> None:
         self.connect()
+        if self._use_daemon:
+            from .mcu_daemon import daemon_rpc
+            resp = daemon_rpc({"cmd": "ensure_synced", "timeout_s": timeout_s}, timeout_s=max(4.0, timeout_s + 2.0))
+            if resp.get("ok") and isinstance(resp.get("state"), dict):
+                self._apply_daemon_state(resp["state"])
+            return
         deadline = time.time() + timeout_s
         while time.time() < deadline:
             with self._lock:
@@ -257,6 +325,8 @@ class LogicMcu:
 
     def get_mixer_state(self, wait_s: float = 1.8) -> dict[str, Any]:
         self.ensure_synced(timeout_s=wait_s)
+        if self._use_daemon:
+            self._pull_daemon_state()
         with self._lock:
             row1, row2 = self.state.lcd_rows()
             strips = []
@@ -325,6 +395,7 @@ class LogicMcu:
     def set_fader_db(self, channel: int, db: float) -> dict[str, Any]:
         idx = self._validate_channel(channel)
         self.ensure_synced()
+        self._assert_handshake_ready()
         pre_st = self.get_mixer_state(wait_s=0.3)
         self._assert_assigned_channel(idx, pre_st)
         count_before = _count_logic_tracks()
@@ -366,14 +437,24 @@ class LogicMcu:
         self.ensure_synced()
         pre_st = self.get_mixer_state(wait_s=0.25)
         self._assert_assigned_channel(idx, pre_st)
-        # Ensure 8-channel Pan mode is active WITHOUT toggling into single-track Pan/Surround mode!
+        self._assert_handshake_ready()
+        # Ensure 8-channel Pan mode with numeric row-2 values WITHOUT toggling into single-track Pan/Surround!
         if pre_st["channels"][idx].get("pan") is None:
-            self._send_button(Note.PAN)
-            time.sleep(0.15)
-            chk = self.get_mixer_state(wait_s=0.1)
-            if chk["channels"][idx].get("pan") is None and "pan/surround" in chk.get("lcd_row1", "").lower():
+            row2_txt = str(pre_st["channels"][idx].get("row2") or "").strip().lower()
+            if row2_txt == "pan":
+                self._send_button(0x34)  # NAME/VALUE -> numeric pan values
+                time.sleep(0.15)
+            else:
                 self._send_button(Note.PAN)
                 time.sleep(0.15)
+                chk = self.get_mixer_state(wait_s=0.1)
+                if chk["channels"][idx].get("pan") is None and "pan/surround" in chk.get("lcd_row1", "").lower():
+                    self._send_button(Note.PAN)
+                    time.sleep(0.15)
+                chk2 = self.get_mixer_state(wait_s=0.1)
+                if chk2["channels"][idx].get("pan") is None and str(chk2["channels"][idx].get("row2") or "").strip().lower() == "pan":
+                    self._send_button(0x34)
+                    time.sleep(0.15)
         for _ in range(10):
             st = self.get_mixer_state(wait_s=0.2)
             cur = st["channels"][idx]["pan"]
@@ -392,6 +473,7 @@ class LogicMcu:
     def set_mute(self, channel: int, mute: bool) -> dict[str, Any]:
         idx = self._validate_channel(channel)
         self.ensure_synced()
+        self._assert_handshake_ready()
         with self._lock:
             cur = bool(self.state.leds.get(Note.MUTE + idx, False))
         if cur != mute:
@@ -403,6 +485,7 @@ class LogicMcu:
     def set_solo(self, channel: int, solo: bool) -> dict[str, Any]:
         idx = self._validate_channel(channel)
         self.ensure_synced()
+        self._assert_handshake_ready()
         with self._lock:
             cur = bool(self.state.leds.get(Note.SOLO + idx, False))
         if cur != solo:
@@ -432,6 +515,7 @@ class LogicMcu:
 
     def bank_channels(self, direction: str, step: int = 8) -> dict[str, Any]:
         self.ensure_synced()
+        self._assert_handshake_ready()
         d = direction.lower()
         if d not in ("left", "right"):
             raise ValueError("direction must be 'left' or 'right'")
