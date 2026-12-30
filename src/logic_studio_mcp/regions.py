@@ -259,7 +259,17 @@ def set_cycle_range(start_bar: int, end_bar: int, enabled: bool = True, mcu: Any
     before_enabled = bool(_attr(cycle_cb, "AXValue")) if cycle_cb is not None else None
 
     try:
-        if orig_dm != _L("Custom"):
+        need_custom = orig_dm != _L("Custom")
+        if not need_custom:
+            try:
+                _find_cycle_locators(lcd)
+            except RuntimeError:
+                need_custom = True
+        if need_custom:
+            # Re-selecting Custom (or briefly toggling Cycle when already Custom) forces Logic to materialize Cycle Locators
+            if orig_dm == _L("Custom") and cycle_cb is not None and not before_enabled:
+                _press(cycle_cb)
+                time.sleep(0.15)
             _set_display_mode(lcd, _L("Custom"))
             for _ in range(15):
                 time.sleep(0.1)
@@ -636,11 +646,50 @@ def _lane_name(desc: str) -> str:
 
 
 def _track_lanes(app_el: Any) -> list[tuple[str, Any]]:
-    out = []
+    # Logic 11.2.2 corrupts AXLayoutArea.AXDescription (stride-2 / empty) when Track Stacks
+    # or extra tracks are present, whereas each lane's AXPosition.y matches its exact track
+    # header's AXPosition.y to the pixel. Match by Y first, falling back to AXDescription.
+    hdr_rows: list[tuple[float, float, str]] = []
+    try:
+        from .appearance import _track_headers as _app_track_headers
+        for h in _app_track_headers(app_el):
+            desc = str(_attr(h, "AXDescription") or "")
+            nm = _lane_name(desc)
+            pos = _attr(h, "AXPosition")
+            sz = _attr(h, "AXSize")
+            if pos is not None:
+                ok_p, pt = AS.AXValueGetValue(pos, AS.kAXValueCGPointType, None)
+                ok_s, s = AS.AXValueGetValue(sz, AS.kAXValueCGSizeType, None) if sz is not None else (False, None)
+                if ok_p:
+                    hy = float(pt.y)
+                    hh = float(s.height) if (ok_s and s.height > 0) else 60.0
+                    hdr_rows.append((hy, hy + hh, nm))
+    except Exception:
+        hdr_rows = []
+
+    out: list[tuple[str, Any]] = []
     for la in _children(_tracks_contents(app_el)):
         if _attr(la, "AXRole") != "AXLayoutArea":
             continue
-        out.append((_lane_name(str(_attr(la, "AXDescription") or "")), la))
+        matched_name: str | None = None
+        if hdr_rows:
+            pos = _attr(la, "AXPosition")
+            if pos is not None:
+                ok_p, pt = AS.AXValueGetValue(pos, AS.kAXValueCGPointType, None)
+                if ok_p:
+                    ly = float(pt.y)
+                    # Exact or within header vertical band
+                    best: tuple[float, str] | None = None
+                    for hy, hy_end, nm in hdr_rows:
+                        if hy - 4.0 <= ly < hy_end - 2.0:
+                            dist = abs(ly - hy)
+                            if best is None or dist < best[0]:
+                                best = (dist, nm)
+                    if best is not None:
+                        matched_name = best[1]
+        if matched_name is None:
+            matched_name = _lane_name(str(_attr(la, "AXDescription") or ""))
+        out.append((matched_name, la))
     return out
 
 

@@ -1030,6 +1030,13 @@ def run(options: Any) -> tuple[int, dict[str, Any]]:
     master0 = _master_raw()
     report["master_before"] = master0
     fixtures: dict[str, Any] = {}
+    # Ensure transport is stopped before running cases (playing transport breaks set_playhead & File > Import)
+    try:
+        from ..server import transport as _srv_transport
+        _srv_transport("stop")
+        time.sleep(0.15)
+    except Exception:
+        pass
     fixture_status: dict[str, Any] = {}
     results_by_tool: dict[str, dict[str, Any]] = {}
     exit_code = 0
@@ -1069,8 +1076,18 @@ def run(options: Any) -> tuple[int, dict[str, Any]]:
                 r = _run_with_timeout((tool, str(run_dir), str(scratch), fixtures, fixture_status, str(out)), timeout)
                 fixtures.update(r.pop("fixtures", {}) or {})
                 fixture_status.update(r.pop("fixture_status", {}) or {})
+                if len(logic_sel) > 5 and fixture_status.get("region", {}).get("ok") is False:
+                    report["cases"].append(r)
+                    live_log.case_end(r)
+                    report["aborted"] = f"region fixture failed (aborting early to avoid cascade): {fixture_status['region'].get('reason')}"
+                    break
             else:
                 r = run_case_inproc(tool, case, tools, run_dir, scratch, fixtures, fixture_status, timeout, on_step=live_log.step)
+                if len(logic_sel) > 5 and fixture_status.get("region", {}).get("ok") is False:
+                    report["cases"].append(r)
+                    live_log.case_end(r)
+                    report["aborted"] = f"region fixture failed (aborting early to avoid cascade): {fixture_status['region'].get('reason')}"
+                    break
                 if tool == "reload_server":
                     tools.clear()
                     tools.update(registered_tools())

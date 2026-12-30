@@ -662,21 +662,25 @@ def import_audio_file(path: str, track_name: str | None = None, bar: int | None 
         return {"ok": True, "dry_run": True, "plan": plan, "live_verified": LIVE_VERIFIED}
     b, _app_el = _app()
     result: dict[str, Any] = {"dry_run": False, "plan": plan, "live_verified": LIVE_VERIFIED}
-    if track_name:
-        from .architecture import _select_headers
-        result["selected"] = _select_headers(b.app, [track_name])
-    if bar is not None:
-        from .regions import set_playhead
-        result["playhead"] = set_playhead(int(bar), int(beat))
-    before = _regions_on_track(track_name)
     try:
-        from .mcu import get_mcu_state, transport as _mcu_transport
+        from .server import get_mcu_state, transport as _mcu_transport
         st = get_mcu_state()
         if (st.get("transport") or {}).get("playing"):
             _mcu_transport("stop")
             b.sleep(0.25)
     except Exception:
         pass
+    if track_name:
+        try:
+            from .regions import select_track as _select_track
+            result["selected"] = _select_track(track_name)
+        except Exception:
+            from .architecture import _select_headers
+            result["selected"] = _select_headers(b.app, [track_name])
+    if bar is not None:
+        from .regions import set_playhead
+        result["playhead"] = set_playhead(int(bar), int(beat))
+    before = _regions_on_track(track_name)
     # Ensure main Tracks window is raised so File > Import > Audio File... is enabled
     for _w in (b.attr(b.app, "AXWindows") or []):
         if " - tracks" in str(b.title(_w) or "").lower():

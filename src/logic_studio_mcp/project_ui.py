@@ -543,18 +543,18 @@ def select_track(b: Any, track: str) -> tuple[Any, str]:
     h, nm = matches[0]
     reject_master(nm)
     if [norm(x) for x in selected_tracks()] != [norm(nm)]:
+        parent = b.attr(h, "AXParent")
+        if parent is None:
+            raise RuntimeError("Track header has no parent")
+        b.set_attr(parent, "AXSelectedChildren", [h])
+        b.sleep(0.2)
+    if [norm(x) for x in selected_tracks()] != [norm(nm)]:
         try:
             from .regions import select_track as _regions_select_track
             _regions_select_track(nm)
             b.sleep(0.1)
         except Exception:
             pass
-    if [norm(x) for x in selected_tracks()] != [norm(nm)]:
-        parent = b.attr(h, "AXParent")
-        if parent is None:
-            raise RuntimeError("Track header has no parent")
-        b.set_attr(parent, "AXSelectedChildren", [h])
-        b.sleep(0.2)
     if [norm(x) for x in selected_tracks()] != [norm(nm)]:
         raise RuntimeError(f"Could not select only track {nm!r}; nothing else was done")
     return h, nm
