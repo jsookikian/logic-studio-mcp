@@ -1348,7 +1348,7 @@ def _apply(operation: str, kind: str, bar: int, beat: int, value: Any, confirm: 
             and (
                 (plan["action"] == "create" and before_hit is None)
                 or (
-                    plan["action"] == "replace"
+                    plan["action"] in ("edit", "replace")
                     and (before_hit is None or not same_value(kind, before_hit["value"], plan["value"]))
                 )
             )
