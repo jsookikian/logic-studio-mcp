@@ -1624,6 +1624,13 @@ def get_recording_settings() -> dict[str, Any]:
 
 
 @mcp.tool()
+def explain_last_failure(case_name: str | None = None, runs_dir: str | None = None) -> dict[str, Any]:
+    """Read the latest auto failure bundle (trace, AX snapshot, windows, MCU state, and 5-line summary) for self-diagnosis."""
+    from .verify.diagnose import explain_last_failure as _f
+    return _f(case_name=case_name, runs_dir=runs_dir)
+
+
+@mcp.tool()
 def set_count_in(enabled: bool | None=None, duration: str | None=None, confirm: bool=False) -> dict[str, Any]:
     """Turn count-in on/off and/or set its duration ('1 Bar' to '6 Bars', or beats like '2/4', or 'None') via Record > Count-in. Dry run unless confirm=True. Not yet live-verified."""
     from .recording import set_count_in as _f

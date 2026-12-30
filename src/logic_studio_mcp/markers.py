@@ -80,6 +80,10 @@ def list_markers() -> dict[str, Any]:
                                 pos_str = desc
                             elif len_str is None:
                                 len_str = desc
+                    elif r == "AXCell":
+                        desc = str(_attr(e, "AXDescription") or "").strip()
+                        if desc and not POS_RE.match(desc):
+                            texts.append(desc)
                     elif r in ("AXStaticText", "AXTextField"):
                         v = str(_attr(e, "AXValue") or "").strip()
                         if v:

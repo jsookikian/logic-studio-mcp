@@ -13,6 +13,14 @@ class SkipCase(Exception):
     """Raise inside a case to mark it skipped with a reason (e.g. optional hardware absent)."""
 
 
+class BlockedCase(Exception):
+    """Raise when a case cannot run because a prerequisite tool failed."""
+
+    def __init__(self, reason: str, blocked_by: str) -> None:
+        super().__init__(reason)
+        self.blocked_by = blocked_by
+
+
 class VerifyFailure(AssertionError):
     pass
 

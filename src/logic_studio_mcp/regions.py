@@ -521,6 +521,8 @@ def _select_track_header_ax(track_name: str) -> dict[str, Any]:
             _press(target_item)
             time.sleep(0.12)
             selected = bool(_attr(target_item, "AXSelected"))
+    from . import log as _log_d
+    _log_d.decision("track.select_header", f"select header {matched_name!r} -> {selected}", route="ax", chosen="quartz_click" if selected else "failed", expected=True, observed=selected)
     return {"track": matched_name, "verified": selected}
 
 

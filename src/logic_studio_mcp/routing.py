@@ -1355,6 +1355,8 @@ def set_inspector_fader_db(track_name: str, db: float) -> dict[str, Any]:
         time.sleep(0.05)
 
     got = read_db()
+    from . import log as _log_d
+    _log_d.decision("inspector.set_fader_db", f"fader {matched!r} -> {got} dB (want {target})", route="ax", chosen="ax_inspector", expected=target, observed=got)
     return {"track": matched, "fader_db": got, "requested_db": float(db), "route": "ax_inspector", "verified": got is not None and abs(got - target) <= 0.3}
 
 
@@ -1380,6 +1382,8 @@ def set_inspector_pan(track_name: str, pan: int) -> dict[str, Any]:
     time.sleep(0.05)
     v = _attr(sl, "AXValue")
     got = int(round(float(v))) if v is not None else None
+    from . import log as _log_d
+    _log_d.decision("inspector.set_pan", f"pan {matched!r} -> {got} (want {target})", route="ax", chosen="ax_inspector", expected=target, observed=got)
     return {"track": matched, "pan": got, "requested_pan": target, "route": "ax_inspector", "verified": got is not None and abs(got - target) <= 2}
 
 

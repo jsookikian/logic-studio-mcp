@@ -136,3 +136,21 @@ def c_apollo_mon(ctx: Ctx) -> None:
     ctx.note("monitor", res)
     check(isinstance(res, dict) and res.get("connected") is True, f"monitor state not connected: {res}")
     check(res.get("read_only") in (True, None), "monitor state not marked read-only")
+
+
+@case("explain_last_failure", order=4)
+def c_explain_last_failure(ctx: Ctx) -> None:
+    from .diagnose import write_failure_bundle
+    tmp_runs = ctx.path("diag_test_runs")
+    tmp_run = tmp_runs / "20260101-000000"
+    write_failure_bundle(
+        tmp_run,
+        "dummy_case",
+        {"tool": "dummy_case", "status": "fail", "error": "observed 1 != 2", "calls": []},
+        capture_live=False,
+    )
+    res = ctx.call("explain_last_failure", case_name="dummy_case", runs_dir=str(tmp_runs))
+    ctx.note("bundle", res.get("bundle_dir"))
+    check(res.get("found") is True, f"bundle not found: {res}")
+    check(res.get("case") == "dummy_case", f"unexpected case: {res.get('case')}")
+    check("dummy_case" in str(res.get("summary_md") or ""), "summary_md missing case name")

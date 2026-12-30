@@ -36,7 +36,11 @@ REDACTED = "<redacted>"
 LOGGER_NAME = "logic_studio_mcp"
 logger = logging.getLogger(LOGGER_NAME + ".calls")
 
-LEVELS = {"DEBUG": 10, "INFO": 20, "WARNING": 30, "WARN": 30, "ERROR": 40, "CRITICAL": 50,
+TRACE = 5
+logging.addLevelName(TRACE, "TRACE")
+
+LEVELS = {
+    "TRACE": TRACE,"DEBUG": 10, "INFO": 20, "WARNING": 30, "WARN": 30, "ERROR": 40, "CRITICAL": 50,
           "OFF": 100, "ALL": 0}
 
 
@@ -69,6 +73,7 @@ def _make_state() -> SimpleNamespace:
         config={},
         handlers=[],
         debug=False,
+        trace=False,
         enabled=True,
         level=logging.INFO,
         verifier=None,
@@ -570,6 +575,8 @@ def configure(*, force: bool = False, **overrides: Any) -> dict[str, Any]:
                     h.close()
         handlers: list[logging.Handler] = []
         error = None
+        cfg["level"] = parse_level(cfg["level"])
+        cfg["stderr_level"] = parse_level(cfg["stderr_level"])
         if cfg["level"] < 100:
             try:
                 handlers.append(RotatingJSONHandler(Path(cfg["directory"]) / "server.jsonl",
@@ -589,6 +596,7 @@ def configure(*, force: bool = False, **overrides: Any) -> dict[str, Any]:
         # Avoid duplicate output through the MCP library's root handler.
         root.propagate = False
         S.debug = effective <= logging.DEBUG
+        S.trace = effective <= TRACE
         S.level = effective
         S.enabled = effective < 100
         S.config = cfg
@@ -685,6 +693,46 @@ def route_attempt(operation: str, attempted: list[dict[str, Any]], route: str, r
         _reraise_if_critical(exc)
 
 
+
+def decision(
+    step: str,
+    message: str,
+    *,
+    route: str | None = None,
+    chosen: str | None = None,
+    reason: str | None = None,
+    fallback_from: str | None = None,
+    candidates: list[dict[str, Any]] | None = None,
+    action: str | None = None,
+    ax_error: int | str | None = None,
+    expected: Any = None,
+    observed: Any = None,
+    **extra: Any,
+) -> None:
+    """Emit a semantic decision-point log at DEBUG (route, fallback, top-5 candidates, action+AX err, expected vs observed)."""
+    fields: dict[str, Any] = {"step": step}
+    if route is not None:
+        fields["route"] = _normalize_route(route)
+    if chosen is not None:
+        fields["chosen"] = chosen
+    if reason is not None:
+        fields["reason"] = reason
+    if fallback_from is not None:
+        fields["fallback_from"] = fallback_from
+    if candidates is not None:
+        fields["candidates_count"] = len(candidates)
+        fields["candidates"] = candidates[:5]
+    if action is not None:
+        fields["action"] = action
+    if ax_error is not None:
+        fields["ax_error"] = ax_error
+    if expected is not None:
+        fields["expected"] = expected
+    if observed is not None:
+        fields["observed"] = observed
+    fields.update(extra)
+    emit(logging.DEBUG, "decision", message, **fields)
+
 def _is_timeout(exc: BaseException) -> bool:
     return isinstance(exc, (TimeoutError, subprocess.TimeoutExpired)) or "timeout" in type(exc).__name__.lower()
 
@@ -773,7 +821,7 @@ def traced(route: str, label: str | None = None, *, args: tuple[int, ...] = (),
 def _ax_debug(name: str, t0: float, result: Any) -> None:
     try:
         duration = round((time.perf_counter() - t0) * 1000, 3)
-        emit(logging.DEBUG, "step", f"ax.read {name} {duration:.2f}ms", route="ax", step="ax.read",
+        emit(TRACE, "step", f"ax.read {name} {duration:.2f}ms", route="ax", step="ax.read",
              attribute=str(name), duration_ms=duration, found=result is not None)
     except BaseException as exc:
         _reraise_if_critical(exc)
@@ -789,7 +837,7 @@ def ax_read(fn: Callable[..., Any]) -> Callable[..., Any]:
             c = S.call.get()
             if c is not None:
                 c.routes["ax"] = c.routes.get("ax", 0) + 1
-            if not S.debug:
+            if not S.trace:
                 return fn(self, el, name)
             t0 = time.perf_counter()
             result = fn(self, el, name)
@@ -802,7 +850,7 @@ def ax_read(fn: Callable[..., Any]) -> Callable[..., Any]:
         c = S.call.get()
         if c is not None:
             c.routes["ax"] = c.routes.get("ax", 0) + 1
-        if not S.debug:
+        if not S.trace:
             return fn(el, name)
         t0 = time.perf_counter()
         result = fn(el, name)

@@ -357,7 +357,9 @@ def _navigate_column_view(b: pm.AXBackend, dlg: Any, path: Path) -> bool:
             if candidates:
                 break
             b.sleep(0.25)
+        from . import log as _log_d
         if not candidates:
+            _log_d.decision("open_panel.column_nav", f"segment {part!r} not found in AXBrowser", route="ax", expected=part, observed=None)
             return False
         candidates.sort(key=lambda t: t[0], reverse=True)
         _, chosen, list_parent = candidates[0]
@@ -366,6 +368,7 @@ def _navigate_column_view(b: pm.AXBackend, dlg: Any, path: Path) -> bool:
             err = b.set_attr(list_parent, "AXSelectedChildren", [chosen])
         else:
             err = b.set_attr(chosen, "AXSelected", True)
+        _log_d.decision("open_panel.column_select", f"select {part!r} err={err}", route="ax", action="AXSelectedChildren", ax_error=err, expected=part)
         if err != 0:
             # Final file item in NSBrowser ColumnView can return -25205 on AXSelectedChildren;
             # scroll into view and Quartz-click the visible item so Open imports the file.

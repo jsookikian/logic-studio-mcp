@@ -29,6 +29,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--no-status", action="store_true", help="do not update verify/status.json and docs/TOOL_STATUS.md")
     p.add_argument("--max-run-seconds", type=float, default=3600.0, help="whole-run watchdog limit in seconds (default 3600)")
     p.add_argument("--isolate", action="store_true", help="run each case in a separate subprocess instead of fast in-process batch mode")
+    p.add_argument("--diagnose", metavar="CASE", help="rerun a single case at TRACE level and print its 5-line failure summary.md")
     return p
 
 
@@ -37,7 +38,23 @@ def main(argv: list[str] | None = None) -> int:
     if opts.check_coverage:
         opts.list = True
     from .runner import run
+    if args.diagnose:
+        import os as _os
+        from .. import log as _log_mod
+        _os.environ["LOGIC_MCP_LOG_LEVEL"] = "TRACE"
+        _log_mod.configure(force=True, level="TRACE")
+        opts.only = [args.diagnose]
+        opts.update_status = False
+        opts.keep_open = True
     code, report = run(opts)
+    if args.diagnose:
+        for r in report.get("results", []):
+            if r.get("tool") == args.diagnose:
+                if r.get("failure_summary"):
+                    print("\n--- FAILURE SUMMARY ---")
+                    print(r["failure_summary"].rstrip())
+                else:
+                    print(f"\n--- DIAGNOSE: {args.diagnose} status={r.get('status')} ---")
     s = report.get("summary", {})
     print(f"summary: {s}")
     if report.get("reports"):

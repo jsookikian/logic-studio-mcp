@@ -24,7 +24,7 @@ from typing import Any
 
 from . import observe as obs
 from .fixtures import ensure_fixture
-from .model import Ctx, SkipCase
+from .model import BlockedCase, Ctx, SkipCase
 from .registry import coverage, load_cases, order_cases, registered_tools
 from .report import repo_root, update_status_registry, write_reports
 from .safety import SafetyError, ScratchGuard, is_scratch, scratch_path
@@ -42,7 +42,7 @@ OFFLINE_TOOLS = frozenset({
     "get_apollo_status",
     "get_apollo_monitor_state",
     "offline_read_project",
-    "get_recent_logs",
+    "get_recent_logs", "explain_last_failure",
     "doctor",
     "write_midi_file",
     "read_midi_file",
@@ -119,6 +119,7 @@ _DIALOG_PREFIXES = (
     "assign_tracks_to_group", "set_track_group", "create_stack", "create_track_stack",
     "create_session_player", "strip_silence", "normalize_region_gain",
     "list_track_io_options", "set_track_input", "set_track_output",
+    "create_marker", "rename_marker", "edit_marker", "delete_marker",
 )
 _READ_PREFIXES = (
     "get_", "list_", "read_", "audit_", "inspect_", "doctor",
@@ -372,6 +373,8 @@ def _run_offline_worker(tool: str, run_dir: str, scratch: str) -> dict[str, Any]
         else:
             case.run(ctx)
             result["status"] = "pass"
+    except BlockedCase as exc:
+        result.update(status="blocked", blocked_by=exc.blocked_by, reason=str(exc), error=f"blocked by {exc.blocked_by}: {exc}")
     except SkipCase as exc:
         result.update(status="skip", reason=str(exc))
     except BaseException as exc:
@@ -843,12 +846,24 @@ def run(options: Any) -> tuple[int, dict[str, Any]]:
                 report["aborted"] = "non-scratch project frontmost; stopping without touching it"
                 exit_code = 3
                 break
-            if r["status"] == "fail":
-                shot = screenshot(run_dir / "screenshots" / f"{tool}.png")
-                if shot:
-                    r["screenshot"] = shot
+            bundle_info = None
+            if r["status"] in ("fail", "blocked"):
+                if r["status"] == "fail":
+                    shot = screenshot(run_dir / "screenshots" / f"{tool}.png")
+                    if shot:
+                        r["screenshot"] = shot
+                try:
+                    bundle_info = write_failure_bundle(run_dir, tool, r, capture_live=True)
+                    r["failure_bundle"] = bundle_info["bundle_dir"]
+                    r["failure_summary"] = bundle_info["summary_md"]
+                except Exception:
+                    bundle_info = None
             if r.get("timed_out"):
                 r["timeout_recovery"] = _recover_after_timeout()
+            try:
+                ledger.record(tool, r, bundle_info=bundle_info)
+            except Exception:
+                pass
             results_by_tool[tool] = r
             live_log.record(tool, r)
             if r["status"] == "fail":
@@ -863,6 +878,18 @@ def run(options: Any) -> tuple[int, dict[str, Any]]:
                 r = fut.result(timeout=options.timeout)
             except BaseException as exc:
                 r = {"tool": t, "status": "fail", "error": f"{type(exc).__name__}: {exc}", "duration_s": 0.0}
+            off_bundle = None
+            if r.get("status") in ("fail", "blocked"):
+                try:
+                    off_bundle = write_failure_bundle(run_dir, t, r, capture_live=False)
+                    r["failure_bundle"] = off_bundle["bundle_dir"]
+                    r["failure_summary"] = off_bundle["summary_md"]
+                except Exception:
+                    off_bundle = None
+            try:
+                ledger.record(t, r, bundle_info=off_bundle)
+            except Exception:
+                pass
             results_by_tool[t] = r
             live_log.record(t, r, tag='offline')
             if r["status"] == "fail" and exit_code == 0:

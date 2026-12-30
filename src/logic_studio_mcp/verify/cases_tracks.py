@@ -6,7 +6,7 @@ from typing import Any
 
 from . import observe as obs
 from .cases_core import case
-from .model import Ctx, SkipCase, check
+from .model import BlockedCase, Ctx, SkipCase, check
 
 TMP = "LSMV Tmp"
 
@@ -371,38 +371,56 @@ def c_create_marker(ctx: Ctx) -> None:
         _delete_named(ctx, "LSMV M1")
 
 
+def _clear_test_markers(ctx: Ctx, *bars: int) -> None:
+    for m in list(obs.markers()):
+        nm = str(m.get("name") or "")
+        if nm.startswith("LSMV") or (bars and int(m.get("bar", -1)) in bars):
+            try:
+                ctx.call("delete_marker", index_or_name=m["index"])
+            except Exception:
+                pass
+
+
 @case("rename_marker", order=42)
 def c_rename_marker(ctx: Ctx) -> None:
-    _delete_named(ctx, "LSMV M2", "LSMV M2 renamed")
+    _clear_test_markers(ctx, 15)
     ctx.call("create_marker", bar=15, name="LSMV M2")
     try:
-        check(_marker_named("LSMV M2"), "setup marker missing")
+        if not _marker_named("LSMV M2"):
+            raise BlockedCase("setup marker 'LSMV M2' was not created", blocked_by="create_marker")
         ctx.call("rename_marker", index_or_name="LSMV M2", new_name="LSMV M2 renamed")
         check(_marker_named("LSMV M2 renamed") is not None, "renamed marker not found")
         check(_marker_named("LSMV M2") is None, "old marker name still present")
     finally:
-        _delete_named(ctx, "LSMV M2", "LSMV M2 renamed")
+        _clear_test_markers(ctx, 15)
 
 
 @case("edit_marker", order=43)
 def c_edit_marker(ctx: Ctx) -> None:
-    _delete_named(ctx, "LSMV M3")
+    _clear_test_markers(ctx, 17, 19)
     ctx.call("create_marker", bar=17, name="LSMV M3")
     try:
+        if not _marker_named("LSMV M3"):
+            raise BlockedCase("setup marker 'LSMV M3' was not created", blocked_by="create_marker")
         ctx.call("edit_marker", index_or_name="LSMV M3", new_bar=19, new_length=3)
         m = _marker_named("LSMV M3")
         ctx.note("edited", m)
         check(m is not None and m["bar"] == 19, f"marker not moved to bar 19: {m}")
     finally:
-        _delete_named(ctx, "LSMV M3")
+        _clear_test_markers(ctx, 17, 19)
 
 
 @case("delete_marker", order=44)
 def c_delete_marker(ctx: Ctx) -> None:
+    _clear_test_markers(ctx, 21)
     ctx.call("create_marker", bar=21, name="LSMV M4")
-    check(_marker_named("LSMV M4"), "setup marker missing")
-    ctx.call("delete_marker", index_or_name="LSMV M4")
-    check(_marker_named("LSMV M4") is None, "marker still present after delete_marker")
+    try:
+        if not _marker_named("LSMV M4"):
+            raise BlockedCase("setup marker 'LSMV M4' was not created", blocked_by="create_marker")
+        ctx.call("delete_marker", index_or_name="LSMV M4")
+        check(_marker_named("LSMV M4") is None, "marker still present after delete_marker")
+    finally:
+        _clear_test_markers(ctx, 21)
 
 
 @case("delete_markers", order=45, destructive=True)

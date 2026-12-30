@@ -237,41 +237,80 @@ def _find_at(markers: list[dict[str, Any]], bar: int, beat: int) -> dict[str, An
 # ---------------------------------------------------------------------------
 
 def rename_marker(index_or_name: int | str, new_name: str) -> dict[str, Any]:
-    """Rename a marker via the Marker List (AXValue on the name cell). NOT YET LIVE-VERIFIED."""
+    """Rename a marker via the Marker List Edit pane + AX menu Select All/Paste (zero keystrokes)."""
+    import subprocess
+    import ApplicationServices as AS
     from .markers import _attr
-    from .plugins import _get_logic_app
+    from .plugins import _get_logic_app, _quartz_click, _rect
 
-    if not str(new_name).strip():
+    want = str(new_name).strip()
+    if not want:
         raise ValueError("new_name is required")
     before = _snapshot()
     target = resolve_marker(before, index_or_name)
     _, app_el = _get_logic_app(activate=True)
+    old_clip = None
+    try:
+        old_clip = subprocess.run(["pbpaste"], capture_output=True, text=True, timeout=3).stdout
+    except Exception:
+        old_clip = None
     win, was_open = _open_marker_list(app_el)
     wrote = False
     try:
+        AS.AXUIElementPerformAction(win, "AXRaise")
+        AS.AXUIElementSetAttributeValue(win, "AXMain", True)
+        time.sleep(0.1)
         row = _select_row(win, target["index"])
-        old = str(target["name"]).strip()
+        r_rect = _rect(row)
+        if r_rect is not None and r_rect[2] > 10 and r_rect[3] > 5:
+            _quartz_click(r_rect[0] + min(40.0, r_rect[2] * 0.2), r_rect[1] + r_rect[3] * 0.5)
+            time.sleep(0.12)
 
-        def is_name(e: Any) -> bool:
-            role = _attr(e, "AXRole")
-            if role in ("AXStaticText", "AXTextField"):
-                return str(_attr(e, "AXValue") or "").strip() == old
-            if role == "AXGroup":
-                return str(_attr(e, "AXDescription") or "").strip() == old
-            return False
-
-        wrote = _set_cell_text(row, is_name, str(new_name).strip())
+        # Find Marker List's 'Edit' button and AXTextArea
+        all_nodes = _descendants(win, 7)
+        edit_btn = next(
+            (n for n in all_nodes if _attr(n, "AXRole") == "AXButton" and str(_attr(n, "AXTitle") or "").strip() == "Edit"),
+            None,
+        )
+        if edit_btn is not None:
+            AS.AXUIElementPerformAction(edit_btn, "AXPress")
+            time.sleep(0.2)
+            ta = next((n for n in _descendants(win, 7) if _attr(n, "AXRole") == "AXTextArea"), None)
+            if ta is not None:
+                tr = _rect(ta)
+                if tr is not None and tr[2] > 10 and tr[3] > 10:
+                    _quartz_click(tr[0] + min(30.0, tr[2] * 0.2), tr[1] + min(15.0, tr[3] * 0.3))
+                    time.sleep(0.12)
+                subprocess.run(["pbcopy"], input=want, text=True, check=True, timeout=3)
+                mi_sa = _menu_item(app_el, ["Edit", "Select All"])
+                mi_pa = _menu_item(app_el, ["Edit", "Paste"])
+                if mi_sa is not None and bool(_attr(mi_sa, "AXEnabled")):
+                    AS.AXUIElementPerformAction(mi_sa, "AXPress")
+                    time.sleep(0.1)
+                if mi_pa is not None and bool(_attr(mi_pa, "AXEnabled")):
+                    AS.AXUIElementPerformAction(mi_pa, "AXPress")
+                    time.sleep(0.15)
+                    wrote = True
+                AS.AXUIElementPerformAction(edit_btn, "AXPress")
+                time.sleep(0.15)
     finally:
+        if old_clip is not None:
+            try:
+                subprocess.run(["pbcopy"], input=old_clip, text=True, timeout=3)
+            except Exception:
+                pass
         _close_if_needed(win, was_open)
     after = _snapshot()
-    ok = any(m["index"] == target["index"] and str(m["name"]).strip() == str(new_name).strip() for m in after)
+    ok = any(m["index"] == target["index"] and str(m["name"]).strip() == want for m in after)
+    from . import log as _log_d
+    _log_d.decision("marker.rename", f"rename marker {target['index']} -> {want!r} ok={ok}", route="ax", expected=want, observed=[m["name"] for m in after if m["index"] == target["index"]])
     return {
         "ok": ok,
         "live_verified": LIVE_VERIFIED,
         "ax_write_attempted_ok": wrote,
         "before": target,
         "markers": after,
-        "note": None if ok else "Rename not confirmed. Marker List name cells may not accept AXValue; no keystroke fallback is implemented.",
+        "note": None if ok else "Rename not confirmed via Marker List Edit pane.",
     }
 
 
@@ -329,16 +368,64 @@ def edit_marker(
         try:
             row = _select_row(win, target["index"])
             groups = [e for e in _descendants(row) if _attr(e, "AXRole") == "AXGroup" and POS_RE.match(str(_attr(e, "AXDescription") or "").strip())]
+            def _set_seg(grp: Any, seg_idx: int, want: int) -> bool:
+                import ApplicationServices as _AS
+                from .markers import _children
+                seg = next(
+                    (c for c in _children(grp)
+                     if _attr(c, "AXRole") == "AXSlider"
+                     and str(_attr(c, "AXDescription") or "") == f"Segment {seg_idx}"),
+                    None,
+                )
+                if seg is None:
+                    return False
+                # Logic AXSlider rule: AXIncrement/AXDecrement steps +/-10, AXValue steps +/-1 toward value
+                for _ in range(25):
+                    cur = _attr(seg, "AXValue")
+                    try:
+                        cur_i = int(round(float(cur)))
+                    except Exception:
+                        return False
+                    diff = want - cur_i
+                    if abs(diff) < 10:
+                        break
+                    _AS.AXUIElementPerformAction(seg, "AXIncrement" if diff > 0 else "AXDecrement")
+                    time.sleep(0.02)
+                for _ in range(20):
+                    cur = _attr(seg, "AXValue")
+                    try:
+                        cur_i = int(round(float(cur)))
+                    except Exception:
+                        return False
+                    diff = want - cur_i
+                    if diff == 0:
+                        return True
+                    _AS.AXUIElementSetAttributeValue(seg, "AXValue", float(cur_i + (1 if diff > 0 else -1)))
+                    time.sleep(0.02)
+                try:
+                    return int(round(float(_attr(seg, "AXValue")))) == want
+                except Exception:
+                    return False
+
             if new_bar is not None or new_beat is not None:
                 bar = int(new_bar if new_bar is not None else target["bar"])
                 beat = int(new_beat if new_beat is not None else target["beat"])
-                pos = f"{bar} {beat} 1 1"
-                writes["position"] = bool(groups) and _set_cell_text(row, lambda e: e is groups[0], pos)
+                ok_p = False
+                if groups:
+                    ok_b = _set_seg(groups[0], 0, bar)
+                    ok_bt = _set_seg(groups[0], 1, beat) if new_beat is not None else True
+                    ok_p = ok_b and ok_bt
+                if not ok_p:
+                    ok_p = bool(groups) and _set_cell_text(row, lambda e: e is groups[0], f"{bar} {beat} 1 1")
+                writes["position"] = ok_p
             if new_length is not None:
                 ln = int(new_length)
                 if ln < 0:
                     raise ValueError("new_length must be >= 0")
-                writes["length"] = len(groups) > 1 and _set_cell_text(row, lambda e: e is groups[1], f"{ln} 0 0 0")
+                ok_l = len(groups) > 1 and _set_seg(groups[1], 0, ln)
+                if not ok_l:
+                    ok_l = len(groups) > 1 and _set_cell_text(row, lambda e: e is groups[1], f"{ln} 0 0 0")
+                writes["length"] = ok_l
         finally:
             _close_if_needed(win, was_open)
     if new_name is not None:
