@@ -633,8 +633,151 @@ def _automation_view(b: Any, track: str, spec: dict[str, Any] | None) -> Iterato
             ui.close_aux_window(b, win)
 
 
+
+def _db_to_fader(db: float) -> int:
+    if db >= 0.0:
+        return max(90, min(127, int(round(90.0 + (db / 6.0) * 37.0))))
+    if db >= -18.0:
+        return max(36, min(90, int(round(90.0 + db * 3.0))))
+    return max(0, min(36, int(round(36.0 * (1.0 + (db + 18.0) / 48.0)))))
+
+
+def _fader_to_db(val: int) -> float:
+    if val >= 90:
+        return round((val - 90) * 6.0 / 37.0, 2)
+    if val >= 36:
+        return round((val - 90) / 3.0, 2)
+    return round(-18.0 - (36 - val) * 48.0 / 36.0, 2)
+
+
+def _step_ael_slider(b: Any, slider: Any, target: int, refetch: Any = None) -> int:
+    """Move a Logic Event List AXSlider (AXIncrement=+10, set_attr=+1/-1) to target int.
+
+    Logic rebuilds the row's AXSlider handles after set_attr on position cells, so refetch()
+    re-acquires the live slider whenever AXValue returns None.
+    """
+    sl = slider
+
+    def _cur() -> int | None:
+        nonlocal sl
+        v = b.attr(sl, "AXValue")
+        if v is None and refetch is not None:
+            sl2 = refetch()
+            if sl2 is not None:
+                sl = sl2
+                v = b.attr(sl, "AXValue")
+        return int(round(float(v))) if v is not None else None
+
+    cur = _cur()
+    if cur is None:
+        return 0
+    for _ in range(260):
+        diff = target - cur
+        if diff == 0:
+            return cur
+        if abs(diff) < 10:
+            break
+        b.perform(sl, "AXIncrement" if diff > 0 else "AXDecrement")
+        nxt = _cur()
+        if nxt is None or nxt == cur:
+            break
+        if (diff > 0 and nxt > target) or (diff < 0 and nxt < target):
+            cur = nxt
+            break
+        cur = nxt
+    for _ in range(260):
+        if cur == target:
+            break
+        b.set_attr(sl, "AXValue", float(target))
+        nxt = _cur()
+        if nxt is None or nxt == cur:
+            b.sleep(0.02)
+            nxt = _cur()
+        if nxt is None or nxt == cur:
+            break
+        cur = nxt
+    return cur
+
+
+def _row_sliders(b: Any, cell: Any) -> list[Any]:
+    return [n for n in ui.walk(b, cell, depth=4, budget=30) if b.role(n) == "AXSlider"]
+
+
+def _cell_desc(b: Any, cell: Any) -> str:
+    for n in ui.walk(b, cell, depth=3, budget=15):
+        d = b.attr(n, "AXDescription")
+        if isinstance(d, str) and d.strip():
+            return d.strip()
+        t = b.title(n)
+        if isinstance(t, str) and t.strip():
+            return t.strip()
+    return ""
+
+
+def _parse_logic_ael_row(b: Any, tbl: Any, row: Any, columns: list[str]) -> dict[str, Any] | None:
+    """Parse Logic 11.2.2's AXSlider-based Automation Event List row."""
+    cells = b.children(row)
+    if len(cells) != len(columns):
+        return None
+    col_map = {c: cells[i] for i, c in enumerate(columns)}
+    pos_cell = col_map.get("position")
+    val_cell = col_map.get("val") or col_map.get("value")
+    if pos_cell is None or val_cell is None:
+        return None
+    pos_sl = _row_sliders(b, pos_cell)
+    val_sl = _row_sliders(b, val_cell)
+    if not pos_sl and not val_sl:
+        # Off-screen rows don't materialize AXSlider children until selected
+        b.set_attr(tbl, "AXSelectedRows", [row])
+        b.sleep(0.02)
+        cells = b.children(row)
+        col_map = {c: cells[i] for i, c in enumerate(columns)}
+        pos_cell = col_map.get("position")
+        val_cell = col_map.get("val") or col_map.get("value")
+        pos_sl = _row_sliders(b, pos_cell) if pos_cell is not None else []
+        val_sl = _row_sliders(b, val_cell) if val_cell is not None else []
+    if len(pos_sl) < 4 or not val_sl:
+        return None
+    p = tuple(int(round(float(b.attr(s, "AXValue") or 0))) for s in pos_sl[:4])
+    num_cell = col_map.get("num")
+    num_sl = _row_sliders(b, num_cell) if num_cell is not None else []
+    num_val = int(round(float(b.attr(num_sl[0], "AXValue") or 0))) if num_sl else None
+    raw_val = int(round(float(b.attr(val_sl[0], "AXValue") or 0)))
+    status = _cell_desc(b, col_map["status"]) if "status" in col_map else ""
+    info = _cell_desc(b, col_map["length/info"]) if "length/info" in col_map else ""
+    labels = [x for x in (status, info) if x]
+    if status.lower() == "fader":
+        if num_val == 7 and not any("volume" in x.lower() for x in labels):
+            labels.append("Volume")
+        elif num_val == 10 and not any("pan" in x.lower() for x in labels):
+            labels.append("Pan")
+    if any("volume" in x.lower() for x in labels):
+        disp_val = ui.fmt(_fader_to_db(raw_val))
+    elif any("pan" in x.lower() for x in labels):
+        disp_val = str(raw_val - 64)
+    else:
+        disp_val = str(raw_val)
+    return {
+        "bar": p[0], "beat": p[1], "div": p[2], "tick": p[3],
+        "position": " ".join(map(str, p)),
+        "labels": labels,
+        "value": disp_val,
+        "_raw_val": raw_val,
+        "_num_val": num_val,
+        "_row": row,
+        "_table": tbl,
+        "_pos_sliders": pos_sl[:4],
+        "_num_slider": num_sl[0] if num_sl else None,
+        "_val_slider": val_sl[0],
+        "_value_el": val_sl[0],
+        "_pos_el": pos_sl[0],
+    }
+
+
 def _event_rows(b: Any, win: Any) -> list[dict[str, Any]]:
-    tbl = next((n for n in ui.walk(b, win, depth=7) if b.role(n) in ("AXTable", "AXOutline")), None)
+    tbl = next((n for n in ui.walk(b, win, depth=5, budget=120) if b.role(n) in ("AXTable", "AXOutline")), None)
+    if tbl is None:
+        tbl = next((n for n in ui.walk(b, win, depth=7) if b.role(n) in ("AXTable", "AXOutline")), None)
     if tbl is None:
         raise RuntimeError("Automation Event List exposes no table")
     columns = _column_titles(b, tbl)
@@ -644,6 +787,10 @@ def _event_rows(b: Any, win: Any) -> list[dict[str, Any]]:
         rows = [r for r in b.children(tbl) if b.role(r) == "AXRow"]
     out = []
     for row in rows:
+        logic_e = _parse_logic_ael_row(b, tbl, row, columns)
+        if logic_e is not None:
+            out.append(logic_e)
+            continue
         cells = b.children(row)
         col_fields = [_cell_fields(b, c) for c in cells]
         fields = [f for group in col_fields for f in group]
@@ -733,6 +880,15 @@ def read_automation_points(track_name: str, parameter: str = "volume", plugin: s
 
 
 def _write_auto_value(b: Any, e: dict[str, Any], spec: dict[str, Any], value: str) -> None:
+    if e.get("_val_slider") is not None:
+        if spec["kind"] == "volume":
+            target = _db_to_fader(float(value))
+        elif spec["kind"] == "pan":
+            target = max(0, min(127, int(round(float(value))) + 64))
+        else:
+            target = int(round(float(value)))
+        _step_ael_slider(b, e["_val_slider"], target)
+        return
     ui.write_value(b, e["_value_el"], value)
 
 
@@ -746,16 +902,23 @@ def _create_point(b: Any, view: dict[str, Any], spec: dict[str, Any], point: dic
     table = next((n for n in ui.walk(b, win, depth=7) if b.role(n) in ("AXTable", "AXOutline")), None)
     in_table = ui.walk(b, table, depth=3) if table is not None else []
     nodes = [n for n in ui.walk(b, win, depth=6) if not ui.contains(in_table, n)]
-    add = ui.find_control(b, nodes, ("Add Event", "Add Automation Point", "Create Event", "Create", "Add"),
+    add = ui.find_control(b, nodes, ("Create new Event", "Add Event", "Add Automation Point", "Create Event", "Create", "Add"),
                           roles=ui.BUTTONS)
-    original = get_playhead()
+    # In Logic 11.2.2's AEL, select "Fader" in the event-type popup beside "Create new Event"
+    type_popup = next((n for n in nodes if b.role(n) == "AXPopUpButton"
+                       and str(b.attr(n, "AXValue") or "") in ("Notes", "Controller", "Fader", "Fader MIDI", "Progr. Change", "Pitch Bend", "Meta Events")), None)
+    # Only move playhead if this isn't Logic's slider-based AEL (which lets us set bar/beat/div/tick directly)
+    need_playhead = type_popup is None
+    original = get_playhead() if need_playhead else None
     try:
-        ui.move_playhead(point["bar"], point["beat"])
+        if need_playhead:
+            ui.move_playhead(point["bar"], point["beat"])
+        if type_popup is not None and str(b.attr(type_popup, "AXValue") or "") != "Fader":
+            pm.select_popup_path(b, type_popup, ["Fader"], verify=False)
+            b.sleep(0.03)
         if add is not None:
             ui.press(b, add)
         else:
-            # Mix > Create Track Automation can create initial points, but it affects every selected region
-            # border and cannot target an arbitrary bar, so it is not used as a substitute.
             raise RuntimeError("The Automation Event List exposes no Add Event button. " + UNAVAILABLE)
         after = _read_all(b, view)
         remaining = [_pub(e) for e in before]
@@ -769,16 +932,60 @@ def _create_point(b: Any, view: dict[str, Any], spec: dict[str, Any], point: dic
         if len(after) != len(before) + 1 or len(added) != 1:
             raise RuntimeError("Could not identify exactly one new automation point")
         e = added[0]
+        # Set Fader parameter number if Logic created Fader #0 (7=Volume, 10=Pan)
+        if e.get("_num_slider") is not None and not point_matches(e, spec):
+            want_num = 7 if spec["kind"] == "volume" else (10 if spec["kind"] == "pan" else None)
+            if want_num is not None:
+                _step_ael_slider(b, e["_num_slider"], want_num)
+                b.sleep(0.02)
+                # Re-read row after changing parameter number
+                after2 = _read_all(b, view)
+                rem2 = [_pub(x) for x in before]
+                added2 = []
+                for x in after2:
+                    px = _pub(x)
+                    if px in rem2:
+                        rem2.remove(px)
+                    else:
+                        added2.append(x)
+                if len(added2) == 1:
+                    e = added2[0]
         if not point_matches(e, spec):
             raise RuntimeError(f"Logic created an automation point for a different parameter: {e.get('labels')}")
         if pos(e) != ui.position(point["bar"], point["beat"]):
-            _write_position(b, e, point["bar"], point["beat"])
-        hits = [x for x in _filtered(b, view, spec) if pos(x) == ui.position(point["bar"], point["beat"])]
+            if e.get("_pos_sliders") and len(e["_pos_sliders"]) >= 4:
+                _tbl = e["_table"]
+                _cols = _column_titles(b, _tbl)
+                _pos_ci = _cols.index("position") if "position" in _cols else 2
+                _before_pos = [(x["bar"], x["beat"], x["div"], x["tick"], x["value"]) for x in before]
+                def _refetch_pos(seg_idx: int) -> Any:
+                    rem = list(_before_pos)
+                    for r in list(b.attr(_tbl, "AXRows") or []):
+                        pe = _parse_logic_ael_row(b, _tbl, r, _cols)
+                        if pe is None:
+                            continue
+                        key = (pe["bar"], pe["beat"], pe["div"], pe["tick"], pe["value"])
+                        if key in rem:
+                            rem.remove(key)
+                            continue
+                        if pe.get("_pos_sliders") and len(pe["_pos_sliders"]) > seg_idx:
+                            return pe["_pos_sliders"][seg_idx]
+                    return None
+                b.set_attr(e["_table"], "AXSelectedRows", [e["_row"]])
+                b.sleep(0.02)
+                for seg_i, want in enumerate((point["bar"], point["beat"], 1, 1)):
+                    sl_live = _refetch_pos(seg_i) or e["_pos_sliders"][seg_i]
+                    _step_ael_slider(b, sl_live, int(want), refetch=lambda idx=seg_i: _refetch_pos(idx))
+                b.sleep(0.02)
+            else:
+                _write_position(b, e, point["bar"], point["beat"])
+        hits = [x for x in _event_rows(b, win) if point_matches(x, spec) and pos(x) == ui.position(point["bar"], point["beat"])]
         if len(hits) != 1:
             raise RuntimeError("New automation point did not reach the requested position")
         _write_auto_value(b, hits[0], spec, point["value"])
     finally:
-        ui.restore_playhead(original)
+        if original is not None:
+            ui.restore_playhead(original)
 
 
 def add_automation_points(track_name: str, points: list[dict[str, Any]], parameter: str = "volume",
@@ -874,7 +1081,13 @@ def delete_automation_points(track_name: str, parameter: str = "volume", plugin:
                     selected = b.attr(e["_table"], "AXSelectedRows")
                     if selected is None or len(list(selected)) != 1 or not ui.same(list(selected)[0], e["_row"]):
                         raise RuntimeError("Could not verify exclusive selection of the automation point")
-                    ui.press_menu(b, [["Edit", "Delete"]])
+                    ael_edit = next((n for n in ui.walk(b, view["window"], depth=6, budget=300)
+                                     if b.role(n) == "AXMenuButton" and ui.norm(b.attr(n, "AXDescription")) == "edit"), None)
+                    if ael_edit is not None:
+                        pm.select_popup_path(b, ael_edit, ["Delete"], verify=False)
+                        b.sleep(0.15)
+                    else:
+                        ui.press_menu(b, [["Edit", "Delete"]])
                 else:
                     ui.double_click(b, e["_row"])
         except Exception as exc:
@@ -920,6 +1133,10 @@ def delete_all_track_automation(track_name: str, confirm: bool = False) -> dict[
         except Exception:
             return ""
 
+    for w in b.windows():
+        if " - tracks" in str(b.title(w) or "").lower():
+            b.perform(w, "AXRaise")
+            break
     undo_before = _undo_title()
     ds = ui.dialogs(b)
     ui.press_menu(b, [DELETE_ALL_PATH])
@@ -937,9 +1154,23 @@ def delete_all_track_automation(track_name: str, confirm: bool = False) -> dict[
     # Closed Cocoa menus often keep stale AXEnabled=True after AXPress; accept either disabled
     # menu items OR Logic's Edit > Undo title confirming Delete Automation ran.
     commands_disabled = bool(relevant) and all(not i["enabled"] for i in relevant)
-    undo_after = _undo_title()
-    ua_low = undo_after.lower()
-    undo_confirmed = bool(undo_after) and undo_after != undo_before and "delete" in ua_low and "automation" in ua_low
+    undo_after = ""
+    undo_confirmed = False
+    for _ in range(10):
+        undo_after = _undo_title()
+        ua_low = undo_after.lower()
+        if undo_after and "delete" in ua_low and "automation" in ua_low:
+            undo_confirmed = True
+            break
+        b.sleep(0.05)
+    if not (commands_disabled or undo_confirmed) and not lane and not open_rows:
+        # Independent fallback: verify via AEL that 0 automation events remain on this track
+        try:
+            with _automation_view(b, name, None) as v:
+                if v["window"] is not None and len(_read_all(b, v)) == 0:
+                    undo_confirmed = True
+        except Exception:
+            pass
     ok = (commands_disabled or undo_confirmed) and not lane and not open_rows
     out = ui.result("delete_all_track_automation", ok, track=name,
                     verification="per-track Delete Automation commands, Edit > Undo confirmation, and exposed lane/list points")

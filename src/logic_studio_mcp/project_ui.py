@@ -425,7 +425,7 @@ def wait_for(b: Any, fn: Any, timeout: float = 3.0) -> Any:
             return v
         if time.monotonic() >= end:
             return None
-        b.sleep(0.15)
+        b.sleep(0.04)
 
 
 def new_dialog(b: Any, before_windows: Sequence[Any], before_dialogs: Sequence[Any], timeout: float = 3.0) -> Any | None:
@@ -542,6 +542,13 @@ def select_track(b: Any, track: str) -> tuple[Any, str]:
         raise ValueError(f"Expected exactly one track named {track!r}, found {len(matches)}")
     h, nm = matches[0]
     reject_master(nm)
+    if [norm(x) for x in selected_tracks()] != [norm(nm)]:
+        try:
+            from .regions import select_track as _regions_select_track
+            _regions_select_track(nm)
+            b.sleep(0.1)
+        except Exception:
+            pass
     if [norm(x) for x in selected_tracks()] != [norm(nm)]:
         parent = b.attr(h, "AXParent")
         if parent is None:

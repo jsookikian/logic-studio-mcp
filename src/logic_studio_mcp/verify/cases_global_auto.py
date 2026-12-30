@@ -326,7 +326,6 @@ PTS = [{"bar": 3, "value": -6.0}, {"bar": 7, "value": -2.0}]
 
 def _add_points(ctx: Ctx) -> None:
     ctx.call("add_automation_points", track_name=ctx.track_a, points=PTS, parameter="volume", confirm=True)
-    time.sleep(0.3)
 
 
 def _clear_points(ctx: Ctx) -> None:
@@ -362,6 +361,7 @@ def c_read_points(ctx: Ctx) -> None:
         ind = _points(ctx.track_a)
         tool_pts = res.get("points") or res.get("events") or []
         ctx.note("read", {"tool": tool_pts, "independent": ind})
+        check(len(tool_pts) >= 2, f"read_automation_points returned fewer than 2 real points: {tool_pts}")
         check(len(tool_pts) == len(ind), f"read_automation_points returned {len(tool_pts)} points, independent read {len(ind)}")
     finally:
         _clear_points(ctx)
@@ -377,7 +377,6 @@ def c_del_points(ctx: Ctx) -> None:
         dry = ctx.call("delete_automation_points", track_name=ctx.track_a, bar=3, confirm=False)
         cs.expect_dry(dry, "delete_automation_points", len(_points(ctx.track_a)) == n1)
         res = ctx.call("delete_automation_points", track_name=ctx.track_a, bar=3, confirm=True)
-        time.sleep(0.3)
         n2 = len(_points(ctx.track_a))
         ok = n2 < n1
         cs.expect_write(res, "delete_automation_points", ok)
@@ -391,6 +390,7 @@ def c_del_all(ctx: Ctx) -> None:
     try:
         _add_points(ctx)
         n1 = len(_points(ctx.track_a))
+        check(n1 >= 2, f"setup automation points missing: {n1}")
         dry = ctx.call("delete_all_track_automation", track_name=ctx.track_a, confirm=False)
         cs.expect_dry(dry, "delete_all_track_automation", len(_points(ctx.track_a)) == n1)
         res = ctx.call("delete_all_track_automation", track_name=ctx.track_a, confirm=True)
