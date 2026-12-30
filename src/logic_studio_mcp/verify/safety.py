@@ -16,6 +16,7 @@ from typing import Any, Callable
 
 SCRATCH_STEM = "_lsm_verify_scratch"
 DEFAULT_SCRATCH = Path("~/Music/Logic") / f"{SCRATCH_STEM}.logicx"
+PRISTINE_SCRATCH = Path("~/lsm-verify-runs/_pristine") / f"{SCRATCH_STEM}.logicx"
 FACTORY_TEMPLATES = Path("/Applications/Logic Pro.app/Contents/Resources/Project Templates/NewProject")
 
 
@@ -55,17 +56,36 @@ def find_generic_template() -> Path | None:
     return pref[0] if pref else sorted(cands, key=lambda p: p.name)[0]
 
 
-def ensure_scratch_file(scratch: Path, template: str | Path | None = None) -> dict[str, Any]:
-    if scratch.exists():
-        return {"created": False, "path": str(scratch)}
+def ensure_pristine_scratch(template: str | Path | None = None, pristine: Path | None = None) -> Path:
+    """Ensure a pristine, unwritable-by-tests copy of the scratch project exists outside /tmp."""
+    dst = (pristine or PRISTINE_SCRATCH).expanduser()
+    if dst.exists():
+        return dst
     src = Path(template).expanduser() if template else find_generic_template()
     if src is None or not src.exists():
         raise SafetyError(
-            f"Scratch project {scratch} is missing and no generic Logic template was found to create it from."
+            f"Pristine scratch {dst} is missing and no generic Logic template was found to seed it from."
         )
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copytree(src, dst, symlinks=True)
+    return dst
+
+
+def ensure_scratch_file(scratch: Path, template: str | Path | None = None, *,
+                        refresh: bool = False, pristine: Path | None = None) -> dict[str, Any]:
+    src = Path(template).expanduser() if template else ensure_pristine_scratch(pristine=pristine)
+    if not src.exists():
+        raise SafetyError(f"Scratch template source {src} does not exist.")
+    if scratch.exists() and not refresh:
+        return {"created": False, "refreshed": False, "path": str(scratch), "from_template": str(src)}
+    existed = scratch.exists()
+    if existed:
+        if scratch.stem != SCRATCH_STEM:
+            raise SafetyError(f"Refusing to refresh non-scratch path: {scratch}")
+        shutil.rmtree(scratch)
     scratch.parent.mkdir(parents=True, exist_ok=True)
     shutil.copytree(src, scratch, symlinks=True)
-    return {"created": True, "path": str(scratch), "from_template": str(src)}
+    return {"created": not existed, "refreshed": existed, "path": str(scratch), "from_template": str(src)}
 
 
 class ScratchGuard:
@@ -116,9 +136,10 @@ class ScratchGuard:
 
     def prepare(self) -> dict[str, Any]:
         st = self.check_front()
-        info = ensure_scratch_file(self.scratch, self.template)
+        already = bool(st.get("open") and is_scratch(st, self.scratch))
+        info = ensure_scratch_file(self.scratch, self.template, refresh=not already)
         self.log.append({"step": "ensure_scratch_file", **info})
-        if st.get("open") and is_scratch(st, self.scratch):
+        if already:
             self.opened_by_us = False
             return {"scratch": str(self.scratch), "already_open": True, **info}
         res = self._open_project(self.scratch)
@@ -228,9 +249,16 @@ def handle_scratch_dialogs(app: Any, *, allow_dont_save: bool = False) -> list[d
             el = stack.pop()
             seen += 1
             _, r = AS.AXUIElementCopyAttributeValue(el, "AXRole", None)
-            _, bt = AS.AXUIElementCopyAttributeValue(el, "AXTitle", None)
-            if r == "AXButton" and bt in dismiss_titles:
-                buttons.append((str(bt), el))
+            if r == "AXButton":
+                _, bt = AS.AXUIElementCopyAttributeValue(el, "AXTitle", None)
+                _, bd = AS.AXUIElementCopyAttributeValue(el, "AXDescription", None)
+                lbl = str(bt or "").strip() or str(bd or "").strip()
+                if lbl:
+                    lbl_low = lbl.lower()
+                    for want in dismiss_titles:
+                        if lbl_low == want.lower():
+                            buttons.append((want, el))
+                            break
             _, ch = AS.AXUIElementCopyAttributeValue(el, "AXChildren", None)
             if ch:
                 stack.extend(ch)

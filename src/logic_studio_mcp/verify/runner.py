@@ -202,14 +202,23 @@ def _recover_after_timeout() -> list[str]:
             for c in list(kids or []):
                 _, cr = AS.AXUIElementCopyAttributeValue(c, "AXRole", None)
                 if cr in ("AXSheet", "AXDialog"):
-                    _, skids = AS.AXUIElementCopyAttributeValue(c, "AXChildren", None)
-                    for b in list(skids or []):
+                    s_stack = [c]
+                    s_seen = 0
+                    while s_stack and s_seen < 120:
+                        b = s_stack.pop()
+                        s_seen += 1
                         _, br = AS.AXUIElementCopyAttributeValue(b, "AXRole", None)
-                        _, bt = AS.AXUIElementCopyAttributeValue(b, "AXTitle", None)
-                        if br == "AXButton" and str(bt or "").strip().lower() in ("cancel", "don't save", "dont save", "close", "ok"):
-                            AS.AXUIElementPerformAction(b, "AXPress")
-                            notes.append(f"pressed_sheet:{bt}")
-                            break
+                        if br == "AXButton":
+                            _, bt = AS.AXUIElementCopyAttributeValue(b, "AXTitle", None)
+                            _, bd = AS.AXUIElementCopyAttributeValue(b, "AXDescription", None)
+                            lbl = str(bt or "").strip() or str(bd or "").strip()
+                            if lbl.lower() in ("cancel", "don't save", "dont save", "close", "ok"):
+                                AS.AXUIElementPerformAction(b, "AXPress")
+                                notes.append(f"pressed_sheet:{lbl}")
+                                break
+                        _, skids = AS.AXUIElementCopyAttributeValue(b, "AXChildren", None)
+                        if skids:
+                            s_stack.extend(skids)
             if not doc and sub in ("AXFloatingWindow", "AXDialog", "AXSystemDialog", "AXStandardWindow"):
                 t_low = str(title or "").strip().lower()
                 if "_lsm_verify_scratch" not in t_low:
@@ -764,14 +773,23 @@ def _per_case_hygiene() -> None:
                 else:
                     _, sr = AS.AXUIElementCopyAttributeValue(w, "AXSubrole", None)
                     if str(sr or "") == "AXDialog":
-                        _, kids = AS.AXUIElementCopyAttributeValue(w, "AXChildren", None)
-                        for k in (kids or []):
+                        d_stack = [w]
+                        d_seen = 0
+                        while d_stack and d_seen < 120:
+                            k = d_stack.pop()
+                            d_seen += 1
                             _, kr = AS.AXUIElementCopyAttributeValue(k, "AXRole", None)
-                            _, kt = AS.AXUIElementCopyAttributeValue(k, "AXTitle", None)
-                            if str(kr or "") == "AXButton" and str(kt or "") in ("Cancel", "Close"):
-                                AS.AXUIElementPerformAction(k, "AXPress")
-                                time.sleep(0.2)
-                                break
+                            if str(kr or "") == "AXButton":
+                                _, kt = AS.AXUIElementCopyAttributeValue(k, "AXTitle", None)
+                                _, kd = AS.AXUIElementCopyAttributeValue(k, "AXDescription", None)
+                                lbl = str(kt or "").strip() or str(kd or "").strip()
+                                if lbl.lower() in ("cancel", "close"):
+                                    AS.AXUIElementPerformAction(k, "AXPress")
+                                    time.sleep(0.2)
+                                    break
+                            _, dkids = AS.AXUIElementCopyAttributeValue(k, "AXChildren", None)
+                            if dkids:
+                                d_stack.extend(dkids)
         if tracks_win is not None:
             AS.AXUIElementPerformAction(tracks_win, "AXRaise")
             AS.AXUIElementSetAttributeValue(tracks_win, "AXMain", True)
