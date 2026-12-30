@@ -190,9 +190,10 @@ def _recover_after_timeout() -> list[str]:
 
 
 class _LiveLogger:
-    """Minimal live visibility: run.log (flushed lines), progress.json (atomic update), latest symlink."""
+    """Streaming live visibility: run.log (flushed START/step/heartbeat/result lines), progress.json, latest symlink."""
 
     def __init__(self, run_dir: Path, runs_dir: Path, total: int, started_at: str) -> None:
+        import threading as _th
         self.run_dir = run_dir
         self.log_path = run_dir / "run.log"
         self.progress_path = run_dir / "progress.json"
@@ -202,8 +203,14 @@ class _LiveLogger:
         self.started_at = started_at
         self.t0 = time.monotonic()
         self.last_failures: list[dict[str, Any]] = []
+        self._lock = _th.Lock()
+        self._current_case: str | None = None
+        self._current_step: str | None = None
+        self._case_t0: float = 0.0
+        self._step_t0: float = 0.0
+        self._case_timeout: float = 0.0
+        self._stop_hb = _th.Event()
         self._fp = self.log_path.open("a", encoding="utf-8", buffering=1)
-        # Update ~/lsm-verify-runs/latest symlink
         try:
             latest = runs_dir / "latest"
             if latest.is_symlink() or latest.exists():
@@ -211,50 +218,89 @@ class _LiveLogger:
             latest.symlink_to(run_dir)
         except Exception:
             pass
-        self.write_progress(current_case=None)
+        self._hb_thread = _th.Thread(target=self._heartbeat_loop, daemon=True)
+        self._hb_thread.start()
+        self.write_progress()
+
+    def _heartbeat_loop(self) -> None:
+        while not self._stop_hb.wait(5.0):
+            with self._lock:
+                if self._current_case is None:
+                    continue
+                now = time.monotonic()
+                step_el = now - self._step_t0
+                if step_el >= 4.5:
+                    step_desc = self._current_step or self._current_case
+                    self._fp.write(f"  ... still waiting ({step_desc}), {step_el:.1f}s/{self._case_timeout:.0f}s\n")
+                    self._fp.flush()
+                    self._write_progress_locked()
 
     def phase(self, msg: str) -> None:
-        line = f"[PHASE] {msg}"
-        self._fp.write(line + "\n")
-        self._fp.flush()
+        with self._lock:
+            self._fp.write(f"[PHASE] {msg}\n")
+            self._fp.flush()
 
-    def start_case(self, name: str) -> None:
-        self.write_progress(current_case=name)
+    def start_case(self, name: str, timeout_s: float = 0.0) -> None:
+        with self._lock:
+            now = time.monotonic()
+            self._current_case = name
+            self._current_step = "start"
+            self._case_t0 = now
+            self._step_t0 = now
+            self._case_timeout = timeout_s
+            t_str = f" (timeout {timeout_s:.0f}s)" if timeout_s > 0 else ""
+            self._fp.write(f"[{self.done + 1}/{self.total}] {name} START{t_str}\n")
+            self._fp.flush()
+            self._write_progress_locked()
+
+    def step(self, msg: str) -> None:
+        with self._lock:
+            now = time.monotonic()
+            case_ms = int(round((now - self._case_t0) * 1000.0)) if self._case_t0 else 0
+            self._current_step = msg[:160]
+            self._step_t0 = now
+            self._fp.write(f"  · {msg[:200]} (+{case_ms}ms)\n")
+            self._fp.flush()
+            self._write_progress_locked()
 
     def record(self, name: str, result: dict[str, Any], tag: str = "") -> None:
-        self.done += 1
-        st = str(result.get("status") or "fail")
-        ms = int(round(float(result.get("duration_s") or 0.0) * 1000.0))
-        if result.get("timed_out"):
-            self.counts["timeouts"] += 1
-            self.counts["fail"] += 1
-            status_word = "TIMEOUT"
-            detail = str(result.get("error") or "")[:160]
-        elif st == "pass":
-            self.counts["pass"] += 1
-            status_word = "PASS"
-            detail = ""
-        elif st == "skip":
-            self.counts["skip"] += 1
-            status_word = "SKIP"
-            detail = str(result.get("reason") or "")[:160]
-        else:
-            self.counts["fail"] += 1
-            status_word = "FAIL"
-            detail = str(result.get("error") or result.get("reason") or "")[:160]
-        if st == "fail":
-            self.last_failures.append({"case": name, "error": detail, "timed_out": bool(result.get("timed_out"))})
-            self.last_failures = self.last_failures[-10:]
-        suffix = f" {detail}" if detail else ""
-        extra = f" [{tag}]" if tag else ""
-        line = f"[{self.done}/{self.total}] {name} {status_word} {ms}ms{extra}{suffix}"
-        self._fp.write(line + "\n")
-        self._fp.flush()
-        self.write_progress(current_case=None)
+        with self._lock:
+            self.done += 1
+            st = str(result.get("status") or "fail")
+            ms = int(round(float(result.get("duration_s") or 0.0) * 1000.0))
+            if result.get("timed_out"):
+                self.counts["timeouts"] += 1
+                self.counts["fail"] += 1
+                status_word = "TIMEOUT"
+                detail = str(result.get("error") or "")[:160]
+            elif st == "pass":
+                self.counts["pass"] += 1
+                status_word = "PASS"
+                detail = ""
+            elif st == "skip":
+                self.counts["skip"] += 1
+                status_word = "SKIP"
+                detail = str(result.get("reason") or "")[:160]
+            else:
+                self.counts["fail"] += 1
+                status_word = "FAIL"
+                detail = str(result.get("error") or result.get("reason") or "")[:160]
+            if st == "fail":
+                self.last_failures.append({"case": name, "error": detail, "timed_out": bool(result.get("timed_out"))})
+                self.last_failures = self.last_failures[-10:]
+            suffix = f" {detail}" if detail else ""
+            extra = f" [{tag}]" if tag else ""
+            self._fp.write(f"[{self.done}/{self.total}] {name} {status_word} {ms}ms{extra}{suffix}\n")
+            self._fp.flush()
+            self._current_case = None
+            self._current_step = None
+            self._write_progress_locked()
 
-    def write_progress(self, current_case: str | None) -> None:
-        elapsed = round(time.monotonic() - self.t0, 2)
+    def _write_progress_locked(self) -> None:
+        now = time.monotonic()
+        elapsed = round(now - self.t0, 2)
         eta = round((elapsed / self.done) * (self.total - self.done), 1) if self.done > 0 and self.total > self.done else 0.0
+        step_el = round(now - self._step_t0, 2) if self._current_case else 0.0
         payload = {
             "total": self.total,
             "done": self.done,
@@ -262,7 +308,9 @@ class _LiveLogger:
             "fail": self.counts["fail"],
             "skip": self.counts["skip"],
             "timeouts": self.counts["timeouts"],
-            "current_case": current_case,
+            "current_case": self._current_case,
+            "current_step": self._current_step,
+            "step_elapsed_s": step_el,
             "started_at": self.started_at,
             "elapsed_s": elapsed,
             "eta_s": eta,
@@ -272,12 +320,16 @@ class _LiveLogger:
         tmp.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
         tmp.replace(self.progress_path)
 
+    def write_progress(self) -> None:
+        with self._lock:
+            self._write_progress_locked()
+
     def close(self) -> None:
+        self._stop_hb.set()
         try:
             self._fp.close()
         except Exception:
             pass
-
 
 class _CaseTimeout(TimeoutError):
     pass
@@ -328,11 +380,12 @@ def run_case_inproc(
     fixtures: dict[str, Any],
     fixture_status: dict[str, Any],
     timeout_s: float,
+    on_step: Any = None,
 ) -> dict[str, Any]:
     """Run one case in the shared long-lived process with a SIGALRM timeout."""
     result: dict[str, Any] = {"tool": tool, "status": "fail"}
     t0 = time.monotonic()
-    ctx = Ctx(tools=tools, run_dir=run_dir, scratch=scratch, fixtures=fixtures)
+    ctx = Ctx(tools=tools, run_dir=run_dir, scratch=scratch, fixtures=fixtures, on_step=on_step)
     prev_handler = signal.getsignal(signal.SIGALRM)
     try:
         signal.signal(signal.SIGALRM, _alarm_handler)
@@ -342,6 +395,7 @@ def run_case_inproc(
         else:
             blocked = None
             for fx in case.requires:
+                ctx.step(f'fixture {fx}')
                 ok, why = ensure_fixture(ctx, fx, fixture_status)
                 if not ok:
                     blocked = f"fixture {fx!r} unavailable: {why}"
@@ -392,7 +446,7 @@ def run_resource_inproc(
 ) -> dict[str, Any]:
     result: dict[str, Any] = {"resource": uri, "status": "fail"}
     t0 = time.monotonic()
-    ctx = Ctx(tools=tools, run_dir=run_dir, scratch=scratch, fixtures=fixtures)
+    ctx = Ctx(tools=tools, run_dir=run_dir, scratch=scratch, fixtures=fixtures, on_step=on_step)
     prev_handler = signal.getsignal(signal.SIGALRM)
     try:
         signal.signal(signal.SIGALRM, _alarm_handler)
@@ -735,7 +789,7 @@ def run(options: Any) -> tuple[int, dict[str, Any]]:
                 exit_code = 1
                 break
             timeout = case_timeout_s(tool, case, options.timeout)
-            live_log.start_case(tool)
+            live_log.start_case(tool, timeout)
             if isolate:
                 out = run_dir / "cases" / f"{tool}.json"
                 out.parent.mkdir(parents=True, exist_ok=True)
@@ -743,7 +797,7 @@ def run(options: Any) -> tuple[int, dict[str, Any]]:
                 fixtures.update(r.pop("fixtures", {}) or {})
                 fixture_status.update(r.pop("fixture_status", {}) or {})
             else:
-                r = run_case_inproc(tool, case, tools, run_dir, scratch, fixtures, fixture_status, timeout)
+                r = run_case_inproc(tool, case, tools, run_dir, scratch, fixtures, fixture_status, timeout, on_step=live_log.step)
                 if tool == "reload_server":
                     tools.clear()
                     tools.update(registered_tools())

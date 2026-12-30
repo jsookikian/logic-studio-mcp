@@ -48,6 +48,14 @@ class Ctx:
     fixtures: dict[str, Any] = field(default_factory=dict)
     evidence: dict[str, Any] = field(default_factory=dict)
     calls: list[dict[str, Any]] = field(default_factory=list)
+    on_step: Callable[[str], None] | None = None
+
+    def step(self, msg: str) -> None:
+        if self.on_step is not None:
+            try:
+                self.on_step(msg)
+            except Exception:
+                pass
 
     # -- calling tools -------------------------------------------------------------
     def call(self, _tool_name: str, /, **kwargs: Any) -> Any:
@@ -56,6 +64,7 @@ class Ctx:
         if tool is None:
             raise VerifyFailure(f"tool {name!r} is not registered")
         fn = tool.fn if hasattr(tool, "fn") else tool
+        self.step(f'call {name}({", ".join(f"{k}={v!r}" for k, v in list(kwargs.items())[:4])})')
         t0 = time.monotonic()
         try:
             res = fn(**kwargs)
@@ -65,8 +74,17 @@ class Ctx:
             self.calls.append({"tool": name, "args": _safe(kwargs), "error": f"{type(exc).__name__}: {exc}",
                                "duration_s": round(time.monotonic() - t0, 3)})
             raise
+        dt_ms = round((time.monotonic() - t0) * 1000.0, 1)
         self.calls.append({"tool": name, "args": _safe(kwargs), "result": _safe(res),
-                           "duration_s": round(time.monotonic() - t0, 3)})
+                           "duration_s": round(dt_ms / 1000.0, 3), "elapsed_ms": dt_ms})
+        _summary = ""
+        if isinstance(res, dict):
+            _route = res.get("route") or res.get("method")
+            _ok = res.get("ok") if "ok" in res else res.get("verified")
+            _oc = (res.get("outcome") or {}).get("status") if isinstance(res.get("outcome"), dict) else None
+            _parts = [p for p in (f"route={_route}" if _route else "", f"ok={_ok}" if _ok is not None else "", f"outcome={_oc}" if _oc else "") if p]
+            _summary = " " + " ".join(_parts) if _parts else ""
+        self.step(f"done {name} ({dt_ms}ms){_summary}")
         return res
 
     def call_expect_error(self, _tool_name: str, /, **kwargs: Any) -> str | None:

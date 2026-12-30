@@ -822,7 +822,7 @@ def _read_smart(b: Any, w: Any) -> dict[str, Any]:
 
 
 def _smart_window(b: Any) -> Any:
-    return ui.settings_window(b, ("Smart Tempo", "Project Settings - Smart Tempo", "Project Settings: Smart Tempo"),
+    return ui.settings_window(b, ("Smart Tempo", "Project Settings", "Project Settings - Smart Tempo", "Project Settings: Smart Tempo"),
                               [["File", "Project Settings", "Smart Tempo"]])
 
 

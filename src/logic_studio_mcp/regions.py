@@ -473,12 +473,16 @@ def _select_track_header_ax(track_name: str) -> dict[str, Any]:
             break
         if depth < 8:
             stack.extend((c, depth + 1) for c in _children(el))
-    if headers_el is None:
+    header_items = list(_children(headers_el)) if headers_el is not None else []
+    if not header_items:
+        from .appearance import _track_headers
+        header_items = list(_track_headers(app_el))
+    if not header_items:
         raise RuntimeError("Tracks header area not found via AX")
 
     target_item = None
     matched_name = None
-    for item in _children(headers_el):
+    for item in header_items:
         if str(_attr(item, "AXRole") or "") != "AXLayoutItem":
             continue
         nm = str(_attr(item, "AXDescription") or _attr(item, "AXTitle") or "").strip()

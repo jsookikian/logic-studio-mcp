@@ -49,10 +49,10 @@ def plan_mastering(settings: dict[str, Any]) -> dict[str, Any]:
 def _stereo_out(b: Any) -> tuple[Any, str]:
     from .plugins import _find_channel_strip
     last: Exception | None = None
-    for name in ("Stereo Out", "Stereo Output", "Output 1-2"):
+    for name in ("Stereo Out", "Stereo Output", "Output 1-2", "Output"):
         try:
             strip, matched = _find_channel_strip(b.app, name, strict=True)
-            if ui.norm(matched) in ("stereo out", "stereo output", "output 1-2"):
+            if ui.norm(matched) in ("stereo out", "stereo output", "output 1-2", "output"):
                 return strip, matched
         except ValueError as exc:
             last = exc
