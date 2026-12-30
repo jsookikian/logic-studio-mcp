@@ -1427,6 +1427,24 @@ def _walk_and_pick_menu_path(root_menu: Any, segments: list[str], default_format
     return False, picked
 
 
+_STOCK_PLUGIN_CATEGORIES = (
+    "EQ",
+    "Dynamics",
+    "Utility",
+    "Metering",
+    "Reverb",
+    "Delay",
+    "Distortion",
+    "Modulation",
+    "Filter",
+    "Imaging",
+    "Pitch",
+    "Amps and Pedals",
+    "Specialized",
+    "Multi Effects",
+)
+
+
 def _build_plugin_menu_paths(plugin_name: str, channel_format: str) -> list[list[str]]:
     raw = plugin_name.strip()
     if ">" in raw:
@@ -1439,6 +1457,10 @@ def _build_plugin_menu_paths(plugin_name: str, channel_format: str) -> list[list
         paths.append(["Audio Units", "Universal Audio", raw, channel_format])
         paths.append(["Audio Units", "Universal Audio (UAD-2)", raw])
         paths.append(["Audio Units", "Universal Audio", raw])
+    else:
+        for cat in _STOCK_PLUGIN_CATEGORIES:
+            paths.append([cat, raw, channel_format])
+            paths.append([cat, raw])
     return paths
 
 

@@ -352,10 +352,18 @@ def _navigate_column_view(b: pm.AXBackend, dlg: Any, path: Path) -> bool:
         chosen = candidates[0][1]
         try:
             b.perform(chosen, "AXScrollToVisible")
+            b.sleep(0.08)
         except Exception:
             pass
         b.set_attr(chosen, "AXSelected", True)
-        b.sleep(0.35 if idx < len(rel_parts) - 1 else 0.25)
+        # NSBrowser ColumnView items are often AXTextField inside AXCell (not AXRow),
+        # where AXSelected=True is ignored; Quartz-clicking the item selects it and opens the next column.
+        if not bool(b.attr(chosen, "AXSelected")):
+            from .plugins import _quartz_click, _rect
+            r = _rect(chosen)
+            if r is not None and r[2] > 4 and r[3] > 4:
+                _quartz_click(r[0] + min(30.0, r[2] * 0.4), r[1] + r[3] * 0.5)
+        b.sleep(0.4 if idx < len(rel_parts) - 1 else 0.3)
     return True
 
 
