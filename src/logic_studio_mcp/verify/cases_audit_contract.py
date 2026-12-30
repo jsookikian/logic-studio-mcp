@@ -85,12 +85,10 @@ def c_undo_cleanup(ctx: Ctx) -> None:
     pid = plan["plan_id"]
     s0 = _state()
     ctx.call("apply_session_cleanup", plan_id=pid, confirm=True)
-    time.sleep(0.4)
     s1 = _state()
     dry = ctx.call("undo_session_cleanup", plan_id=pid, confirm=False)
     cs.expect_dry(dry, "undo_session_cleanup", _state() == s1)
     res = ctx.call("undo_session_cleanup", plan_id=pid, confirm=True)
-    time.sleep(0.4)
     s2 = _state()
     ctx.note("undo", {"before": s0, "applied": s1, "undone": s2})
     restored = s2 == s0

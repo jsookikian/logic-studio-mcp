@@ -465,6 +465,7 @@ def mix_to_template(
     source_project_path: str | None = None,
     overwrite: bool = False,
     stack_groups: list[str] | None = None,
+    allow_unsaved_changes: bool = False,
 ) -> dict[str, Any]:
     """Orchestrate: organize_session -> (agent mixes) -> create_template_from_project.
 
@@ -491,5 +492,6 @@ def mix_to_template(
         source_project_path=source_project_path,
         confirm=confirm_template,
         overwrite=overwrite,
+        allow_unsaved_changes=allow_unsaved_changes,
     )
     return out

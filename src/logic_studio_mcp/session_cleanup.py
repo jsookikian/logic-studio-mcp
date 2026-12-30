@@ -409,7 +409,7 @@ class LiveCleanup:
                     routing._restore_mcu_view(mcu, moved)
         else:
             raise ValueError(f"Unknown cleanup action {a}")
-        time.sleep(0.15)
+        time.sleep(0.03)
 
     def _rename(self, b: Any, fix: dict[str, Any], value: str) -> None:
         from . import appearance
@@ -691,6 +691,11 @@ def undo_session_cleanup(plan_id: str, confirm: bool = False, fix_ids: list[str]
                 if f["action"] in ("power", "freeze"):
                     f["_known"] = f["before"]
                 after = _read(adapter, f)
+                for _ in range(6):
+                    if same(f["action"], after, f["before"]):
+                        break
+                    time.sleep(0.04)
+                    after = _read(adapter, f)
                 if not same(f["action"], after, f["before"]):
                     raise RuntimeError("Undo could not be verified")
                 f["status"] = "undone"

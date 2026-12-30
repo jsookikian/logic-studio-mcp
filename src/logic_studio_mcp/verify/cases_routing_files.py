@@ -491,7 +491,7 @@ def c_mix_tpl(ctx: Ctx) -> None:
         check(not _tpl_path(TPL2).exists(), "plan-only call created a template")
         check(isinstance(dry.get("workflow"), list), "workflow missing")
         res = ctx.call("mix_to_template", template_name=TPL2, confirm_organize=False, confirm_template=True,
-                       source_project_path=str(ctx.scratch), overwrite=True)
+                       source_project_path=str(ctx.scratch), overwrite=True, allow_unsaved_changes=True)
         time.sleep(1.0)
         ctx.note("mix_to_template", res)
         check(_tpl_path(TPL2).exists(), "confirm_template=True did not create the template")

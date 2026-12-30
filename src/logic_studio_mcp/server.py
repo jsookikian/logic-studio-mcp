@@ -1134,6 +1134,7 @@ def mix_to_template(
     source_project_path: str | None = None,
     overwrite: bool = False,
     stack_groups: list[str] | None = None,
+    allow_unsaved_changes: bool = False,
 ) -> dict[str, Any]:
     """Workflow helper: organize_session -> (mix the session) -> create_template_from_project. Returns plans unless confirm_organize / confirm_template are True; the template is only saved with confirm_template=True. Not yet live-verified."""
     from .organize import mix_to_template as _f
@@ -1146,6 +1147,7 @@ def mix_to_template(
         source_project_path=source_project_path,
         overwrite=overwrite,
         stack_groups=stack_groups,
+        allow_unsaved_changes=allow_unsaved_changes,
     )
 
 
