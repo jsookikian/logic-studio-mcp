@@ -346,6 +346,15 @@ def close_menus(b: Any, menus: Iterable[Any] | None = None) -> int:
 @_log.traced("menu", "menu.open_popup")
 def open_popup(b: Any, control: Any, timeout: float = 2.0, allow_click: bool = True) -> tuple[Any, str]:
     """Open a control's popup menu. Returns (menu, method_used)."""
+    validator = getattr(b, "_popup_validator", None)
+    if isinstance(validator, tuple) and len(validator) == 2 and validator[0] == control:
+        menu, method = _open_popup(b, control, timeout=timeout, allow_click=allow_click)
+        validator[1](menu)
+        return menu, method
+    return _open_popup(b, control, timeout=timeout, allow_click=allow_click)
+
+
+def _open_popup(b: Any, control: Any, timeout: float = 2.0, allow_click: bool = True) -> tuple[Any, str]:
     rem = close_menus(b)
     before = {id(m) for m in find_open_menus(b)} if rem else set()
 

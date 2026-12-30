@@ -295,9 +295,17 @@ class TestMarkers(unittest.TestCase):
         self.assertEqual(me.items_from_track_mapping(tm), [{"bar": 10, "name": "Take 1"}, {"bar": 50, "name": "Jam"}])
 
     def test_bulk_delete_dry_run(self) -> None:
-        with mock.patch.object(me, "_snapshot", return_value=self.MARKERS), \
+        app, window = object(), object()
+        with mock.patch("logic_studio_mcp.plugins._get_logic_app", return_value=(object(), app)) as get_app, \
+             mock.patch.object(me, "_open_marker_list", return_value=(window, False)) as opened, \
+             mock.patch.object(me, "_close_if_needed") as closed, \
+             mock.patch.object(me, "_snapshot", return_value=self.MARKERS) as snapshot, \
              mock.patch.object(me, "delete_marker", side_effect=AssertionError("must not delete")):
             res = me.delete_markers(start_bar=40, end_bar=80, confirm=False)
+        get_app.assert_called_once_with(activate=True)
+        opened.assert_called_once_with(app)
+        snapshot.assert_called_once_with(window)
+        closed.assert_called_once_with(window, False, app)
         self.assertTrue(res["dry_run"])
         self.assertEqual([m["index"] for m in res["would_delete"]], [2, 3])
 

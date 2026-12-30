@@ -1317,7 +1317,7 @@ def move_track(track: str, to_index: int | None = None, before: str | None = Non
 
 @mcp.tool()
 def set_track_hidden(tracks: list[str] | str, hidden: bool = True, confirm: bool = False) -> dict[str, Any]:
-    """Hide (Track > Hide Selected Tracks) or unhide tracks. confirm=False returns the plan only. Not yet live-verified."""
+    """Hide or unhide tracks and read back the track headers. Hides with Track > Hide Selected Track(s), or falls back to the track header shortcut menu or Hide buttons. Unhides by turning off each track Hide button in Hide View. confirm=False returns the plan only. Not yet live-verified."""
     from .tracks_mgmt import set_track_hidden as _f
 
     return _f(tracks, hidden=hidden, confirm=confirm)
