@@ -1,0 +1,297 @@
+"""Live verification runner.
+
+Each case runs in its own subprocess so a hung accessibility call can be killed at the per-case
+timeout. The parent owns the scratch-project guard, Master-fader monitoring, screenshots and reports.
+"""
+from __future__ import annotations
+
+import json
+import multiprocessing as mp
+import subprocess
+import time
+import traceback
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+from . import observe as obs
+from .fixtures import ensure_fixture
+from .model import Ctx, SkipCase
+from .registry import coverage, load_cases, order_cases, registered_tools
+from .report import repo_root, update_status_registry, write_reports
+from .safety import SafetyError, ScratchGuard, is_scratch, scratch_path
+
+RUNS_DIR = Path("~/lsm-verify-runs").expanduser()
+
+
+def _now() -> str:
+    return datetime.now().astimezone().isoformat(timespec="seconds")
+
+
+def screenshot(path: Path) -> str | None:
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        subprocess.run(["screencapture", "-x", str(path)], capture_output=True, timeout=15)
+        return str(path) if path.is_file() else None
+    except Exception:
+        return None
+
+
+def _master_raw() -> int | None:
+    try:
+        v = obs.master_fader().get("fader_raw")
+        return int(v) if v is not None else None
+    except Exception:
+        return None
+
+
+def _snapshot_io(ctx: Ctx) -> dict[str, dict[str, str]]:
+    from .cases_routing_files import _io, _io_text
+    out: dict[str, dict[str, str]] = {}
+    for t in (ctx.track_a, ctx.track_b):
+        try:
+            io = _io(t)
+            out[t] = {"input": _io_text(io, "input"), "output": _io_text(io, "output")}
+        except Exception:
+            pass
+    return out
+
+
+def _restore_io(ctx: Ctx, snap: dict[str, dict[str, str]]) -> list[str]:
+    from .cases_routing_files import _io, _io_text
+    notes = []
+    for t, want in snap.items():
+        try:
+            cur = _io(t)
+            for which, tool in (("input", "set_track_input"), ("output", "set_track_output")):
+                if want.get(which) and _io_text(cur, which) != want[which]:
+                    ctx.call(tool, track_name=t, path=want[which], confirm=True)
+                    notes.append(f"restored {which} of {t!r} to {want[which]!r}")
+        except Exception as exc:
+            notes.append(f"could not restore I/O of {t!r}: {exc}")
+    return notes
+
+
+def run_case_worker(tool: str, run_dir: str, scratch: str, fixtures: dict[str, Any], fixture_status: dict[str, Any],
+                    out_path: str) -> None:
+    """Subprocess entry: run one case (fixtures first) and write a JSON result."""
+    result: dict[str, Any] = {"tool": tool, "status": "fail"}
+    t0 = time.monotonic()
+    ctx = Ctx(tools=registered_tools(), run_dir=Path(run_dir), scratch=Path(scratch), fixtures=dict(fixtures))
+    try:
+        guard = ScratchGuard(scratch)
+        guard.assert_scratch_front()
+        cases = load_cases()
+        case = cases.get(tool)
+        if case is None:
+            result.update(status="skip", reason="no verification case")
+        else:
+            blocked = None
+            for fx in case.requires:
+                ok, why = ensure_fixture(ctx, fx, fixture_status)
+                if not ok:
+                    blocked = f"fixture {fx!r} unavailable: {why}"
+                    break
+            if blocked:
+                result.update(status="skip", reason=blocked)
+            else:
+                io_snap = _snapshot_io(ctx) if case.changes_io else {}
+                try:
+                    case.run(ctx)
+                    result["status"] = "pass"
+                finally:
+                    if case.changes_io and io_snap:
+                        ctx.note("io_restore", _restore_io(ctx, io_snap))
+    except SkipCase as exc:
+        result.update(status="skip", reason=str(exc))
+    except BaseException as exc:  # assertion failures and tool errors
+        result.update(status="fail", error=f"{type(exc).__name__}: {exc}",
+                      traceback=traceback.format_exc(limit=12))
+    result["duration_s"] = round(time.monotonic() - t0, 2)
+    result["evidence"] = ctx.evidence
+    result["calls"] = ctx.calls
+    result["fixtures"] = ctx.fixtures
+    result["fixture_status"] = fixture_status
+    Path(out_path).write_text(json.dumps(result, indent=2, default=str))
+
+
+def _run_with_timeout(args: tuple, timeout_s: float) -> dict[str, Any]:
+    out_path = Path(args[-1])
+    if out_path.exists():
+        out_path.unlink()
+    proc = mp.get_context("spawn").Process(target=run_case_worker, args=args)
+    proc.start()
+    proc.join(timeout_s)
+    if proc.is_alive():
+        proc.terminate()
+        proc.join(5)
+        if proc.is_alive():
+            proc.kill()
+        return {"tool": args[0], "status": "fail", "error": f"timed out after {timeout_s}s", "duration_s": timeout_s}
+    if out_path.is_file():
+        return json.loads(out_path.read_text())
+    return {"tool": args[0], "status": "fail", "error": f"case process exited with code {proc.exitcode} without a result"}
+
+
+def select_tools(all_tools: list[str], cases: dict, only: list[str] | None, modules: list[str] | None,
+                 since_failed: bool, runs_dir: Path) -> list[str]:
+    sel = list(all_tools)
+    if only:
+        wanted = set()
+        for o in only:
+            wanted.update(x.strip() for x in o.split(",") if x.strip())
+        sel = [t for t in sel if t in wanted]
+    if modules:
+        mods = set()
+        for m in modules:
+            mods.update(x.strip() for x in m.split(",") if x.strip())
+        sel = [t for t in sel if t in cases and (cases[t].module in mods or cases[t].module.replace("cases_", "") in mods)]
+    if since_failed:
+        failed = previous_failures(runs_dir)
+        sel = [t for t in sel if t in failed]
+    return sel
+
+
+def previous_failures(runs_dir: Path) -> set[str]:
+    if not runs_dir.is_dir():
+        return set()
+    reports = sorted(runs_dir.glob("*/report.json"), key=lambda p: p.stat().st_mtime, reverse=True)
+    for rp in reports:
+        try:
+            data = json.loads(rp.read_text())
+        except Exception:
+            continue
+        if data.get("dry_listing"):
+            continue
+        return {r["tool"] for r in data.get("results", []) if r.get("status") in ("fail", "skip")} | set(data.get("missing_cases") or [])
+    return set()
+
+
+def run(options: Any) -> tuple[int, dict[str, Any]]:
+    tools = registered_tools()
+    cases = load_cases()
+    cov = coverage(tools, cases)
+    ts = datetime.now().strftime("%Y%m%d-%H%M%S")
+    runs_dir = Path(options.runs_dir).expanduser() if options.runs_dir else RUNS_DIR
+    run_dir = runs_dir / ts
+    run_dir.mkdir(parents=True, exist_ok=True)
+    scratch = scratch_path(options.scratch)
+    report: dict[str, Any] = {
+        "date": _now(),
+        "logic_version": obs.logic_version(),
+        "scratch": str(scratch),
+        "registered_tools": sorted(tools),
+        "missing_cases": cov["missing"],
+        "orphan_cases": cov["orphan_cases"],
+        "results": [],
+    }
+
+    def finish(code: int) -> tuple[int, dict[str, Any]]:
+        res = report["results"]
+        report["summary"] = {
+            "registered": len(tools), "cases": len(cov["covered"]),
+            "pass": sum(r["status"] == "pass" for r in res),
+            "fail": sum(r["status"] == "fail" for r in res),
+            "skip": sum(r["status"] == "skip" for r in res),
+            "missing": len(cov["missing"]),
+        }
+        report["reports"] = write_reports(run_dir, report)
+        if not options.no_status and not options.list:
+            report["status_files"] = update_status_registry(report, repo_root())
+            write_reports(run_dir, report)
+        return code, report
+
+    if cov["missing"]:
+        print("COVERAGE FAILURE: registered tools without a verification case:")
+        for t in cov["missing"]:
+            print(f"  - {t}")
+        if not options.allow_missing:
+            report["aborted"] = "registered tools without a verification case (100% coverage is required)"
+            report["results"] = [{"tool": t, "status": "skip", "reason": "no verification case"} for t in cov["missing"]]
+            return finish(2)
+    if cov["orphan_cases"]:
+        print(f"note: cases for tools that are not registered (ignored): {cov['orphan_cases']}")
+
+    selected = select_tools(sorted(tools), cases, options.only, options.module, options.since_failed, runs_dir)
+    ordered = [c.tool for c in order_cases([cases[t] for t in selected if t in cases])]
+    if options.list:
+        for t in ordered:
+            c = cases[t]
+            print(f"{c.order:3d}  {t:32s}  {c.module}  requires={','.join(c.requires) or '-'}")
+        report["dry_listing"] = True
+        report["results"] = [{"tool": t, "status": "not_run"} for t in ordered]
+        return finish(0)
+
+    guard = ScratchGuard(scratch, template=options.template)
+    try:
+        prep = guard.prepare()
+        report["scratch_setup"] = prep
+    except SafetyError as exc:
+        report["aborted"] = str(exc)
+        print(f"SAFETY STOP: {exc}")
+        return finish(3)
+
+    master0 = _master_raw()
+    report["master_before"] = master0
+    fixtures: dict[str, Any] = {}
+    fixture_status: dict[str, Any] = {}
+    exit_code = 0
+    try:
+        for tool in ordered:
+            case = cases[tool]
+            try:
+                guard.reopen_scratch_if_closed()
+                guard.assert_scratch_front()
+            except SafetyError as exc:
+                report["aborted"] = str(exc)
+                exit_code = 3
+                break
+            out = run_dir / "cases" / f"{tool}.json"
+            out.parent.mkdir(parents=True, exist_ok=True)
+            timeout = case.timeout_s or options.timeout
+            r = _run_with_timeout((tool, str(run_dir), str(scratch), fixtures, fixture_status, str(out)), timeout)
+            fixtures.update(r.pop("fixtures", {}) or {})
+            fixture_status.update(r.pop("fixture_status", {}) or {})
+            # Master fader must be unchanged after every case.
+            m = _master_raw()
+            if master0 is not None and m is not None and m != master0:
+                r["status"] = "fail"
+                r["error"] = (r.get("error") or "") + f" | Master fader changed: raw {master0} -> {m}"
+                r["master_changed"] = True
+            # The front project must still be the scratch (or closed by a project case).
+            st = guard.state()
+            if st.get("open") and not is_scratch(st, scratch):
+                r["status"] = "fail"
+                r["error"] = (r.get("error") or "") + f" | a non-scratch project became frontmost: {st.get('title')!r}"
+                report["results"].append(r)
+                report["aborted"] = "non-scratch project frontmost; stopping without touching it"
+                exit_code = 3
+                break
+            if r["status"] == "fail":
+                shot = screenshot(run_dir / "screenshots" / f"{tool}.png")
+                if shot:
+                    r["screenshot"] = shot
+            report["results"].append(r)
+            print(f"[{r['status'].upper():4s}] {tool} ({r.get('duration_s', '?')}s) {r.get('error') or r.get('reason') or ''}")
+            if r["status"] == "fail":
+                exit_code = 1
+                if options.stop_on_fail:
+                    report["aborted"] = f"stopped on failure of {tool}"
+                    break
+        for t in ordered:
+            if not any(r["tool"] == t for r in report["results"]):
+                report["results"].append({"tool": t, "status": "not_run", "reason": "run stopped earlier"})
+    finally:
+        m = _master_raw()
+        report["master_after"] = m
+        if not options.keep_open:
+            try:
+                guard.reopen_scratch_if_closed()
+            except SafetyError as exc:
+                report["teardown_warning"] = str(exc)
+            report["teardown"] = guard.teardown()
+        else:
+            report["teardown"] = {"closed": False, "reason": "--keep-open"}
+    if cov["missing"] and exit_code == 0:
+        exit_code = 2
+    return finish(exit_code)

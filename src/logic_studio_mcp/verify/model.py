@@ -1,0 +1,112 @@
+"""Case model and execution context for the live verifier."""
+from __future__ import annotations
+
+import asyncio
+import inspect
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Callable
+
+
+class SkipCase(Exception):
+    """Raise inside a case to mark it skipped with a reason (e.g. optional hardware absent)."""
+
+
+class VerifyFailure(AssertionError):
+    pass
+
+
+def check(cond: Any, msg: str) -> None:
+    if not cond:
+        raise VerifyFailure(msg)
+
+
+def is_dict(x: Any) -> bool:
+    return isinstance(x, dict)
+
+
+@dataclass
+class Case:
+    tool: str
+    run: Callable[["Ctx"], Any]
+    module: str = ""
+    requires: tuple[str, ...] = ()
+    destructive: bool = False
+    needs_apollo: bool = False
+    changes_io: bool = False
+    timeout_s: float | None = None
+    order: int = 50
+    description: str = ""
+
+
+@dataclass
+class Ctx:
+    tools: dict[str, Any]
+    run_dir: Path
+    scratch: Path
+    fixtures: dict[str, Any] = field(default_factory=dict)
+    evidence: dict[str, Any] = field(default_factory=dict)
+    calls: list[dict[str, Any]] = field(default_factory=list)
+
+    # -- calling tools -------------------------------------------------------------
+    def call(self, name: str, **kwargs: Any) -> Any:
+        tool = self.tools.get(name)
+        if tool is None:
+            raise VerifyFailure(f"tool {name!r} is not registered")
+        fn = tool.fn if hasattr(tool, "fn") else tool
+        t0 = time.monotonic()
+        try:
+            res = fn(**kwargs)
+            if inspect.iscoroutine(res):
+                res = asyncio.run(res)
+        except Exception as exc:
+            self.calls.append({"tool": name, "args": _safe(kwargs), "error": f"{type(exc).__name__}: {exc}",
+                               "duration_s": round(time.monotonic() - t0, 3)})
+            raise
+        self.calls.append({"tool": name, "args": _safe(kwargs), "result": _safe(res),
+                           "duration_s": round(time.monotonic() - t0, 3)})
+        return res
+
+    def call_expect_error(self, name: str, **kwargs: Any) -> str | None:
+        """Call a tool expecting it to refuse (raise or return ok=False). Returns the error text or None."""
+        try:
+            res = self.call(name, **kwargs)
+        except Exception as exc:
+            return f"{type(exc).__name__}: {exc}"
+        if isinstance(res, dict) and (res.get("ok") is False or res.get("error")):
+            return str(res.get("error") or "ok=False")
+        return None
+
+    def note(self, key: str, value: Any) -> None:
+        self.evidence[key] = _safe(value)
+
+    # -- paths -----------------------------------------------------------------------
+    def path(self, *parts: str) -> Path:
+        p = self.run_dir.joinpath(*parts)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        return p
+
+    # -- fixture names ---------------------------------------------------------------
+    @property
+    def track_a(self) -> str:
+        return str(self.fixtures.get("track_a") or "LSMV A")
+
+    @property
+    def track_b(self) -> str:
+        return str(self.fixtures.get("track_b") or "LSMV B")
+
+
+def _safe(x: Any, depth: int = 0) -> Any:
+    """Make values JSON-serialisable and bounded."""
+    if depth > 6:
+        return repr(x)[:200]
+    if isinstance(x, (str, int, float, bool)) or x is None:
+        return x[:2000] if isinstance(x, str) else x
+    if isinstance(x, Path):
+        return str(x)
+    if isinstance(x, dict):
+        return {str(k): _safe(v, depth + 1) for k, v in list(x.items())[:80]}
+    if isinstance(x, (list, tuple, set)):
+        return [_safe(v, depth + 1) for v in list(x)[:80]]
+    return repr(x)[:500]

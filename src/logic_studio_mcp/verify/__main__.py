@@ -1,0 +1,47 @@
+"""CLI: python -m logic_studio_mcp.verify [options]
+
+Live-verifies every registered MCP tool against a dedicated scratch project in Logic Pro.
+"""
+from __future__ import annotations
+
+import argparse
+import sys
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="python -m logic_studio_mcp.verify",
+                                description="Live-verify logic-studio-mcp tools against a scratch Logic project.")
+    p.add_argument("--only", action="append", help="run only these tools (repeatable or comma-separated)")
+    p.add_argument("--module", action="append", help="run only cases from these case modules, e.g. cases_tracks")
+    p.add_argument("--since-failed", action="store_true", help="rerun only tools that failed or were skipped in the last run")
+    g = p.add_mutually_exclusive_group()
+    g.add_argument("--stop-on-fail", action="store_true", help="stop at the first failing case")
+    g.add_argument("--continue-on-fail", action="store_true", help="keep going after failures (default)")
+    p.add_argument("--timeout", type=float, default=120.0, help="per-case timeout in seconds (default 120)")
+    p.add_argument("--scratch", help="scratch project path (default ~/Music/Logic/_lsm_verify_scratch.logicx)")
+    p.add_argument("--template", help="template to copy when the scratch project does not exist yet")
+    p.add_argument("--runs-dir", help="where run reports go (default ~/lsm-verify-runs)")
+    p.add_argument("--keep-open", action="store_true", help="leave the scratch project open at the end")
+    p.add_argument("--allow-missing", action="store_true",
+                   help="run covered tools even if some registered tools have no case (still exits 2)")
+    p.add_argument("--list", action="store_true", help="list cases in run order and check coverage; does not touch Logic")
+    p.add_argument("--check-coverage", action="store_true", help="same as --list")
+    p.add_argument("--no-status", action="store_true", help="do not update verify/status.json and docs/TOOL_STATUS.md")
+    return p
+
+
+def main(argv: list[str] | None = None) -> int:
+    opts = build_parser().parse_args(argv)
+    if opts.check_coverage:
+        opts.list = True
+    from .runner import run
+    code, report = run(opts)
+    s = report.get("summary", {})
+    print(f"summary: {s}")
+    if report.get("reports"):
+        print(f"report: {report['reports'].get('markdown')}")
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main())

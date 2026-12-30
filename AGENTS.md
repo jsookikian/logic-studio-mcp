@@ -148,3 +148,31 @@ Added to the live-unverified list (see `docs/UI_PARITY.md`):
 - `list_undo_history`
 
 When verifying them live, on a scratch project only, check: that the Input/Output slot buttons open their menus with `AXPress`; that submenu children are exposed (or need `probe_submenus` hovering); that the open and save panels let a file or folder be chosen through a text field or browser row without keystrokes; and the exact menu titles for import, export and channel strip settings.
+
+## Live verification (required for every tool)
+
+**A tool isn't done until it passes the live verifier; every new tool must ship with a verification case.**
+
+The live verifier is a command-line tool, not an MCP tool, so clients cannot start a live run by accident:
+
+```bash
+PYTHONPATH=src .venv/bin/python -m logic_studio_mcp.verify            # full live pass
+PYTHONPATH=src .venv/bin/python -m logic_studio_mcp.verify --list     # coverage + run order, no Logic access
+PYTHONPATH=src .venv/bin/python -m logic_studio_mcp.verify --only set_mute,undo
+PYTHONPATH=src .venv/bin/python -m logic_studio_mcp.verify --module cases_tracks
+PYTHONPATH=src .venv/bin/python -m logic_studio_mcp.verify --since-failed
+PYTHONPATH=src .venv/bin/python -m logic_studio_mcp.verify --stop-on-fail --timeout 180
+```
+
+How it works:
+
+- Tools are discovered from the running server at runtime. If any registered tool has no verification case, the run fails loudly and lists those tools. `tests/test_live_verify_harness.py` enforces the same rule offline.
+- It only runs in the scratch project `~/Music/Logic/_lsm_verify_scratch.logicx`, which it creates from a factory Logic template if missing. If any other project is open, it refuses and changes nothing. It never saves, closes or reverts a user project, and at the end it closes only the scratch project, without saving.
+- Each case calls the tool, then reads the real state back independently (AX track headers, mixer strips, Region/Marker inspectors, MCU LEDs, files on disk) instead of trusting the tool's own return value. Destructive tools are checked in both dry-run and `confirm=True` modes. Audio output is checked through measurable proxies: file exists, duration, not silent.
+- Fixtures (generated test-tone WAVs, dedicated `LSMV A`/`LSMV B` tracks, an imported region, markers) are built on demand, and cases run in dependency order. If a fixture cannot be built, dependent cases are skipped with the reason.
+- The Master fader is read before and after every case; any change fails that case.
+- Cases that change track input/output restore the original assignments afterwards. Apollo/UA tools are skipped with a reason when the UA Mixer Engine is not reachable.
+- Each case runs in a subprocess with a per-case timeout. A screenshot is saved on failure. Reports (JSON and Markdown) go to `~/lsm-verify-runs/<timestamp>/`.
+- Results are merged into `verify/status.json` and `docs/TOOL_STATUS.md`, with the Logic version and date.
+
+To add a case for a new tool, add a function decorated with `@case("<tool_name>", ...)` in one of the `src/logic_studio_mcp/verify/cases_*.py` modules (or a new `cases_*.py` module). Give it `requires=(...)` for fixtures, `destructive=True` if the tool has a confirm flag, and `changes_io=True` if it changes input/output routing.
