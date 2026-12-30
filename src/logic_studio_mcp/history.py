@@ -1,6 +1,8 @@
 """Zero-keystroke Logic Pro 11.2.2 Undo / Redo status and execution via Edit menu bar AX."""
 from __future__ import annotations
 
+from .locale_strings import ui as _L, read_ax as _locale_ax
+
 import time
 from typing import Any
 
@@ -11,7 +13,7 @@ from .plugins import _get_logic_app
 
 def _attr(el: Any, name: str) -> Any:
     err, val = AS.AXUIElementCopyAttributeValue(el, name, None)
-    return val if err == 0 else None
+    return _locale_ax(el, name, val, AS) if err == 0 else None
 
 
 def _children(el: Any) -> list[Any]:
@@ -24,7 +26,7 @@ def _press(el: Any) -> int:
 
 def _get_edit_undo_redo(app_el: Any) -> tuple[Any, Any]:
     mb = _attr(app_el, "AXMenuBar")
-    edit_mbi = [m for m in _children(mb) if _attr(m, "AXTitle") == "Edit"][0]
+    edit_mbi = [m for m in _children(mb) if _attr(m, "AXTitle") == _L("Edit")][0]
     items = _children(_children(edit_mbi)[0])
     return items[0], items[1]
 

@@ -22,6 +22,10 @@ Not yet live-verified.
 """
 from __future__ import annotations
 
+from . import locale_strings as _locale
+
+from .locale_strings import ui as _L, read_ax as _locale_ax
+
 import re
 import threading
 import time
@@ -29,7 +33,7 @@ from typing import Any, Iterable, Sequence
 
 LIVE_VERIFIED = False
 
-_SKIP_WALK = frozenset({"Apple Loops", "Library", "Tracks"})
+_SKIP_WALK = frozenset({_L("Apple Loops"), _L("Library"), _L("Tracks")})
 _CONTAINER_ROLES = frozenset(
     {"AXGroup", "AXLayoutArea", "AXScrollArea", "AXSplitGroup", "AXList", "AXOutline", "AXTable"}
 )
@@ -75,6 +79,8 @@ def _seg_matches(title: str, seg: str, loose: bool) -> bool:
     t, s = norm(title), norm(seg)
     if not s:
         return False
+    if _locale.current_locale() != "en":
+        t, s = norm(_locale.canonical(t)), norm(_locale.canonical(s))
     if t == s:
         return True
     if not loose:
@@ -188,7 +194,7 @@ class AXBackend:
     def attr(self, el: Any, name: str) -> Any:
         import ApplicationServices as AS
         err, val = AS.AXUIElementCopyAttributeValue(el, name, None)
-        return val if err == 0 else None
+        return _locale_ax(el, name, val, AS) if err == 0 else None
 
     def children(self, el: Any) -> list[Any]:
         return list(self.attr(el, "AXChildren") or [])

@@ -1,6 +1,8 @@
 """Zero-keystroke Logic Pro 11.2.2 Track Automation Mode & Timed Fader Ride Engine."""
 from __future__ import annotations
 
+from .locale_strings import ui as _L, read_ax as _locale_ax
+
 import plistlib
 import time
 from typing import Any
@@ -27,7 +29,7 @@ VALID_MODES = {
 
 def _attr(el: Any, name: str) -> Any:
     err, val = AS.AXUIElementCopyAttributeValue(el, name, None)
-    return val if err == 0 else None
+    return _locale_ax(el, name, val, AS) if err == 0 else None
 
 
 def _children(el: Any) -> list[Any]:
@@ -53,7 +55,7 @@ def _get_rect(el: Any) -> tuple[float, float, float, float] | None:
 def _find_auto_group(strip: Any) -> Any:
     for ch in _children(strip):
         desc = str(_attr(ch, "AXDescription") or "")
-        if "automation" in desc.lower():
+        if _L("automation") in desc.lower():
             return ch
     raise RuntimeError(f"Automation group not found on strip {_attr(strip, 'AXDescription')!r}")
 
@@ -62,7 +64,7 @@ def _parse_auto_desc(desc: str) -> tuple[str, bool]:
     """Parse Logic's 'Read, automation enabled' / 'Touch, automation enabled' / 'Read, automation disabled'."""
     parts = [p.strip() for p in desc.split(",")]
     mode = parts[0] if parts else desc
-    enabled = "disabled" not in desc.lower() and "off" not in desc.lower()
+    enabled = _L("disabled") not in desc.lower() and _L("off") not in desc.lower()
     if not enabled:
         return "Off", False
     return mode, True
@@ -72,7 +74,7 @@ def _get_inspector_strip(app_el: Any, track_name: str) -> Any | None:
     main_win = _get_main_window(app_el)
     insp_grps = [
         c for c in _children(main_win)
-        if _attr(c, "AXRole") == "AXGroup" and _attr(c, "AXDescription") == "Inspector"
+        if _attr(c, "AXRole") == "AXGroup" and _attr(c, "AXDescription") == _L("Inspector")
     ]
     if not insp_grps:
         return None
@@ -95,17 +97,17 @@ def _select_strip_for_inspector(app_el: Any, strip: Any, matched_name: str) -> A
 
     # Check if Mixer strip's automation list button is directly hit-testable on screen
     auto_grp = _find_auto_group(strip)
-    list_btn = next((k for k in _children(auto_grp) if _attr(k, "AXRole") == "AXButton" and _attr(k, "AXDescription") == "list"), None)
+    list_btn = next((k for k in _children(auto_grp) if _attr(k, "AXRole") == "AXButton" and _attr(k, "AXDescription") == _L("list")), None)
     if list_btn is not None:
         rect = _get_rect(list_btn)
         if rect is not None:
             cx, cy = rect[0] + rect[2] / 2.0, rect[1] + rect[3] / 2.0
             err, hit = AS.AXUIElementCopyElementAtPosition(app_el, cx, cy, None)
-            if err == 0 and hit is not None and (_attr(hit, "AXDescription") or "") in ("list", "automation"):
+            if err == 0 and hit is not None and (_attr(hit, "AXDescription") or "") in (_L("list"), _L("automation")):
                 return strip
 
     # Try clicking the Mixer strip's name field via CGEvent to select it into the Inspector
-    name_el = next((k for k in _children(strip) if _attr(k, "AXDescription") == "name"), None)
+    name_el = next((k for k in _children(strip) if _attr(k, "AXDescription") == _L("name")), None)
     if name_el is not None:
         rect = _get_rect(name_el)
         if rect is not None:
@@ -142,7 +144,7 @@ def _inspector_automation() -> list[tuple[str, str]]:
     """Return (strip name, automation description) for channel strips visible in the Inspector."""
     _, app_el = _get_logic_app(activate=False)
     win = _get_main_window(app_el)
-    insp = next((c for c in _children(win) if _attr(c, "AXDescription") == "Inspector"), None)
+    insp = next((c for c in _children(win) if _attr(c, "AXDescription") == _L("Inspector")), None)
     rows: list[tuple[str, str]] = []
     if insp is None:
         return rows
@@ -153,7 +155,7 @@ def _inspector_automation() -> list[tuple[str, str]]:
             name = str(_attr(el, "AXDescription") or "").strip()
             for ch in _children(el):
                 d = str(_attr(ch, "AXDescription") or "")
-                if "automation" in d.lower() and "," in d:
+                if _L("automation") in d.lower() and "," in d:
                     rows.append((name, d))
                     break
         for k in _children(el):
@@ -324,7 +326,7 @@ def write_fader_ride(
         raise ValueError("end_bar must be strictly greater than start_bar")
     if not points:
         raise ValueError("points must contain at least one {bar, db} dict")
-    if mode.strip().lower() not in ("touch", "latch", "write"):
+    if mode.strip().lower() not in (_L("touch"), _L("latch"), _L("write")):
         raise ValueError("mode must be 'Touch', 'Latch', or 'Write'")
 
     sorted_pts = sorted([(float(p["bar"]), float(p["db"])) for p in points], key=lambda x: x[0])

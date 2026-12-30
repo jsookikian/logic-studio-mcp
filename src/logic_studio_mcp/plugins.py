@@ -1,6 +1,8 @@
 """Zero-keystroke Logic Pro 11.2.2 Plugin Control (Stock + 3rd-Party, Stereo Out & Auxes) via PyObjC AX."""
 from __future__ import annotations
 
+from .locale_strings import ui as _L, read_ax as _locale_ax
+
 import re
 import threading
 import time
@@ -13,7 +15,7 @@ import Quartz
 
 def _attr(el: Any, name: str) -> Any:
     err, val = AS.AXUIElementCopyAttributeValue(el, name, None)
-    return val if err == 0 else None
+    return _locale_ax(el, name, val, AS) if err == 0 else None
 
 
 def _children(el: Any) -> list[Any]:
@@ -123,7 +125,7 @@ def _parse_display_value(text: Any) -> tuple[float | None, str]:
     if not s:
         return None, ""
     low = s.lower()
-    if low in ("-∞", "-inf", "-infinity", "off", "−∞"):
+    if low in ("-∞", "-inf", "-infinity", _L("off"), "−∞"):
         return float("-inf"), "db"
     m = re.search(r"([+-]?\d+(?:\.\d+)?)", s.replace("−", "-"))
     if not m:
@@ -317,7 +319,7 @@ def _get_main_window(app_el: Any) -> Any:
     std = [w for w in list(_attr(app_el, "AXWindows") or []) if _attr(w, "AXSubrole") == "AXStandardWindow"]
     for w in std:
         title = str(_attr(w, "AXTitle") or "")
-        if " - Tracks" in title or any(_attr(c, "AXDescription") == "Control Bar" for c in _children(w)):
+        if _L(" - Tracks") in title or any(_attr(c, "AXDescription") == _L("Control Bar") for c in _children(w)):
             return w
     if std:
         return std[0]
@@ -340,7 +342,7 @@ def _get_mixer_layout_area(app_el: Any) -> Any:
     main_win = _get_main_window(app_el)
     mixer_grps = [
         c for c in _children(main_win)
-        if _attr(c, "AXRole") == "AXGroup" and _attr(c, "AXDescription") == "Mixer"
+        if _attr(c, "AXRole") == "AXGroup" and _attr(c, "AXDescription") == _L("Mixer")
     ]
     if mixer_grps:
         la = _find_layout_area(mixer_grps[0])
@@ -350,11 +352,11 @@ def _get_mixer_layout_area(app_el: Any) -> Any:
     # If Mixer pane is hidden, toggle Control Bar 'Mixer' checkbox via AXPress (zero keystrokes)
     ctrl_bars = [
         c for c in _children(main_win)
-        if _attr(c, "AXRole") == "AXGroup" and _attr(c, "AXDescription") == "Control Bar"
+        if _attr(c, "AXRole") == "AXGroup" and _attr(c, "AXDescription") == _L("Control Bar")
     ]
     if ctrl_bars:
         for ch in _children(ctrl_bars[0]):
-            if _attr(ch, "AXRole") == "AXCheckBox" and _attr(ch, "AXTitle") == "Mixer":
+            if _attr(ch, "AXRole") == "AXCheckBox" and _attr(ch, "AXTitle") == _L("Mixer"):
                 if not bool(_attr(ch, "AXValue")):
                     _press(ch)
                     time.sleep(0.35)
@@ -362,7 +364,7 @@ def _get_mixer_layout_area(app_el: Any) -> Any:
 
     mixer_grps = [
         c for c in _children(main_win)
-        if _attr(c, "AXRole") == "AXGroup" and _attr(c, "AXDescription") == "Mixer"
+        if _attr(c, "AXRole") == "AXGroup" and _attr(c, "AXDescription") == _L("Mixer")
     ]
     if mixer_grps:
         la = _find_layout_area(mixer_grps[0])
@@ -382,7 +384,7 @@ def _find_channel_strip(app_el: Any, track_name: str, strict: bool = False) -> t
     for s in strips:
         desc = str(_attr(s, "AXDescription") or "").strip()
         for k in _children(s):
-            if _attr(k, "AXRole") == "AXTextField" and _attr(k, "AXDescription") == "name":
+            if _attr(k, "AXRole") == "AXTextField" and _attr(k, "AXDescription") == _L("name"):
                 nv = str(_attr(k, "AXValue") or "").strip()
                 if nv:
                     desc = nv
@@ -425,9 +427,9 @@ def _get_strip_plugins(strip: Any) -> list[dict[str, Any]]:
         for k in kids:
             r = _attr(k, "AXRole")
             d = _attr(k, "AXDescription") or ""
-            if r == "AXCheckBox" and d == "bypass":
+            if r == "AXCheckBox" and d == _L("bypass"):
                 bypass_cb = k
-            elif r == "AXButton" and d == "open":
+            elif r == "AXButton" and d == _L("open"):
                 open_btn = k
         if bypass_cb is not None and open_btn is not None:
             name = str(_attr(ch, "AXDescription") or "").strip()
@@ -493,12 +495,12 @@ def _is_plugin_window(win: Any) -> bool:
         return False
     ident = str(_attr(win, "AXIdentifier") or "")
     title = str(_attr(win, "AXTitle") or "")
-    if ident == "save-panel" or title.startswith("Bounce"):
+    if ident == "save-panel" or title.startswith(_L("Bounce")):
         return False
     for ch in _children(win):
         r = _attr(ch, "AXRole")
         d = _attr(ch, "AXDescription") or ""
-        if (r == "AXMenuButton" and d == "view") or (r == "AXCheckBox" and d == "bypass"):
+        if (r == "AXMenuButton" and d == _L("view")) or (r == "AXCheckBox" and d == _L("bypass")):
             return True
     return False
 
@@ -515,9 +517,9 @@ def _plugin_window_meta(win: Any) -> dict[str, Any]:
     for ch in _children(win):
         r = _attr(ch, "AXRole")
         d = _attr(ch, "AXDescription") or ""
-        if r == "AXMenuButton" and d == "view":
+        if r == "AXMenuButton" and d == _L("view"):
             view_btn = ch
-        elif r == "AXCheckBox" and d == "bypass":
+        elif r == "AXCheckBox" and d == _L("bypass"):
             bypass_cb = ch
         elif r == "AXStaticText":
             v = str(_attr(ch, "AXValue") or "").strip()
@@ -549,7 +551,7 @@ def _switch_to_controls_view(win: Any) -> str:
     menus = [c for c in _children(vb) if _attr(c, "AXRole") == "AXMenu"]
     if menus:
         for mi in _children(menus[0]):
-            if (_attr(mi, "AXTitle") or "") == "Controls":
+            if (_attr(mi, "AXTitle") or "") == _L("Controls"):
                 _press(mi)
                 time.sleep(0.45)
                 break
@@ -964,7 +966,7 @@ def toggle_plugin_bypass(
         p_wins = _get_plugin_windows(app_el)
         if p_wins:
             hdr_cb = next(
-                (k for k in _children(p_wins[0]) if _attr(k, "AXRole") == "AXCheckBox" and _attr(k, "AXDescription") == "bypass"),
+                (k for k in _children(p_wins[0]) if _attr(k, "AXRole") == "AXCheckBox" and _attr(k, "AXDescription") == _L("bypass")),
                 None,
             )
             if hdr_cb is not None:
@@ -1007,7 +1009,7 @@ def close_plugin_windows() -> dict[str, Any]:
         label = f"{meta['window_title']}: {meta['plugin_name']}"
         cb = _attr(win, "AXCloseButton")
         if cb is None:
-            cb = next((c for c in _children(win) if _attr(c, "AXRole") == "AXButton" and _attr(c, "AXDescription") == "close"), None)
+            cb = next((c for c in _children(win) if _attr(c, "AXRole") == "AXButton" and _attr(c, "AXDescription") == _L("close")), None)
         if cb is not None:
             _press(cb)
             time.sleep(0.15)
@@ -1029,7 +1031,7 @@ def inspector_track_plugins(track_name: str) -> list[dict] | None:
     from .routing import _attr as rattr, _children as rchildren
     _, app = _get_logic_app(activate=False)
     win = _get_main_window(app)
-    insp = next((c for c in rchildren(win) if rattr(c, "AXDescription") == "Inspector"), None)
+    insp = next((c for c in rchildren(win) if rattr(c, "AXDescription") == _L("Inspector")), None)
     if insp is None:
         return None
     q = track_name.strip().lower()
@@ -1043,11 +1045,11 @@ def inspector_track_plugins(track_name: str) -> list[dict] | None:
                 if rattr(ch, "AXRole") != "AXGroup":
                     continue
                 d = str(rattr(ch, "AXDescription") or "").strip()
-                if "automation" in d.lower() or d.lower().startswith("bus"):
+                if _L("automation") in d.lower() or d.lower().startswith(_L("bus")):
                     continue
                 sub = rchildren(ch)
-                open_btn = next((k for k in sub if rattr(k, "AXDescription") == "open"), None)
-                bypass = next((k for k in sub if rattr(k, "AXDescription") == "bypass"), None)
+                open_btn = next((k for k in sub if rattr(k, "AXDescription") == _L("open")), None)
+                bypass = next((k for k in sub if rattr(k, "AXDescription") == _L("bypass")), None)
                 if open_btn is None:
                     continue
                 slot += 1
@@ -1124,7 +1126,7 @@ def _scan_slot(mcu, slot_idx: int, predicate, direction: int = 1, limit: int = 2
 
 def _strip_channel_mode(strip: Any) -> str:
     for ch in _children(strip):
-        if _attr(ch, "AXRole") == "AXButton" and _attr(ch, "AXDescription") == "channel mode":
+        if _attr(ch, "AXRole") == "AXButton" and _attr(ch, "AXDescription") == _L("channel mode"):
             v = str(_attr(ch, "AXValue") or "").strip()
             if v:
                 return v
@@ -1136,7 +1138,7 @@ def _empty_insert_buttons(strip: Any) -> list[tuple[Any, tuple[float, float, flo
     full_h: list[tuple[float, Any, tuple[float, float, float, float]]] = []
     thin_h: list[tuple[float, Any, tuple[float, float, float, float]]] = []
     for ch in _children(strip):
-        if _attr(ch, "AXRole") == "AXButton" and _attr(ch, "AXDescription") == "audio plug-in":
+        if _attr(ch, "AXRole") == "AXButton" and _attr(ch, "AXDescription") == _L("audio plug-in"):
             r = _rect(ch)
             if r is not None and r[2] > 0 and r[3] > 0:
                 if r[3] >= 14.0:
@@ -1308,7 +1310,7 @@ def _insert_plugin_via_ax(
         if slot is not None and 1 <= int(slot) <= len(cur_occupied):
             replacing = True
             grp = cur_occupied[int(slot) - 1]["_group"]
-            list_btn = next((k for k in _children(grp) if _attr(k, "AXRole") == "AXButton" and _attr(k, "AXDescription") == "list"), None)
+            list_btn = next((k for k in _children(grp) if _attr(k, "AXRole") == "AXButton" and _attr(k, "AXDescription") == _L("list")), None)
             if list_btn is not None:
                 targets.append((list_btn, _rect(list_btn)))
         else:

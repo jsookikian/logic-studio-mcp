@@ -1,6 +1,8 @@
 """Zero-keystroke Logic Pro 11.2.2 Sends & Bus Routing (I/O, Send Levels in dB, Send Bypass) via PyObjC AX."""
 from __future__ import annotations
 
+from .locale_strings import ui as _L, read_ax as _locale_ax
+
 import math
 import time
 from typing import Any
@@ -12,7 +14,7 @@ from .plugins import _find_channel_strip, _get_logic_app, _get_main_window, _pos
 
 def _attr(el: Any, name: str) -> Any:
     err, val = AS.AXUIElementCopyAttributeValue(el, name, None)
-    return val if err == 0 else None
+    return _locale_ax(el, name, val, AS) if err == 0 else None
 
 
 def _children(el: Any) -> list[Any]:
@@ -50,12 +52,12 @@ def _get_strip_sends(strip: Any) -> list[dict[str, Any]]:
         d = str(_attr(ch, "AXDescription") or "").strip()
         if r == "AXGroup":
             sub = _children(ch)
-            bypass_cb = next((k for k in sub if _attr(k, "AXRole") == "AXCheckBox" and _attr(k, "AXDescription") == "bypass"), None)
-            list_btn = next((k for k in sub if _attr(k, "AXRole") == "AXButton" and _attr(k, "AXDescription") == "list"), None)
-            open_btn = next((k for k in sub if _attr(k, "AXRole") == "AXButton" and _attr(k, "AXDescription") == "open"), None)
+            bypass_cb = next((k for k in sub if _attr(k, "AXRole") == "AXCheckBox" and _attr(k, "AXDescription") == _L("bypass")), None)
+            list_btn = next((k for k in sub if _attr(k, "AXRole") == "AXButton" and _attr(k, "AXDescription") == _L("list")), None)
+            open_btn = next((k for k in sub if _attr(k, "AXRole") == "AXButton" and _attr(k, "AXDescription") == _L("open")), None)
             if bypass_cb is not None and list_btn is not None and open_btn is None:
                 send_groups.append((_pos_y(ch), ch, bypass_cb, d))
-        elif r == "AXSlider" and d == "send knob":
+        elif r == "AXSlider" and d == _L("send knob"):
             send_knobs.append((_pos_y(ch), ch))
 
     send_groups.sort(key=lambda x: x[0])
@@ -205,9 +207,9 @@ def _goto_send_level_page(mcu: Any) -> str:
     time.sleep(0.35)
     st = mcu.get_mixer_state(wait_s=0.45)
     row = st["lcd_row1"]
-    if "Destination" in row or "Mute" in row or "Position" in row or "Pan" in row:
+    if _L("Destination") in row or _L("Mute") in row or _L("Position") in row or _L("Pan") in row:
         raise RuntimeError(f"MCU Send level page not reached: {row!r}")
-    if "Send" not in row:
+    if _L("Send") not in row:
         raise RuntimeError(f"MCU Send level page not reached: {row!r}")
     return row
 
@@ -489,7 +491,7 @@ def get_track_io(track_name: str) -> dict[str, Any]:
         r = _attr(ch, "AXRole")
         d = str(_attr(ch, "AXDescription") or "").strip()
         if r == "AXButton":
-            if d == "channel mode":
+            if d == _L("channel mode"):
                 channel_mode = str(_attr(ch, "AXValue") or "")
             elif any(d.startswith(pfx) for pfx in ("Input ", "Bus ", "Stereo Output", "Output ", "No Input", "No Output", "Surround")):
                 io_buttons.append((_pos_y(ch), d))
@@ -554,7 +556,7 @@ def _turn_destination_until(mcu: Any, idx: int, predicate, direction: int, limit
 def _inspector_sends(track_name: str) -> list[dict[str, Any]] | None:
     _, app_el = _get_logic_app(activate=False)
     win = _get_main_window(app_el)
-    insp = next((c for c in _children(win) if _attr(c, "AXDescription") == "Inspector"), None)
+    insp = next((c for c in _children(win) if _attr(c, "AXDescription") == _L("Inspector")), None)
     if insp is None:
         return None
     q = track_name.strip().lower()
@@ -564,16 +566,16 @@ def _inspector_sends(track_name: str) -> list[dict[str, Any]] | None:
         if _attr(el, "AXRole") == "AXLayoutItem" and str(_attr(el, "AXDescription") or "").strip().lower() == q:
             found = []
             kids = _children(el)
-            knobs = [k for k in kids if _attr(k, "AXRole") == "AXSlider" and _attr(k, "AXDescription") == "send knob"]
+            knobs = [k for k in kids if _attr(k, "AXRole") == "AXSlider" and _attr(k, "AXDescription") == _L("send knob")]
             for ch in kids:
                 if _attr(ch, "AXRole") != "AXGroup":
                     continue
                 d = str(_attr(ch, "AXDescription") or "").strip()
                 sub = _children(ch)
-                bypass = next((k for k in sub if _attr(k, "AXDescription") == "bypass"), None)
-                list_btn = next((k for k in sub if _attr(k, "AXDescription") == "list"), None)
-                open_btn = next((k for k in sub if _attr(k, "AXDescription") == "open"), None)
-                if bypass is not None and list_btn is not None and open_btn is None and d.lower().startswith("bus"):
+                bypass = next((k for k in sub if _attr(k, "AXDescription") == _L("bypass")), None)
+                list_btn = next((k for k in sub if _attr(k, "AXDescription") == _L("list")), None)
+                open_btn = next((k for k in sub if _attr(k, "AXDescription") == _L("open")), None)
+                if bypass is not None and list_btn is not None and open_btn is None and d.lower().startswith(_L("bus")):
                     vdesc = None
                     if knobs:
                         vdesc = _attr(knobs[0], "AXValueDescription")
@@ -597,7 +599,7 @@ def _open_add_send_menu(app: Any, track: str) -> Any:
     rows = _send_slot_rows(strip)
     hdr = None
     for k in _children(strip):
-        if _attr(k, "AXRole") == "AXButton" and _attr(k, "AXDescription") == "send button":
+        if _attr(k, "AXRole") == "AXButton" and _attr(k, "AXDescription") == _L("send button"):
             hdr = k
             break
     if hdr is None:
@@ -707,7 +709,7 @@ def remove_track_send(track_name: str, send_index_or_bus: int | str = 1) -> dict
             raise ValueError(f"Send slot {slot} on {nm} is empty ({len(before)} sends)")
         app, _, _ = _inspector_strip(nm)
         menu, row = _open_slot_menu(app, nm, slot)
-        item = next(it for it in _children(menu) if _attr(it, "AXTitle") == "No Send")
+        item = next(it for it in _children(menu) if _attr(it, "AXTitle") == _L("No Send"))
         _menu_press_item(item)
     except Exception as exc:
         error = str(exc)
@@ -734,7 +736,7 @@ def remove_track_send(track_name: str, send_index_or_bus: int | str = 1) -> dict
 def inspector_track_io(track_name: str) -> dict[str, Any] | None:
     _, app_el = _get_logic_app(activate=False)
     win = _get_main_window(app_el)
-    insp = next((c for c in _children(win) if _attr(c, "AXDescription") == "Inspector"), None)
+    insp = next((c for c in _children(win) if _attr(c, "AXDescription") == _L("Inspector")), None)
     if insp is None:
         return None
     q = track_name.strip().lower()
@@ -748,9 +750,9 @@ def inspector_track_io(track_name: str) -> dict[str, Any] | None:
                 if _attr(ch, "AXRole") != "AXButton":
                     continue
                 d = str(_attr(ch, "AXDescription") or "").strip()
-                if d == "channel mode":
+                if d == _L("channel mode"):
                     mode = str(_attr(ch, "AXValue") or "")
-                elif d == "Stereo Output" or d.startswith("Input ") or d.startswith("Bus ") or d.startswith("Output ") or d in ("No Output", "No Input", "output", "input"):
+                elif d == _L("Stereo Output") or d.startswith(_L("Input ")) or d.startswith(_L("Bus ")) or d.startswith(_L("Output ")) or d in (_L("No Output"), _L("No Input"), _L("output"), _L("input")):
                     buttons.append(d)
             inp = next((b for b in buttons if b.startswith("Input ") or b in ("No Input", "input")), None)
             out = next((b for b in buttons if b == "Stereo Output" or b.startswith("Bus ") or b.startswith("Output ") or b in ("No Output", "output")), None)
@@ -787,12 +789,12 @@ def _scan_assignment(mcu: Any, idx: int, target: str, limit: int = 90) -> str:
         return "".join(c for c in text.lower() if c.isalnum())
     def ok(text: str) -> bool:
         t = norm(text)
-        if want in ("stereooutput", "stout", "stereo"):
-            return t in ("stout", "stereo", "stereooutput") or t.startswith("stout") or t.startswith("stereo")
-        if want.startswith("bus") and want[3:].isdigit():
+        if want in (_L("stereooutput"), _L("stout"), _L("stereo")):
+            return t in (_L("stout"), _L("stereo"), _L("stereooutput")) or t.startswith(_L("stout")) or t.startswith(_L("stereo"))
+        if want.startswith(_L("bus")) and want[3:].isdigit():
             return t == want
-        if want in ("nooutput", "noinput"):
-            return t in ("--", "nooutput", "noinput") or text.strip() == "--"
+        if want in (_L("nooutput"), _L("noinput")):
+            return t in ("--", _L("nooutput"), _L("noinput")) or text.strip() == "--"
         return t == want or want in t
     def current() -> str:
         st = mcu.get_mixer_state(wait_s=0.16)
@@ -812,8 +814,8 @@ def _scan_assignment(mcu: Any, idx: int, target: str, limit: int = 90) -> str:
     # Buses and numbered outputs sit clockwise of Stereo Output. Surround sits
     # counterclockwise and the list stops moving there, so search clockwise first
     # for bus/output targets and rewind to the starting label, not a blind count.
-    order = (1, -1) if want.startswith("bus") or "output" in want else (-1, 1)
-    if want in ("stereooutput", "stout", "stereo"):
+    order = (1, -1) if want.startswith(_L("bus")) or _L("output") in want else (-1, 1)
+    if want in (_L("stereooutput"), _L("stout"), _L("stereo")):
         order = (-1, 1)
     for direction in order:
         val = 0x01 if direction > 0 else 0x41
@@ -864,7 +866,7 @@ def _set_io(track_name: str, target: str, function_key: int, label: str, field: 
         _enter_io_assignment(mcu, function_key, label)
         choice = _scan_assignment(mcu, idx, target)
         norm = lambda s: "".join(c for c in str(s).lower() if c.isalnum())
-        ok = norm(target) in norm(choice) or (norm(target) in ("stereooutput",) and "stout" in norm(choice)) or ("stereo" in norm(choice) and "stereo" in norm(target))
+        ok = norm(target) in norm(choice) or (norm(target) in (_L("stereooutput"),) and _L("stout") in norm(choice)) or (_L("stereo") in norm(choice) and _L("stereo") in norm(target))
         if not ok:
             raise RuntimeError(f"Could not preselect {target!r}; LCD shows {choice!r}")
         mcu._send_button(0x20 + idx)
@@ -935,7 +937,7 @@ def _ax_thread(fn, timeout: float = 8.0):
 def _inspector_strip(track_name: str) -> tuple[Any, Any, str]:
     appns, app = _get_logic_app(activate=True)
     win = _get_main_window(app)
-    insp = next((c for c in _children(win) if _attr(c, "AXDescription") == "Inspector"), None)
+    insp = next((c for c in _children(win) if _attr(c, "AXDescription") == _L("Inspector")), None)
     if insp is None:
         raise RuntimeError("Inspector is not visible in the Tracks window")
     q = track_name.strip().lower()
@@ -969,13 +971,13 @@ def _send_slot_rows(strip: Any) -> list[dict[str, Any]]:
         rect = None
         if r == "AXGroup":
             sub = _children(k)
-            if (any(_attr(s, "AXDescription") == "bypass" for s in sub)
-                    and any(_attr(s, "AXDescription") == "list" for s in sub)
-                    and not any(_attr(s, "AXDescription") == "open" for s in sub)):
+            if (any(_attr(s, "AXDescription") == _L("bypass") for s in sub)
+                    and any(_attr(s, "AXDescription") == _L("list") for s in sub)
+                    and not any(_attr(s, "AXDescription") == _L("open") for s in sub)):
                 rect = _pos_y(k)
                 rows.append({"y": rect, "assigned": True, "bus": d,
-                             "button": next(s for s in sub if _attr(s, "AXDescription") == "list"), "el": k})
-        elif r == "AXButton" and d == "send button":
+                             "button": next(s for s in sub if _attr(s, "AXDescription") == _L("list")), "el": k})
+        elif r == "AXButton" and d == _L("send button"):
             from .automation import _get_rect
             rr = _get_rect(k)
             if rr and rr[3] >= 12:  # skip the 9px collapsed header row above the sends
@@ -996,7 +998,7 @@ def _find_send_menu(app: Any) -> Any | None:
     def walk(el: Any, d: int = 0) -> None:
         if found or d > 16:
             return
-        if _attr(el, "AXRole") == "AXMenuItem" and _attr(el, "AXTitle") == "No Send":
+        if _attr(el, "AXRole") == "AXMenuItem" and _attr(el, "AXTitle") == _L("No Send"):
             found.append(_attr(el, "AXParent"))
             return
         for k in _children(el):
@@ -1010,12 +1012,12 @@ def _find_send_menu(app: Any) -> Any | None:
             return
         budget[0] -= 1
         role = _attr(el, "AXRole")
-        if role == "AXMenuItem" and _attr(el, "AXTitle") == "No Send":
+        if role == "AXMenuItem" and _attr(el, "AXTitle") == _L("No Send"):
             found.append(_attr(el, "AXParent"))
             return
         if role in ("AXGroup", "AXLayoutArea", "AXScrollArea", "AXSplitGroup", "AXList", "AXOutline", "AXTable") and d > 1:
             desc = str(_attr(el, "AXDescription") or "")
-            if desc in ("Apple Loops", "Library", "Tracks"):
+            if desc in (_L("Apple Loops"), _L("Library"), _L("Tracks")):
                 return
         for k in _children(el):
             walk2(k, d + 1)
@@ -1082,7 +1084,7 @@ def _norm_bus(bus: str | int) -> str:
     s = str(bus).strip()
     if s.isdigit():
         return f"Bus {int(s)}"
-    if s.lower().startswith("bus") and not s.lower().startswith("bus "):
+    if s.lower().startswith(_L("bus")) and not s.lower().startswith(_L("bus ")):
         return "Bus " + s[3:].strip()
     return s
 

@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import atexit
+import collections
+import logging
 import threading
 import time
 from typing import Any
@@ -79,3 +81,36 @@ def end_reload() -> None:
         reloading = False
         condition.notify_all()
 
+
+# Bounded, process-lifetime diagnostics for support bundles.
+traces: Any = collections.deque(maxlen=500)
+
+
+class _RecentLogHandler(logging.Handler):
+    def __init__(self) -> None:
+        super().__init__(level=logging.INFO)
+        self.records: Any = collections.deque(maxlen=1000)
+        self.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
+
+    def emit(self, record: logging.LogRecord) -> None:
+        try:
+            self.records.append(self.format(record))
+        except Exception:
+            self.handleError(record)
+
+
+recent_logs = _RecentLogHandler()
+logging.getLogger("logic_studio_mcp").addHandler(recent_logs)
+
+
+def record_trace(name: str, started: float, error: BaseException | None = None) -> None:
+    item: dict[str, Any] = {
+        "time": time.time(),
+        "tool": name,
+        "duration_ms": round((time.monotonic() - started) * 1000, 1),
+        "ok": error is None,
+    }
+    if error is not None:
+        import traceback
+        item["error"] = "".join(traceback.format_exception(type(error), error, error.__traceback__))
+    traces.append(item)

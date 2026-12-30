@@ -1938,6 +1938,81 @@ for _region_tool_name, _region_tool_fn in _region_ops.TOOLS.items():
 del _region_tool_name, _region_tool_fn
 # --- end regions tools ---
 
+# --- audit / export / support tools ---
+@mcp.tool()
+def audit_session(deep_io: bool = True, inspect_hidden: bool = False, max_plugins: int = 6,
+                  fader_ceiling_db: float = 0.0, categories: list[str] | None = None) -> dict[str, Any]:
+    """Read-only report of the open project: empty tracks, unused auxes and buses, muted/hidden tracks, orphan sends, bypassed plugins, clipping, missing audio, duplicate names, missing inputs, heavy chains and unsaved changes. deep_io opens and closes input/output menus without choosing anything. inspect_hidden temporarily shows hidden tracks and restores the view. Checks that cannot be read are listed as unavailable. Not yet live-verified."""
+    from .session_audit import audit_session as _f
+    return _f(deep_io=deep_io, inspect_hidden=inspect_hidden, max_plugins=max_plugins,
+              fader_ceiling_db=fader_ceiling_db, categories=categories)
+
+
+@mcp.tool()
+def plan_session_cleanup(categories: list[str] | None = None, inputs: dict[str, str] | None = None,
+                         search_dirs: list[str] | None = None, include_deletions: bool = False,
+                         select_reversible: bool = False, deep_io: bool = True,
+                         inspect_hidden: bool = False) -> dict[str, Any]:
+    """Create a stored cleanup plan without changing the project. Each fix is individually selectable. No fix is selected unless select_reversible=True. Deletions are offered only with include_deletions=True and are never preselected. inputs gives explicit input assignments for tracks without one. Master is never changed. Not yet live-verified."""
+    from .session_cleanup import plan_session_cleanup as _f
+    return _f(categories=categories, inputs=inputs, search_dirs=search_dirs,
+              include_deletions=include_deletions, select_reversible=select_reversible,
+              deep_io=deep_io, inspect_hidden=inspect_hidden)
+
+
+@mcp.tool()
+def apply_session_cleanup(plan_id: str, confirm: bool = False, fix_ids: list[str] | None = None) -> dict[str, Any]:
+    """Apply selected fixes from a cleanup plan to the same project, checking and verifying each fix. Dry run unless confirm=True. fix_ids selects individual fixes. Never saves or closes the project. Not yet live-verified."""
+    from .session_cleanup import apply_session_cleanup as _f
+    return _f(plan_id=plan_id, confirm=confirm, fix_ids=fix_ids)
+
+
+@mcp.tool()
+def undo_session_cleanup(plan_id: str, confirm: bool = False, fix_ids: list[str] | None = None) -> dict[str, Any]:
+    """Reverse applied cleanup fixes, newest first, if the affected state has not changed since. Dry run unless confirm=True. Deletions require manual use of Logic Undo. Not yet live-verified."""
+    from .session_cleanup import undo_session_cleanup as _f
+    return _f(plan_id=plan_id, confirm=confirm, fix_ids=fix_ids)
+
+
+@mcp.tool()
+def export_plan(range: dict[str, Any] | list[int] | None = None, tracks: list[str] | None = None,
+                format: str = "wav", folder: str = "", sample_rate: int | None = None,
+                bit_depth: int | None = None, allow_silent: list[str] | bool = False,
+                overwrite: bool = False, include_audio_tail: bool = False,
+                bypass_effects: bool | None = None, expected_duration_s: float | None = None,
+                duration_tolerance_s: float = 0.15, mode: str = "per_track",
+                timeout_s: float = 300.0) -> dict[str, Any]:
+    """Plan a verified stem export without exporting. range is {start_bar, end_bar} or null for the full project; tracks is null for all tracks. Existing files block the plan unless overwrite=True, which backs them up before replacement. Silent files fail verification unless allow_silent names the track or is true. Not yet live-verified."""
+    from .stem_export import export_plan as _f
+    return _f(range=range, tracks=tracks, format=format, folder=folder, sample_rate=sample_rate,
+              bit_depth=bit_depth, allow_silent=allow_silent, overwrite=overwrite,
+              include_audio_tail=include_audio_tail, bypass_effects=bypass_effects,
+              expected_duration_s=expected_duration_s, duration_tolerance_s=duration_tolerance_s,
+              mode=mode, timeout_s=timeout_s)
+
+
+@mcp.tool()
+def export_run(plan_id: str, confirm: bool = False) -> dict[str, Any]:
+    """Run a stored stem export, verifying each file's existence, duration, signal and sample rate, and write export-manifest.json mapping files to tracks. Dry run unless confirm=True. Restores the previous selection and cycle. Not yet live-verified."""
+    from .stem_export import export_run as _f
+    return _f(plan_id=plan_id, confirm=confirm)
+
+
+@mcp.tool()
+def export_resume(plan_id: str, confirm: bool = False, allow_changed_project: bool = False) -> dict[str, Any]:
+    """Continue an interrupted stem export. Re-verifies completed files, keeps those that are intact and exports the rest. Refuses if a different project is open or the project changed, unless allow_changed_project=True for changes within the same project. Dry run unless confirm=True. Not yet live-verified."""
+    from .stem_export import export_resume as _f
+    return _f(plan_id=plan_id, confirm=confirm, allow_changed_project=allow_changed_project)
+
+
+@mcp.tool()
+def support_bundle(output_path: str | None = None, confirm: bool = True,
+                   include_crash_reports: bool = False) -> dict[str, Any]:
+    """Write a local zip with versions, the tool registry, recent logs and traces, and diagnostic checks. Redacts home paths, usernames, hostnames and secrets. Does not upload anything or overwrite existing files. Not yet live-verified."""
+    from .support import support_bundle as _f
+    return _f(output_path=output_path, confirm=confirm, include_crash_reports=include_crash_reports)
+# --- end audit / export / support tools ---
+
 
 def _install_hot_reload() -> None:
     import importlib

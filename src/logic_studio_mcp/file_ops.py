@@ -18,6 +18,10 @@ Not yet live-verified.
 """
 from __future__ import annotations
 
+from . import locale_strings as _locale
+
+from .locale_strings import ui as _L
+
 import shutil
 import time
 from pathlib import Path
@@ -118,7 +122,7 @@ def _menu_bar_item(b: pm.AXBackend, path: Sequence[str]) -> tuple[Any | None, li
     opened: list[Any] = []
     for i, seg in enumerate(path):
         want = pm.norm(seg)
-        m = next((x for x in level if pm.norm(b.title(x)) == want), None)
+        m = next((x for x in level if pm.norm(b.title(x)) == want or _locale.exact(b.title(x), seg)), None)
         if m is None:
             m = next((x for x in level if pm.norm(b.title(x)).startswith(want)), None)
         if m is None:
@@ -206,9 +210,9 @@ def _buttons(b: pm.AXBackend, dlg: Any) -> list[tuple[str, Any]]:
 
 
 def _press_button(b: pm.AXBackend, dlg: Any, titles: Sequence[str]) -> str | None:
-    want = [pm.norm(t) for t in titles]
+    want = [pm.norm(t) for t in titles] + [pm.norm(_locale.canonical(t)) for t in titles]
     for t, n in _buttons(b, dlg):
-        if pm.norm(t) in want and b.attr(n, "AXEnabled") is not False:
+        if pm.norm(_locale.canonical(t)) in want and b.attr(n, "AXEnabled") is not False:
             b.perform(n, "AXPress")
             b.sleep(0.4)
             return t
@@ -216,7 +220,7 @@ def _press_button(b: pm.AXBackend, dlg: Any, titles: Sequence[str]) -> str | Non
 
 
 def _cancel_dialog(b: pm.AXBackend, dlg: Any) -> None:
-    _press_button(b, dlg, ["Cancel"])
+    _press_button(b, dlg, [_L("Cancel")])
     try:
         b.perform(dlg, "AXCancel", timeout=1.0)
     except Exception:
@@ -248,7 +252,7 @@ def choose_file_in_panel(b: pm.AXBackend, dlg: Any, path: Path, accept: Sequence
                   and str(b.attr(n, "AXIdentifier") or "") in ("PathTextField",)), None)
     if field is None:
         field = next((n for n in nodes if b.role(n) == "AXTextField"
-                      and pm.norm(b.attr(n, "AXDescription") or "") in ("filename", "name", "path")), None)
+                      and pm.norm(b.attr(n, "AXDescription") or "") in (_L("filename"), _L("name"), _L("path"))), None)
     if field is not None:
         b.set_attr(field, "AXValue", str(path))
         b.perform(field, "AXConfirm")
@@ -312,18 +316,18 @@ def import_audio_file(path: str, track_name: str | None = None, bar: int | None 
         from .regions import set_playhead
         result["playhead"] = set_playhead(int(bar), int(beat))
     before = _regions_on_track(track_name)
-    menu = find_menu_bar_path(b, [["File", "Import", "Audio File"], ["File", "Import", "Audio File..."]])
+    menu = find_menu_bar_path(b, [[_L("File"), _L("Import"), _L("Audio File")], [_L("File"), _L("Import"), _L("Audio File...")]])
     if menu is None:
         raise RuntimeError("File > Import > Audio File... not found")
     result["menu"] = press_menu_bar_path(b, menu)
     dlg = _wait_dialog(b)
     if dlg is None:
         raise RuntimeError("Import open panel did not appear")
-    result["panel"] = choose_file_in_panel(b, dlg, Path(plan["file"]), ["Open", "Import", "Add", "Choose"])
+    result["panel"] = choose_file_in_panel(b, dlg, Path(plan["file"]), [_L("Open"), _L("Import"), _L("Add"), _L("Choose")])
     follow = _wait_dialog(b, timeout=2.0)
     if follow is not None:
         # e.g. "Import tempo information?" - decline so the project tempo is untouched.
-        result["follow_up_button"] = _press_button(b, follow, ["No", "Don't Import", "Cancel", "OK"])
+        result["follow_up_button"] = _press_button(b, follow, [_L("No"), _L("Don't Import"), _L("Cancel"), _L("OK")])
     b.sleep(0.8)
     after = _regions_on_track(track_name)
     stem = pm.norm(Path(plan["file"]).stem)
@@ -359,8 +363,8 @@ def export_all_tracks(output_dir: str, start_bar: int | None = None, end_bar: in
         from .regions import set_cycle_range
         result["cycle"] = set_cycle_range(int(start_bar), int(end_bar), enabled=True)
     b, _ = _app()
-    menu = find_menu_bar_path(b, [["File", "Export", "All Tracks as Audio Files"],
-                                  ["File", "Export", "All Tracks as Audio Files..."]])
+    menu = find_menu_bar_path(b, [[_L("File"), _L("Export"), _L("All Tracks as Audio Files")],
+                                  [_L("File"), _L("Export"), _L("All Tracks as Audio Files...")]])
     if menu is None:
         raise RuntimeError("File > Export > All Tracks as Audio Files... not found")
     before = {p.name for p in out_dir.iterdir()}
@@ -371,7 +375,7 @@ def export_all_tracks(output_dir: str, start_bar: int | None = None, end_bar: in
     try:
         if start_bar is not None:
             for n in _walk(b, dlg, 10):
-                if b.role(n) == "AXCheckBox" and "cycle" in pm.norm(b.title(n) or b.attr(n, "AXDescription")):
+                if b.role(n) == "AXCheckBox" and _L("cycle") in pm.norm(b.title(n) or b.attr(n, "AXDescription")):
                     if not bool(b.attr(n, "AXValue")):
                         b.perform(n, "AXPress")
                         b.sleep(0.2)
@@ -387,7 +391,7 @@ def export_all_tracks(output_dir: str, start_bar: int | None = None, end_bar: in
             result["destination_method"] = "path_field"
         else:
             result["destination_method"] = "panel_default (path field not exposed)"
-        pressed = _press_button(b, dlg, ["Save", "Export", "OK"])
+        pressed = _press_button(b, dlg, [_L("Save"), _L("Export"), _L("OK")])
         if pressed is None:
             raise pm.PopupMenuError("Save/Export button not found in export dialog")
         result["accept_button"] = pressed
@@ -413,7 +417,7 @@ def _setting_button(track_name: str) -> tuple[pm.AXBackend, Any, str]:
     _reject_master(track_name)
     app, strip, resolved = _get_strip_for_track(track_name)
     _reject_master(resolved)
-    btn = _find_strip_child(strip, "setting", "AXButton")
+    btn = _find_strip_child(strip, _L("setting"), "AXButton")
     if btn is None:
         raise RuntimeError(f"'setting' button not found on channel strip for {resolved!r}")
     return pm.AXBackend(app), btn, resolved
@@ -493,14 +497,14 @@ def save_channel_strip_setting(track_name: str, name: str, confirm: bool = False
         raise RuntimeError("Name field not found in the save panel")
     b.set_attr(field, "AXValue", name)
     b.sleep(0.2)
-    if _press_button(b, dlg, ["Save"]) is None:
+    if _press_button(b, dlg, [_L("Save")]) is None:
         _cancel_dialog(b, dlg)
         raise RuntimeError("Save button not found")
     repl = _wait_dialog(b, timeout=1.5, exclude=[dlg])
     replaced = False
     if repl is not None:
         if overwrite:
-            replaced = _press_button(b, repl, ["Replace"]) is not None
+            replaced = _press_button(b, repl, [_L("Replace")]) is not None
         else:
             _cancel_dialog(b, repl)
             _cancel_dialog(b, dlg)
@@ -519,13 +523,13 @@ def list_undo_history(close: bool = True) -> dict[str, Any]:
     """Open Edit > Undo History, read the listed steps, and close the window. Read-only. Not yet live-verified."""
     b, _ = _app()
     before = set(map(id, b.windows()))
-    menu = find_menu_bar_path(b, [["Edit", "Undo History"], ["Edit", "Undo History..."]])
+    menu = find_menu_bar_path(b, [[_L("Edit"), _L("Undo History")], [_L("Edit"), _L("Undo History...")]])
     if menu is None:
         raise RuntimeError("Edit > Undo History not found")
     press_menu_bar_path(b, menu)
     win = None
     for _ in range(30):
-        win = next((w for w in b.windows() if id(w) not in before or "undo" in pm.norm(b.attr(w, "AXTitle"))), None)
+        win = next((w for w in b.windows() if id(w) not in before or _L("undo") in pm.norm(b.attr(w, "AXTitle"))), None)
         if win is not None:
             break
         b.sleep(0.1)

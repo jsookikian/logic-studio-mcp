@@ -2,18 +2,28 @@
 name = "logic-studio-mcp"
 version = "0.1.0"
 description = "Custom Logic Pro 11.2.2 MCP server: Mackie Control, zero-keystroke bouncing, and post-FX mix analysis"
+readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
     "mcp>=1.9.0",
     "python-rtmidi>=1.5.8",
     "numpy>=2.0.0",
     "scipy>=1.14.0",
-    "pyobjc-framework-ApplicationServices>=10.3",
-    "pyobjc-framework-Cocoa>=10.3",
+    "pyobjc-framework-ApplicationServices>=10.3; sys_platform == 'darwin'",
+    "pyobjc-framework-Cocoa>=10.3; sys_platform == 'darwin'",
+    "pyobjc-framework-Quartz>=10.3; sys_platform == 'darwin'",
+]
+
+classifiers = [
+    "Operating System :: MacOS",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
 ]
 
 [project.scripts]
-logic-studio-mcp = "logic_studio_mcp.server:main"
+logic-studio-mcp = "logic_studio_mcp.cli:main"
 
 [build-system]
 requires = ["hatchling"]
@@ -21,3 +31,13 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/logic_studio_mcp"]
+
+[tool.hatch.build.targets.sdist]
+include = [
+    "/src",
+    "/tests",
+    "/docs",
+    "/README.md",
+    "/AGENTS.md",
+    "/pyproject.toml",
+]

@@ -1,6 +1,8 @@
 """Fast track-mapping for live-band Logic Pro sessions (takes, active musical spans, per-instrument RMS, markers)."""
 from __future__ import annotations
 
+from .locale_strings import read_ax as _locale_ax
+
 import math
 import mmap
 import plistlib
@@ -253,7 +255,7 @@ def _parse_region_ax_item(el: Any, bpm: float) -> dict[str, Any]:
 
     def attr(name: str) -> Any:
         err, v = AS.AXUIElementCopyAttributeValue(el, name, None)
-        return v if err == 0 else None
+        return _locale_ax(el, name, v, AS) if err == 0 else None
 
     desc = str(attr("AXDescription") or "").strip()
     title = str(attr("AXTitle") or "").strip()

@@ -40,7 +40,7 @@ Implementation routes:
 | Reorder tracks | New (not yet live-verified) | `move_track` | Quartz drag of the track header to the target row; or select + Edit cut/paste of track. Verify header order | P2 |
 | Track color | Covered | `list_track_colors`, `set_track_color`, `read_track_appearance` | Color palette window, Quartz click on swatch, screenshot verify | P1 |
 | Track icon | Covered | `list_track_icons`, `set_track_icon` | Icon popover, Quartz double click | P1 |
-| Hide track / Hide View | New (not yet live-verified) | `set_track_hidden`, `list_hidden_tracks` | Track header Hide button (enable via Track > Configure Track Header), or Track > Hide Track; verify header list | P2 |
+| Hide track / Hide View | New (not yet live-verified) | `set_track_hidden`, `list_hidden_tracks`; `audit_session`, `plan_session_cleanup`, `apply_session_cleanup` (inspect, unhide and reverse that cleanup) | Track header Hide button (enable via Track > Configure Track Header), or Track > Hide Track; verify header list | P2 |
 | Freeze | Covered | `set_track_freeze` | Header Freeze button AX | P1 |
 | Track power (on/off) | Covered | `set_track_power` | Header On/Off button AX | P1 |
 | Mute / solo | Covered | `set_mute`, `set_solo` | MCU; AX readback | P1 |
@@ -224,8 +224,8 @@ Implementation routes:
 | Save as / save a copy as | New (not yet live-verified) | `save_project_as`, `save_copy_as` | File > Save As..., save panel (set name/path fields) | P1 |
 | Save as template | Covered (not yet live-verified) | `create_template_from_project` | File > Save as Template... | P1 |
 | Import audio file onto a track at a position | New | `import_audio_file` | Select track, set playhead, File > Import > Audio File..., open panel | P1 |
-| Export all tracks as audio files (range) | New | `export_all_tracks` | File > Export > All Tracks as Audio Files..., cycle range only | P1 |
-| Export one track / selection as audio file | Missing |  | File > Export > Selection as Audio File... | P2 |
+| Export all tracks as audio files (range) | New | `export_all_tracks`, `export_plan`, `export_run`, `export_resume` | File > Export > All Tracks as Audio Files..., cycle range only | P1 |
+| Export one track / selection as audio file | Partial | `export_plan`, `export_run`, `export_resume` (individual tracks; falls back to exporting all tracks and keeping the requested ones; no region-selection export) | File > Export > 1 Track as Audio File...; File > Export > Selection as Audio File... | P2 |
 | Bounce project or section | Covered | `bounce_section`, `batch_bounce` | Bounce dialog + save panel | P1 |
 | Project Alternatives | Missing |  | File > Project Alternatives menu bar | P3 |
 | Export region / track as audio file | Missing |  | Menu bar File > Export > Region as Audio File / 1 Track as Audio File | P1 |
@@ -295,6 +295,16 @@ All "New" rows in this section are not yet live-verified.
 | Windows and panes show/hide (Library, Inspector, editors, browsers) | Partial | Mixer opened on demand internally | Control Bar buttons AX; View and Window menu bars | P2 |
 | Tools (pointer, pencil, scissors, etc.) | Missing |  | Tool menus in the Tracks area (popup pattern) | P3 |
 | Undo and redo edits | Covered | `undo`, `redo`, `get_undo_status` | Edit menu AX | P1 |
+
+## Session maintenance and diagnostics
+
+| Capability | Status | MCP tool(s) | Zero-keystroke route | Priority |
+| --- | --- | --- | --- | --- |
+| Audit session (empty or unused tracks, routing, levels, names, inputs) | Partial | `audit_session` | Read Mixer and track headers through AX; input/output popups. Checks Logic does not expose are reported as unavailable | P2 |
+| Clean up session | Partial | `plan_session_cleanup`, `apply_session_cleanup`, `undo_session_cleanup` | Individual reversible fixes through AX and existing tools; deletions only when requested | P2 |
+| Find missing or offline audio | Partial | `audit_session`, `plan_session_cleanup` | Read saved project metadata; restore missing relative files from a unique match. External absolute references need relinking in Logic | P2 |
+| Support diagnostics | Covered | `support_bundle`, `logic-studio-mcp doctor` | Local diagnostics and redacted zip | P2 |
+| Localized Logic interface | Partial | all tools using `locale_strings.py` | Detect Logic's language and map known labels to canonical English; only a few verified translations are included | P2 |
 
 ## Counts
 

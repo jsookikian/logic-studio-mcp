@@ -395,7 +395,14 @@ def install(server_mcp: Any) -> Any:
                     break
             await asyncio.sleep(0.02)
         try:
-            return await original_call(name, *args, **kwargs)
+            started = time.monotonic()
+            try:
+                result = await original_call(name, *args, **kwargs)
+            except BaseException as exc:
+                getattr(_runtime, "record_trace", lambda *a, **k: None)(name, started, exc)
+                raise
+            getattr(_runtime, "record_trace", lambda *a, **k: None)(name, started)
+            return result
         finally:
             with _runtime.condition:
                 _runtime.active_calls -= 1

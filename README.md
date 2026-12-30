@@ -11,7 +11,9 @@ An MCP (Model Context Protocol) server for controlling Logic Pro 11 during mixin
 - **Universal Audio:** Inspect UAD DSP usage, suggest native plugin replacements, and read Apollo and monitoring status (optional).
 - **Multitrack session mapping:** Use `track_mapping` to quickly map takes by start and end points and measure every instrument group's average level during the active playing span. It marks each group as ok, low (12 dB or more below the loudest other group, adjustable), or absent (below -42 dBFS, mostly silence or bleed). `detect_tunes` finds tunes separated by silence.
 - **Bouncing and analysis:** Bounce a section or batch-bounce multiple tunes. Analyze loudness, true peak, stereo image and tonal balance; check phase and polarity, test mono compatibility, and compare loudness-matched references.
-- **Projects:** Inspect, open, save and close Logic projects.
+- **Projects:** Inspect, open, save and close Logic projects. Audit a session and apply selected cleanup fixes.
+- **Stem export:** Export selected tracks over a bar range, verify every audio file, and resume interrupted exports.
+- **Diagnostics:** Write a redacted local support bundle.
 
 The full tool list and descriptions are in [`src/logic_studio_mcp/server.py`](src/logic_studio_mcp/server.py).
 
@@ -38,6 +40,14 @@ Run the server:
 ```bash
 uv run logic-studio-mcp
 ```
+
+To install the command-line tool without a development environment:
+
+    uv tool install .
+    # or
+    pipx install .
+
+See [client setup](docs/CLIENTS.md) for Claude Desktop, Claude Code and Cursor, and [localization](docs/LOCALIZATION.md) for Logic Pro interface languages. The command `logic-studio-mcp doctor` runs setup diagnostics.
 
 To register it with an MCP client, set the command to the absolute path of `.venv/bin/logic-studio-mcp` in this project:
 
@@ -295,3 +305,28 @@ These tools are implemented and unit-tested offline, but **not yet live-verified
 - `create_session_player_track(player="drummer", name=None, style=None, use_default_chord_progression=None, confirm=False)` uses Track > New Tracks... and the Session Player buttons (Drummer, Bass Player, Keyboard Player), with an optional style from the dialog's Details area.
 - `list_session_player_styles(player=None)` reads the player types and styles from the New Tracks dialog, then cancels it.
 - `get_session_player_params(track_name=None, region_index=0)` and `set_session_player_params(track_name=None, region_index=0, complexity=None, intensity=None, fill_amount=None, fill_complexity=None, swing=None, feel=None, dynamics=None, humanize=None, pattern=None, style=None, preset=None, follow_chords=None, confirm=False)` read and set Session Player Editor controls. Slider values are 0..1, mapped onto each control's range.
+
+## Session audit, cleanup and support (not yet live-verified)
+
+Show the Mixer before auditing; the audit does not open a hidden Mixer. By default it opens and closes input/output menus to read their checked items, without changing assignments. Use `deep_io=False` to skip that. `inspect_hidden=True` temporarily shows hidden tracks and restores the view.
+
+1. `audit_session()` reports empty tracks, unused auxes and buses, muted and hidden tracks, orphan sends, bypassed plugins, clipping and high faders, missing or offline audio, duplicate names, tracks without inputs, potentially heavy plugin chains and unsaved changes. Audio references come from the last saved project. Heavy chains are estimated from plugin names and counts; they are not a live CPU or DSP measurement. Checks that could not be read are listed under `unavailable`.
+2. `plan_session_cleanup()` returns a `plan_id` and individual fixes. No fix is selected by default. `select_reversible=True` preselects reversible fixes; `include_deletions=True` also offers deletions, which are never preselected.
+3. `apply_session_cleanup(plan_id, fix_ids=[...])` previews the chosen fixes. Add `confirm=True` to apply and verify them. Fixes whose state changed since planning are skipped or rejected.
+4. `undo_session_cleanup(plan_id, confirm=True)` reverses applied fixes if their state has not changed since.
+
+Reversible fixes rename duplicate tracks, copy a uniquely matching missing audio file into the project, change mute or hidden state, turn empty tracks off, bypass orphan sends, enable plugins, lower faders, assign inputs you specify, and freeze heavy chains. External missing audio references, unsaved changes and Master are reported for manual attention. The cleanup tools never save or close the project.
+
+### Verified stem export
+
+- `export_plan(range={"start_bar": 1, "end_bar": 9}, tracks=None, format="wav", folder="~/Music/Stems")` stores a plan. The end bar is exclusive. Omit `range` for the full project and `tracks` for all tracks. Formats: WAV, AIFF, CAF, FLAC, MP3 and M4A. Logic track export uses the project sample rate.
+- `export_run(plan_id, confirm=False)` previews the plan; `confirm=True` exports into a staging folder, checks that each file exists and has the expected duration, signal and sample rate, then moves verified files into the destination. It restores the previous track selection and cycle.
+- `export_resume(plan_id, confirm=False)` continues an interrupted export, keeping verified files that are unchanged and exporting the rest. Add `confirm=True` to run it.
+
+`export-manifest.json` in the destination maps each file to its track and records checksums and verification results. Existing files block the plan unless `overwrite=True`; replaced files are backed up. Silent files fail verification unless listed in `allow_silent`. For projects with tempo changes, pass `expected_duration_s`.
+
+Plans persist in `~/Library/Application Support/logic-studio-mcp` (or `LOGIC_MCP_STATE_DIR`) and are tied to the project they were made for.
+
+### Support bundle
+
+`support_bundle()` or `logic-studio-mcp support-bundle` writes a local zip containing versions, the tool registry, recent logs and tool traces, and diagnostic checks. Home paths, usernames, hostnames and common secrets are redacted. Nothing is uploaded. Review the contents before sharing, because log messages can still contain project details such as track names.

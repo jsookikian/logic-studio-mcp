@@ -22,6 +22,8 @@ strictly reject Master.
 """
 from __future__ import annotations
 
+from .locale_strings import ui as _L
+
 import plistlib
 import re
 import time
@@ -85,7 +87,7 @@ def _find_sidechain_popup(win: Any) -> Any | None:
     for ch in children:
         if _attr(ch, "AXRole") == "AXPopUpButton":
             d = _norm(str(_attr(ch, "AXDescription") or _attr(ch, "AXTitle") or ""))
-            if "side" in d and "chain" in d:
+            if _L("side") in d and _L("chain") in d:
                 return ch
     return None
 
@@ -102,7 +104,7 @@ def _match_sidechain_item(menu: Any, source: str) -> tuple[Any | None, str | Non
     n = _norm(raw)
     if n in ("none", "off", "internal"):
         want_cat: str | None = None
-        want_item = "internal"
+        want_item = _L("internal")
     elif ">" in raw:
         parts = [p.strip() for p in raw.split(">", 1)]
         want_cat = _norm(parts[0])
@@ -251,7 +253,7 @@ def set_plugin_sidechain(
 def _click_setting_menu_item(track: str, item_title: str) -> tuple[str, int]:
     """Open the channel strip 'setting' menu on track and press item_title."""
     app_el, strip, resolved = _get_strip_for_track(track)
-    btn = _find_strip_child(strip, "setting", "AXButton")
+    btn = _find_strip_child(strip, _L("setting"), "AXButton")
     if btn is None:
         raise RuntimeError(f"'setting' button not found on channel strip for {resolved!r}.")
 
@@ -291,8 +293,8 @@ def copy_channel_strip_setting(from_track: str, to_track: str) -> dict[str, Any]
     _reject_master(to_track, also_stereo_out=True)
 
     before_names = _read_plugin_names(to_track)
-    src_resolved, rc_copy = _click_setting_menu_item(from_track, "Copy Channel Strip Setting")
-    dst_resolved, rc_paste = _click_setting_menu_item(to_track, "Paste Channel Strip Setting")
+    src_resolved, rc_copy = _click_setting_menu_item(from_track, _L("Copy Channel Strip Setting"))
+    dst_resolved, rc_paste = _click_setting_menu_item(to_track, _L("Paste Channel Strip Setting"))
     time.sleep(0.4)
     after_names = _read_plugin_names(dst_resolved)
 
@@ -316,7 +318,7 @@ def _find_tracks_popover(app_el: Any) -> Any | None:
     """Find an open AXPopover inside the main window's Tracks group (bounded)."""
     mw = _get_main_window(app_el)
     tracks_grp = next(
-        (c for c in _children(mw) if _attr(c, "AXDescription") == "Tracks"),
+        (c for c in _children(mw) if _attr(c, "AXDescription") == _L("Tracks")),
         None,
     )
     if tracks_grp is None:
@@ -329,10 +331,10 @@ def _find_tracks_popover(app_el: Any) -> Any | None:
         if _attr(el, "AXRole") == "AXPopover":
             return el
         desc = _attr(el, "AXDescription") or ""
-        if d >= 6 or desc in ("Tracks contents", "Library", "Apple Loops"):
+        if d >= 6 or desc in (_L("Tracks contents"), _L("Library"), _L("Apple Loops")):
             continue
         for c in _children(el)[:40]:
-            if desc == "Tracks header" and _attr(c, "AXRole") == "AXGroup":
+            if desc == _L("Tracks header") and _attr(c, "AXRole") == "AXGroup":
                 continue
             q.append((c, d + 1))
     return None
@@ -368,7 +370,7 @@ def _set_header_component_visible(app_el: Any, component_title: str, visible: bo
                     time.sleep(0.15)
         except Exception:
             pass
-        mi = _menu_item(app_el, "Track", "Configure Track Header\u2026")
+        mi = _menu_item(app_el, _L("Track"), _L("Configure Track Header\u2026"))
         AS.AXUIElementPerformAction(mi, "AXPress")
         deadline = time.monotonic() + 2.5
         while time.monotonic() < deadline and pop is None:
@@ -431,16 +433,16 @@ def set_track_power(
     _, app_el = _get_logic_app(activate=True)
 
     header, resolved = _find_header(app_el, track)
-    btn = _find_header_toggle(header, ("on/off", "power", "track on"))
+    btn = _find_header_toggle(header, (_L("on/off"), _L("power"), _L("track on")))
     was_visible: bool | None = None
     if btn is None:
-        was_visible = _set_header_component_visible(app_el, "On/Off", True)
+        was_visible = _set_header_component_visible(app_el, _L("On/Off"), True)
         time.sleep(0.2)
         header, resolved = _find_header(app_el, track)
-        btn = _find_header_toggle(header, ("on/off", "power", "track on"))
+        btn = _find_header_toggle(header, (_L("on/off"), _L("power"), _L("track on")))
         if btn is None:
             if restore_header_config and was_visible is False:
-                _set_header_component_visible(app_el, "On/Off", False)
+                _set_header_component_visible(app_el, _L("On/Off"), False)
             raise RuntimeError(f"Track Power ('On/Off') button not found on Track Header for {resolved!r}.")
 
     try:
@@ -455,7 +457,7 @@ def set_track_power(
             time.sleep(0.25)
             changed = True
         header, resolved = _find_header(app_el, track)
-        btn2 = _find_header_toggle(header, ("on/off", "power", "track on"))
+        btn2 = _find_header_toggle(header, (_L("on/off"), _L("power"), _L("track on")))
         after = bool(_attr(btn2, "AXValue")) if btn2 is not None else before
         return {
             "ok": after == bool(enabled),
@@ -468,7 +470,7 @@ def set_track_power(
         }
     finally:
         if restore_header_config and was_visible is False:
-            _set_header_component_visible(app_el, "On/Off", False)
+            _set_header_component_visible(app_el, _L("On/Off"), False)
 
 
 def set_track_freeze(
@@ -485,16 +487,16 @@ def set_track_freeze(
     _, app_el = _get_logic_app(activate=True)
 
     header, resolved = _find_header(app_el, track)
-    btn = _find_header_toggle(header, ("freeze",))
+    btn = _find_header_toggle(header, (_L("freeze"),))
     was_visible: bool | None = None
     if btn is None:
-        was_visible = _set_header_component_visible(app_el, "Freeze", True)
+        was_visible = _set_header_component_visible(app_el, _L("Freeze"), True)
         time.sleep(0.2)
         header, resolved = _find_header(app_el, track)
-        btn = _find_header_toggle(header, ("freeze",))
+        btn = _find_header_toggle(header, (_L("freeze"),))
         if btn is None:
             if restore_header_config and was_visible is False:
-                _set_header_component_visible(app_el, "Freeze", False)
+                _set_header_component_visible(app_el, _L("Freeze"), False)
             raise RuntimeError(f"Track Freeze button not found on Track Header for {resolved!r}.")
 
     try:
@@ -509,7 +511,7 @@ def set_track_freeze(
             time.sleep(0.25)
             changed = True
         header, resolved = _find_header(app_el, track)
-        btn2 = _find_header_toggle(header, ("freeze",))
+        btn2 = _find_header_toggle(header, (_L("freeze"),))
         after = bool(_attr(btn2, "AXValue")) if btn2 is not None else before
         return {
             "ok": after == bool(frozen),
@@ -522,7 +524,7 @@ def set_track_freeze(
         }
     finally:
         if restore_header_config and was_visible is False:
-            _set_header_component_visible(app_el, "Freeze", False)
+            _set_header_component_visible(app_el, _L("Freeze"), False)
 
 
 # ---------------------------------------------------------------------------
@@ -535,7 +537,7 @@ def _set_strip_automation_mode(track: str, mode: str) -> dict[str, Any]:
     app_el, strip, resolved = _get_strip_for_track(track)
     auto_grp = None
     for ch in _children(strip):
-        if _attr(ch, "AXRole") == "AXGroup" and "automation" in str(_attr(ch, "AXDescription") or "").lower():
+        if _attr(ch, "AXRole") == "AXGroup" and _L("automation") in str(_attr(ch, "AXDescription") or "").lower():
             auto_grp = ch
             break
     if auto_grp is None:
@@ -543,7 +545,7 @@ def _set_strip_automation_mode(track: str, mode: str) -> dict[str, Any]:
         return _automation.set_automation_mode(resolved, mode)
 
     before_desc = str(_attr(auto_grp, "AXDescription") or "")
-    list_btn = next((c for c in _children(auto_grp) if _attr(c, "AXRole") == "AXButton" and _attr(c, "AXDescription") == "list"), None)
+    list_btn = next((c for c in _children(auto_grp) if _attr(c, "AXRole") == "AXButton" and _attr(c, "AXDescription") == _L("list")), None)
     if list_btn is None:
         return _automation.set_automation_mode(resolved, mode)
 
@@ -566,7 +568,7 @@ def _set_strip_automation_mode(track: str, mode: str) -> dict[str, Any]:
     _, strip2, _ = _get_strip_for_track(resolved)
     after_desc = ""
     for ch in _children(strip2):
-        if _attr(ch, "AXRole") == "AXGroup" and "automation" in str(_attr(ch, "AXDescription") or "").lower():
+        if _attr(ch, "AXRole") == "AXGroup" and _L("automation") in str(_attr(ch, "AXDescription") or "").lower():
             after_desc = str(_attr(ch, "AXDescription") or "")
             break
     return {
@@ -788,11 +790,11 @@ def _strip_audio_fx_groups(strip: Any) -> list[tuple[Any, str, tuple[float, floa
         if _attr(ch, "AXRole") != "AXGroup":
             continue
         desc = str(_attr(ch, "AXDescription") or "").strip()
-        if "automation" in desc.lower() or desc.lower().startswith("bus"):
+        if _L("automation") in desc.lower() or desc.lower().startswith(_L("bus")):
             continue
         sub = _children(ch)
-        has_open = any(_attr(k, "AXDescription") == "open" for k in sub)
-        if not has_open and desc != "audio plug-in":
+        has_open = any(_attr(k, "AXDescription") == _L("open") for k in sub)
+        if not has_open and desc != _L("audio plug-in"):
             continue
         r = _rect(ch)
         if r is not None and r[2] > 0 and r[3] > 0:

@@ -1,6 +1,8 @@
 """Zero-keystroke Logic Pro 11.2.2 Multi-Tune Marker List & Navigation via PyObjC AX."""
 from __future__ import annotations
 
+from .locale_strings import ui as _L, read_ax as _locale_ax
+
 import re
 import time
 from typing import Any
@@ -15,7 +17,7 @@ POS_RE = re.compile(r"^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s*$")
 
 def _attr(el: Any, name: str) -> Any:
     err, val = AS.AXUIElementCopyAttributeValue(el, name, None)
-    return val if err == 0 else None
+    return _locale_ax(el, name, val, AS) if err == 0 else None
 
 
 def _children(el: Any) -> list[Any]:
@@ -41,17 +43,17 @@ def _find_table(el: Any, max_depth: int = 6, _d: int = 0) -> Any | None:
 def list_markers() -> dict[str, Any]:
     """Read all markers (index, name, bar/beat/div/tick position, length) via Navigate > Open Marker List (zero keystrokes)."""
     _, app_el = _get_logic_app(activate=True)
-    was_open = any("marker" in (str(_attr(w, "AXTitle") or "")).lower() for w in list(_attr(app_el, "AXWindows") or []))
+    was_open = any(_L("marker") in (str(_attr(w, "AXTitle") or "")).lower() for w in list(_attr(app_el, "AXWindows") or []))
 
     if not was_open:
         mb = _attr(app_el, "AXMenuBar")
-        nav_mbi = [m for m in _children(mb) if _attr(m, "AXTitle") == "Navigate"][0]
-        open_ml = [m for m in _children(_children(nav_mbi)[0]) if _attr(m, "AXTitle") == "Open Marker List"][0]
+        nav_mbi = [m for m in _children(mb) if _attr(m, "AXTitle") == _L("Navigate")][0]
+        open_ml = [m for m in _children(_children(nav_mbi)[0]) if _attr(m, "AXTitle") == _L("Open Marker List")][0]
         _press(open_ml)
         time.sleep(0.4)
 
     ml_win = next(
-        (w for w in list(_attr(app_el, "AXWindows") or []) if "marker" in (str(_attr(w, "AXTitle") or "")).lower()),
+        (w for w in list(_attr(app_el, "AXWindows") or []) if _L("marker") in (str(_attr(w, "AXTitle") or "")).lower()),
         None,
     )
     if ml_win is None:
@@ -120,8 +122,8 @@ def create_marker_at_playhead(name: str | None = None) -> dict[str, Any]:
     _, app_el = _get_logic_app(activate=True)
     ph = get_playhead()
     mb = _attr(app_el, "AXMenuBar")
-    nav_mbi = [m for m in _children(mb) if _attr(m, "AXTitle") == "Navigate"][0]
-    create_mi = [m for m in _children(_children(nav_mbi)[0]) if _attr(m, "AXTitle") == "Create Marker"][0]
+    nav_mbi = [m for m in _children(mb) if _attr(m, "AXTitle") == _L("Navigate")][0]
+    create_mi = [m for m in _children(_children(nav_mbi)[0]) if _attr(m, "AXTitle") == _L("Create Marker")][0]
     if not bool(_attr(create_mi, "AXEnabled")):
         return {"created": False, "reason": "Navigate > Create Marker is disabled", "playhead": ph["formatted"]}
     _press(create_mi)

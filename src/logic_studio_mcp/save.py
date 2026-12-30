@@ -1,6 +1,8 @@
 """Zero-keystroke safe Logic Pro project query, save, open, and close-without-saving."""
 from __future__ import annotations
 
+from .locale_strings import ui as _L, read_ax as _locale_ax
+
 import os
 import subprocess
 import threading
@@ -59,7 +61,7 @@ def resolve_default_template() -> str:
 
 def _attr(el: Any, name: str) -> Any:
     err, val = AS.AXUIElementCopyAttributeValue(el, name, None)
-    return val if err == 0 else None
+    return _locale_ax(el, name, val, AS) if err == 0 else None
 
 
 def _children(el: Any) -> list[Any]:
@@ -145,11 +147,11 @@ def _query_open_project_ax(timeout_s: float) -> dict[str, Any]:
     try:
         menu_bar = _attr(app_el, "AXMenuBar")
         if menu_bar is not None:
-            file_mbi = next((m for m in _children(menu_bar) if _attr(m, "AXTitle") == "File"), None)
+            file_mbi = next((m for m in _children(menu_bar) if _attr(m, "AXTitle") == _L("File")), None)
             if file_mbi is not None:
                 fmenus = _children(file_mbi)
                 if fmenus:
-                    save_mi = next((m for m in _children(fmenus[0]) if _attr(m, "AXTitle") == "Save"), None)
+                    save_mi = next((m for m in _children(fmenus[0]) if _attr(m, "AXTitle") == _L("Save")), None)
                     if save_mi is not None:
                         dirty = bool(_attr(save_mi, "AXEnabled"))
     except Exception:
@@ -222,7 +224,7 @@ def _walk_bounded(el: Any, max_depth: int = 5, _d: int = 0) -> list[Any]:
 
 def _find_dont_save_button(app_el: Any) -> Any | None:
     """Locate a 'Don't Save' / 'Delete' button inside any open Logic Pro sheet or dialog."""
-    targets = {"don't save", "dont save", "do not save", "discard", "delete"}
+    targets = {_L("don't save"), _L("dont save"), _L("do not save"), _L("discard"), _L("delete")}
     wins = list(_attr(app_el, "AXWindows") or [])
     containers: list[Any] = []
     for w in wins:
@@ -262,12 +264,12 @@ def close_project_without_saving(timeout_s: float = 10.0) -> dict[str, Any]:
         pass
 
     menu_bar = _attr(app_el, "AXMenuBar")
-    file_mbi = next((m for m in _children(menu_bar) if _attr(m, "AXTitle") == "File"), None)
+    file_mbi = next((m for m in _children(menu_bar) if _attr(m, "AXTitle") == _L("File")), None)
     if file_mbi is None:
         raise RuntimeError("File menu not found in Logic Pro")
     file_menu = _children(file_mbi)[0]
     close_mi = next(
-        (m for m in _children(file_menu) if str(_attr(m, "AXTitle") or "") in ("Close Project", "Close")),
+        (m for m in _children(file_menu) if str(_attr(m, "AXTitle") or "") in (_L("Close Project"), _L("Close"))),
         None,
     )
     if close_mi is None:
@@ -386,9 +388,9 @@ def save_project(
     app_el = AS.AXUIElementCreateApplication(app.processIdentifier())
 
     menu_bar = _attr(app_el, "AXMenuBar")
-    file_mbi = [m for m in _children(menu_bar) if _attr(m, "AXTitle") == "File"][0]
+    file_mbi = [m for m in _children(menu_bar) if _attr(m, "AXTitle") == _L("File")][0]
     file_menu = _children(file_mbi)[0]
-    save_mi = [m for m in _children(file_menu) if _attr(m, "AXTitle") == "Save"][0]
+    save_mi = [m for m in _children(file_menu) if _attr(m, "AXTitle") == _L("Save")][0]
     enabled = bool(_attr(save_mi, "AXEnabled"))
 
     saved_updated = False

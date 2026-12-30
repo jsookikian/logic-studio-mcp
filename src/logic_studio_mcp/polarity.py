@@ -10,6 +10,8 @@ Live findings (Logic 11.2.2):
 """
 from __future__ import annotations
 
+from .locale_strings import ui as _L
+
 import threading
 import time
 from typing import Any
@@ -26,7 +28,7 @@ def _is_master(track: str) -> bool:
 
 def _inspector_strip(app: Any, track: str) -> tuple[Any, str]:
     win = P._get_main_window(app)
-    insp = next((c for c in R._children(win) if R._attr(c, "AXDescription") == "Inspector"), None)
+    insp = next((c for c in R._children(win) if R._attr(c, "AXDescription") == _L("Inspector")), None)
     if insp is None:
         raise RuntimeError("Inspector not visible")
     strips: list[Any] = []
@@ -53,9 +55,9 @@ def _strip_plugin_groups(strip: Any) -> list[tuple[str, Any]]:
         if R._attr(ch, "AXRole") != "AXGroup":
             continue
         d = str(R._attr(ch, "AXDescription") or "").strip()
-        if "automation" in d.lower() or d.lower().startswith("bus"):
+        if _L("automation") in d.lower() or d.lower().startswith(_L("bus")):
             continue
-        if any(R._attr(k, "AXDescription") == "open" for k in R._children(ch)):
+        if any(R._attr(k, "AXDescription") == _L("open") for k in R._children(ch)):
             out.append((d, ch))
     return out
 
@@ -89,7 +91,7 @@ def _open_gain_window(app: Any, track: str) -> Any:
             P._switch_to_controls_view(w)
             time.sleep(0.3)
             return w
-        ob = next(k for k in R._children(grp) if R._attr(k, "AXDescription") == "open")
+        ob = next(k for k in R._children(grp) if R._attr(k, "AXDescription") == _L("open"))
         R._press(ob)
         time.sleep(0.9)
     raise RuntimeError(f"Gain plugin window on {nm!r} did not open")
@@ -171,7 +173,7 @@ def _insert_gain_via_inspector(app: Any, track: str) -> dict[str, Any]:
     before = _plugins(nm)
     empties = []
     for ch in R._children(strip):
-        if R._attr(ch, "AXRole") == "AXButton" and R._attr(ch, "AXDescription") == "audio plug-in":
+        if R._attr(ch, "AXRole") == "AXButton" and R._attr(ch, "AXDescription") == _L("audio plug-in"):
             rc = R._rect_of(ch)
             if rc and rc[3] >= 12:  # skip the thin MIDI-FX slot
                 empties.append((rc[1], ch))
@@ -190,19 +192,19 @@ def _insert_gain_via_inspector(app: Any, track: str) -> dict[str, Any]:
     if not menus:
         raise RuntimeError("Plug-in menu did not open")
     try:
-        gain = next((mi for mi in R._children(menus[0]) if str(R._attr(mi, "AXTitle") or "").strip() == "Gain"), None)
+        gain = next((mi for mi in R._children(menus[0]) if str(R._attr(mi, "AXTitle") or "").strip() == _L("Gain")), None)
         if gain is None:
-            util = next((mi for mi in R._children(menus[0]) if str(R._attr(mi, "AXTitle") or "").strip() == "Utility"), None)
+            util = next((mi for mi in R._children(menus[0]) if str(R._attr(mi, "AXTitle") or "").strip() == _L("Utility")), None)
             sub = _menu_children_menu(util) if util is not None else None
             if sub is not None:
-                gain = next((mi for mi in R._children(sub) if str(R._attr(mi, "AXTitle") or "").strip() == "Gain"), None)
+                gain = next((mi for mi in R._children(sub) if str(R._attr(mi, "AXTitle") or "").strip() == _L("Gain")), None)
         if gain is None:
             raise RuntimeError("'Gain' not found in plug-in menu")
         sub = _menu_children_menu(gain)
         target = gain
         if sub is not None:
             opts = [mi for mi in R._children(sub) if R._attr(mi, "AXRole") == "AXMenuItem"]
-            target = next((mi for mi in opts if str(R._attr(mi, "AXTitle") or "").strip() == "Stereo"), opts[0] if opts else gain)
+            target = next((mi for mi in opts if str(R._attr(mi, "AXTitle") or "").strip() == _L("Stereo")), opts[0] if opts else gain)
         R._ax_async(lambda: R._press(target))
         time.sleep(1.2)
     finally:
@@ -237,7 +239,7 @@ def _remove_gain_via_inspector(app: Any, track: str) -> dict[str, Any]:
     grp = next((g for n, g in _strip_plugin_groups(strip) if n.lower() == "gain"), None)
     if grp is None:
         return {"removed": False, "reason": "no Gain"}
-    lb = next((k for k in R._children(grp) if R._attr(k, "AXDescription") == "list"), None)
+    lb = next((k for k in R._children(grp) if R._attr(k, "AXDescription") == _L("list")), None)
     # The slot body itself opens the plug-in menu on AXPress? Use the group; fall back to list button.
     R._close_open_menus(app)
     _press_async(grp)
@@ -259,7 +261,7 @@ def _remove_gain_via_inspector(app: Any, track: str) -> dict[str, Any]:
         if menus:
             items = R._children(menus[0])
             titles = [str(R._attr(mi, "AXTitle") or "") for mi in items]
-            nop = next((mi for mi in items if str(R._attr(mi, "AXTitle") or "").strip().lower() in ("no plug-in", "no plugin")), None)
+            nop = next((mi for mi in items if str(R._attr(mi, "AXTitle") or "").strip().lower() in (_L("no plug-in"), _L("no plugin"))), None)
             if nop is not None:
                 R._ax_async(lambda: R._press(nop))
                 time.sleep(1.0)
