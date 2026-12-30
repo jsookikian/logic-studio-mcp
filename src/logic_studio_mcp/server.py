@@ -110,27 +110,77 @@ def get_mixer_state(wait_s: float = 1.8) -> dict[str, Any]:
 
 
 @mcp.tool()
-def set_fader_db(channel: int, db: float) -> dict[str, Any]:
-    """Set fader level in dB (-inf to +6.0) for visible channel 1..8 (Master fader is read-only)."""
-    return _mcu.set_fader_db(channel=channel, db=db)
+def set_fader_db(channel: int, db: float, track_name: str | None = None) -> dict[str, Any]:
+    """Set fader level in dB (-inf to +6.0) for channel 1..8 (Master is read-only). MCU primary, Inspector AX fallback."""
+    if channel == 9 or (track_name and track_name.strip().lower() == "master"):
+        raise ValueError("Master fader is strictly read-only")
+    try:
+        res = _mcu.set_fader_db(channel=channel, db=db)
+        if track_name:
+            from .routing import read_inspector_strip_controls, set_inspector_fader_db
+            got = read_inspector_strip_controls(track_name).get("fader_db")
+            if got is None or abs(got - float(db)) > 0.35:
+                return set_inspector_fader_db(track_name, db)
+        return res
+    except Exception:
+        if track_name:
+            from .routing import set_inspector_fader_db
+            return set_inspector_fader_db(track_name, db)
+        raise
 
 
 @mcp.tool()
-def set_pan(channel: int, pan: int) -> dict[str, Any]:
-    """Set pan (-64..+63) for visible channel 1..8 via Mackie Control V-Pot."""
-    return _mcu.set_pan(channel=channel, pan=pan)
+def set_pan(channel: int, pan: int, track_name: str | None = None) -> dict[str, Any]:
+    """Set pan (-64..+63) for channel 1..8. MCU primary, Inspector AX fallback."""
+    try:
+        res = _mcu.set_pan(channel=channel, pan=pan)
+        if track_name:
+            from .routing import read_inspector_strip_controls, set_inspector_pan
+            got = read_inspector_strip_controls(track_name).get("pan")
+            if got is None or abs(int(got) - int(pan)) > 2:
+                return set_inspector_pan(track_name, pan)
+        return res
+    except Exception:
+        if track_name:
+            from .routing import set_inspector_pan
+            return set_inspector_pan(track_name, pan)
+        raise
 
 
 @mcp.tool()
-def set_mute(channel: int, mute: bool) -> dict[str, Any]:
-    """Set mute state (true/false) for visible channel 1..8."""
-    return _mcu.set_mute(channel=channel, mute=mute)
+def set_mute(channel: int, mute: bool, track_name: str | None = None) -> dict[str, Any]:
+    """Set mute state (true/false) for channel 1..8. MCU primary, Inspector AX fallback."""
+    try:
+        res = _mcu.set_mute(channel=channel, mute=mute)
+        if track_name:
+            from .routing import read_inspector_strip_controls, set_inspector_mute
+            got = read_inspector_strip_controls(track_name).get("mute")
+            if got is not bool(mute):
+                return set_inspector_mute(track_name, mute)
+        return res
+    except Exception:
+        if track_name:
+            from .routing import set_inspector_mute
+            return set_inspector_mute(track_name, mute)
+        raise
 
 
 @mcp.tool()
-def set_solo(channel: int, solo: bool) -> dict[str, Any]:
-    """Set solo state (true/false) for visible channel 1..8."""
-    return _mcu.set_solo(channel=channel, solo=solo)
+def set_solo(channel: int, solo: bool, track_name: str | None = None) -> dict[str, Any]:
+    """Set solo state (true/false) for channel 1..8. MCU primary, Inspector AX fallback."""
+    try:
+        res = _mcu.set_solo(channel=channel, solo=solo)
+        if track_name:
+            from .routing import read_inspector_strip_controls, set_inspector_solo
+            got = read_inspector_strip_controls(track_name).get("solo")
+            if got is not bool(solo):
+                return set_inspector_solo(track_name, solo)
+        return res
+    except Exception:
+        if track_name:
+            from .routing import set_inspector_solo
+            return set_inspector_solo(track_name, solo)
+        raise
 
 
 @mcp.tool()

@@ -314,54 +314,72 @@ def _navigate_column_view(b: pm.AXBackend, dlg: Any, path: Path) -> bool:
     if not anchored or not rel_parts:
         return False
 
+    # Re-fetch browser after anchoring (sidebar/where-popup change can refresh AXBrowser children)
+    browser = next((n for n in _walk(b, dlg, 9) if b.role(n) == "AXBrowser"), browser)
+
     for idx, part in enumerate(rel_parts):
         want = part.strip().lower()
         candidates: list[tuple[float, Any, Any | None]] = []
-        for n in _walk(b, browser, 8):
-            if b.role(n) not in ("AXTextField", "AXStaticText"):
-                continue
-            val = str(b.attr(n, "AXValue") or b.title(n) or "").strip().lower()
-            if val != want:
-                continue
-            # NSBrowser ColumnView structure: AXList -> AXGroup (item) -> AXTextField
-            # Fallback structure: AXOutline/AXTable -> AXRow -> AXCell -> AXTextField
-            p1 = b.attr(n, "AXParent")
-            p2 = b.attr(p1, "AXParent") if p1 is not None else None
-            list_parent = None
-            item = n
-            if p1 is not None and p2 is not None and b.role(p2) == "AXList":
-                item, list_parent = p1, p2
-            else:
-                cur = n
-                for _ in range(5):
-                    cur = b.attr(cur, "AXParent")
-                    if cur is None:
-                        break
-                    if b.role(cur) == "AXRow":
-                        item = cur
-                        break
-            pos = b.attr(item, "AXPosition")
-            x = 0.0
-            if pos is not None:
-                try:
-                    import re as _re
-                    m = _re.search(r"x:([-\d.]+)", str(pos))
-                    if m:
-                        x = float(m.group(1))
-                except Exception:
-                    pass
-            candidates.append((x, item, list_parent))
+        for _attempt in range(5):
+            candidates.clear()
+            for n in _walk(b, browser, 12):
+                if b.role(n) not in ("AXTextField", "AXStaticText"):
+                    continue
+                val = str(b.attr(n, "AXValue") or b.title(n) or "").strip().lower()
+                if val != want:
+                    continue
+                p1 = b.attr(n, "AXParent")
+                p2 = b.attr(p1, "AXParent") if p1 is not None else None
+                list_parent = None
+                item = n
+                if p1 is not None and p2 is not None and b.role(p2) == "AXList":
+                    item, list_parent = p1, p2
+                else:
+                    cur = n
+                    for _ in range(5):
+                        cur = b.attr(cur, "AXParent")
+                        if cur is None:
+                            break
+                        if b.role(cur) == "AXRow":
+                            item = cur
+                            break
+                pos = b.attr(item, "AXPosition")
+                x = 0.0
+                if pos is not None:
+                    try:
+                        import re as _re
+                        m = _re.search(r"x:([-\d.]+)", str(pos))
+                        if m:
+                            x = float(m.group(1))
+                    except Exception:
+                        pass
+                candidates.append((x, item, list_parent))
+            if candidates:
+                break
+            b.sleep(0.25)
         if not candidates:
             return False
         candidates.sort(key=lambda t: t[0], reverse=True)
         _, chosen, list_parent = candidates[0]
+        err = -1
         if list_parent is not None:
-            b.set_attr(list_parent, "AXSelectedChildren", [chosen])
+            err = b.set_attr(list_parent, "AXSelectedChildren", [chosen])
         else:
-            b.set_attr(chosen, "AXSelected", True)
-        b.sleep(0.35 if idx < len(rel_parts) - 1 else 0.25)
+            err = b.set_attr(chosen, "AXSelected", True)
+        if err != 0:
+            # Final file item in NSBrowser ColumnView can return -25205 on AXSelectedChildren;
+            # scroll into view and Quartz-click the visible item so Open imports the file.
+            try:
+                b.perform(chosen, "AXScrollToVisible")
+                b.sleep(0.06)
+            except Exception:
+                pass
+            from .plugins import _quartz_click, _rect
+            r = _rect(chosen)
+            if r is not None and r[2] > 4 and r[3] > 4:
+                _quartz_click(r[0] + min(30.0, r[2] * 0.4), r[1] + r[3] * 0.5)
+        b.sleep(0.4 if idx < len(rel_parts) - 1 else 0.3)
     return True
-
 
 def choose_file_in_panel(b: pm.AXBackend, dlg: Any, path: Path, accept: Sequence[str]) -> dict[str, Any]:
     """Select a file in an open panel without keystrokes.
@@ -450,6 +468,25 @@ def import_audio_file(path: str, track_name: str | None = None, bar: int | None 
     if dlg is None:
         raise RuntimeError("Import open panel did not appear")
     result["panel"] = choose_file_in_panel(b, dlg, Path(plan["file"]), [_L("Open"), _L("Import"), _L("Add"), _L("Choose")])
+    # Handle follow-up dialogs (e.g. "Change Project Sample Rate?" -> "Convert File", tempo import -> "Don't Import")
+    b.sleep(0.5)
+    for _ in range(4):
+        follow = None
+        for w in (b.attr(app, "AXWindows") or []):
+            if b.attr(w, "AXSubrole") == "AXDialog" or b.role(w) == "AXSheet":
+                follow = w
+                break
+        if follow is None:
+            break
+        pressed_follow = _press_button(
+            b,
+            follow,
+            ["Convert File", "Convert", "Don't Import", "Don’t Import", "Keep Project", "No", "OK"],
+        )
+        if pressed_follow is None:
+            break
+        result.setdefault("followup_dialogs", []).append(pressed_follow)
+        b.sleep(0.6)
     follow = _wait_dialog(b, timeout=2.0)
     if follow is not None:
         # e.g. "Import tempo information?" - decline so the project tempo is untouched.

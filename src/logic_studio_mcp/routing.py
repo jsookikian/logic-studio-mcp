@@ -1267,3 +1267,129 @@ def set_send_position(track_name: str, slot: int, position: str) -> dict[str, An
     if error:
         out["error"] = error
     return out
+
+
+# ---------------------------------------------------------------------------
+# Inspector channel-strip AX read/write helpers (fader, pan, mute, solo)
+# ---------------------------------------------------------------------------
+
+def _parse_fader_level_db(title: str | None) -> float | None:
+    if not title:
+        return None
+    s = str(title)
+    if "-∞" in s or "-inf" in s.lower():
+        return float("-inf")
+    m = re.search(r"([+-]?\d+(?:\.\d+)?)\s*dB", s, re.IGNORECASE)
+    return float(m.group(1)) if m else None
+
+
+def read_inspector_strip_controls(track_name: str) -> dict[str, Any]:
+    """Read fader dB, pan, mute, and solo directly from the Inspector channel strip via AX."""
+    _, insp, matched = _inspector_strip(track_name)
+    out: dict[str, Any] = {"track": matched, "route": "ax_inspector"}
+    for c in _children(insp):
+        role = _attr(c, "AXRole")
+        desc = str(_attr(c, "AXDescription") or "").strip().lower()
+        if role == "AXButton" and desc == "mute":
+            out["mute"] = str(_attr(c, "AXValue") or "").strip().lower() in ("on", "1", "true")
+        elif role == "AXButton" and desc == "solo":
+            out["solo"] = str(_attr(c, "AXValue") or "").strip().lower() in ("on", "1", "true")
+        elif role == "AXSlider" and desc == "pan":
+            v = _attr(c, "AXValue")
+            out["pan"] = int(round(float(v))) if v is not None else None
+        elif role == "AXSlider" and desc == "volume fader":
+            v = _attr(c, "AXValue")
+            out["fader_raw"] = float(v) if v is not None else None
+        elif role == "AXTextField" and desc == "volume fader level":
+            t = str(_attr(c, "AXTitle") or _attr(c, "AXValue") or "")
+            out["volume_text"] = t
+            out["fader_db"] = _parse_fader_level_db(t)
+    return out
+
+
+def set_inspector_fader_db(track_name: str, db: float) -> dict[str, Any]:
+    """Set track volume fader in dB via the Inspector channel strip AXSlider (binary search to <=0.15 dB)."""
+    if track_name.strip().lower() == "master":
+        raise ValueError("Master fader is strictly read-only")
+    target = max(-96.0, min(6.0, float(db)))
+    _, insp, matched = _inspector_strip(track_name)
+    fader = next((c for c in _children(insp) if _attr(c, "AXRole") == "AXSlider" and str(_attr(c, "AXDescription") or "").strip().lower() == "volume fader"), None)
+    level = next((c for c in _children(insp) if _attr(c, "AXRole") == "AXTextField" and str(_attr(c, "AXDescription") or "").strip().lower() == "volume fader level"), None)
+    if fader is None or level is None:
+        raise RuntimeError(f"Inspector volume fader controls not found for {matched!r}")
+
+    def read_db() -> float | None:
+        return _parse_fader_level_db(str(_attr(level, "AXTitle") or _attr(level, "AXValue") or ""))
+
+    if target <= -90.0:
+        AS.AXUIElementSetAttributeValue(fader, "AXValue", 0.0)
+        time.sleep(0.08)
+    else:
+        lo, hi = 0.0, 255.0
+        for _ in range(14):
+            mid = round((lo + hi) / 2.0, 1)
+            AS.AXUIElementSetAttributeValue(fader, "AXValue", float(mid))
+            time.sleep(0.03)
+            cur = read_db()
+            if cur is None or cur == float("-inf"):
+                lo = mid
+                continue
+            if abs(cur - target) <= 0.12:
+                break
+            if cur < target:
+                lo = mid
+            else:
+                hi = mid
+        # Fine-step with AXIncrement/AXDecrement if still > 0.15 dB off
+        for _ in range(6):
+            cur = read_db()
+            if cur is None or cur == float("-inf") or abs(cur - target) <= 0.15:
+                break
+            act = "AXIncrement" if cur < target else "AXDecrement"
+            AS.AXUIElementPerformAction(fader, act)
+            time.sleep(0.03)
+
+    got = read_db()
+    return {"track": matched, "fader_db": got, "requested_db": float(db), "route": "ax_inspector", "verified": got is not None and abs(got - target) <= 0.3}
+
+
+def set_inspector_pan(track_name: str, pan: int) -> dict[str, Any]:
+    """Set track pan (-64..+63) via the Inspector channel strip AXSlider."""
+    target = max(-64, min(63, int(pan)))
+    _, insp, matched = _inspector_strip(track_name)
+    sl = next((c for c in _children(insp) if _attr(c, "AXRole") == "AXSlider" and str(_attr(c, "AXDescription") or "").strip().lower() == "pan"), None)
+    if sl is None:
+        raise RuntimeError(f"Inspector pan slider not found for {matched!r}")
+    AS.AXUIElementSetAttributeValue(sl, "AXValue", float(target))
+    time.sleep(0.08)
+    v = _attr(sl, "AXValue")
+    got = int(round(float(v))) if v is not None else None
+    return {"track": matched, "pan": got, "requested_pan": target, "route": "ax_inspector", "verified": got is not None and abs(got - target) <= 2}
+
+
+def set_inspector_mute(track_name: str, mute: bool) -> dict[str, Any]:
+    """Set track mute state via the Inspector channel strip AXButton."""
+    _, insp, matched = _inspector_strip(track_name)
+    btn = next((c for c in _children(insp) if _attr(c, "AXRole") == "AXButton" and str(_attr(c, "AXDescription") or "").strip().lower() == "mute"), None)
+    if btn is None:
+        raise RuntimeError(f"Inspector mute button not found for {matched!r}")
+    cur = str(_attr(btn, "AXValue") or "").strip().lower() in ("on", "1", "true")
+    if cur != bool(mute):
+        AS.AXUIElementPerformAction(btn, "AXPress")
+        time.sleep(0.12)
+        cur = str(_attr(btn, "AXValue") or "").strip().lower() in ("on", "1", "true")
+    return {"track": matched, "mute": cur, "route": "ax_inspector", "verified": cur is bool(mute)}
+
+
+def set_inspector_solo(track_name: str, solo: bool) -> dict[str, Any]:
+    """Set track solo state via the Inspector channel strip AXButton."""
+    _, insp, matched = _inspector_strip(track_name)
+    btn = next((c for c in _children(insp) if _attr(c, "AXRole") == "AXButton" and str(_attr(c, "AXDescription") or "").strip().lower() == "solo"), None)
+    if btn is None:
+        raise RuntimeError(f"Inspector solo button not found for {matched!r}")
+    cur = str(_attr(btn, "AXValue") or "").strip().lower() in ("on", "1", "true")
+    if cur != bool(solo):
+        AS.AXUIElementPerformAction(btn, "AXPress")
+        time.sleep(0.12)
+        cur = str(_attr(btn, "AXValue") or "").strip().lower() in ("on", "1", "true")
+    return {"track": matched, "solo": cur, "route": "ax_inspector", "verified": cur is bool(solo)}

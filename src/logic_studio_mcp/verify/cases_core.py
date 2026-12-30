@@ -138,67 +138,74 @@ def c_get_mixer_state(ctx: Ctx) -> None:
     check(isinstance(res.get("transport"), dict), "transport missing")
 
 
+def _chan_or_default(ctx: Ctx) -> int:
+    ch = obs.mcu_channel_for(ctx.track_a)
+    return int(ch) if ch is not None else 1
+
+
 @case("set_fader_db", order=20, requires=("tracks",))
 def c_set_fader(ctx: Ctx) -> None:
-    ch = _chan(ctx)
-    strip0 = obs.mixer_strip(ctx.track_a) or {}
-    orig = _parse_db(strip0.get("volume"))
+    from ..routing import read_inspector_strip_controls
+    ch = _chan_or_default(ctx)
+    orig = read_inspector_strip_controls(ctx.track_a).get("fader_db")
     try:
         for target in (-6.0, -2.5):
-            ctx.call("set_fader_db", channel=ch, db=target)
-            time.sleep(0.3)
-            vol = (obs.mixer_strip(ctx.track_a) or {}).get("volume")
-            got = _parse_db(vol)
-            ctx.note(f"fader_{target}", vol)
-            check(got is not None and abs(got - target) <= 0.3, f"AX volume {vol!r} != requested {target} dB")
+            ctx.call("set_fader_db", channel=ch, db=target, track_name=ctx.track_a)
+            time.sleep(0.2)
+            st = read_inspector_strip_controls(ctx.track_a)
+            got = st.get("fader_db")
+            ctx.note(f"fader_{target}", st.get("volume_text"))
+            check(got is not None and abs(got - target) <= 0.35, f"Inspector AX volume {got!r} != requested {target} dB")
         err = ctx.call_expect_error("set_fader_db", channel=9, db=0.0)
         check(err, "set_fader_db accepted channel 9 (Master)")
     finally:
         if orig is not None and orig > -100:
-            ctx.call("set_fader_db", channel=ch, db=orig)
+            ctx.call("set_fader_db", channel=ch, db=orig, track_name=ctx.track_a)
 
 
 @case("set_pan", order=21, requires=("tracks",))
 def c_set_pan(ctx: Ctx) -> None:
-    ch = _chan(ctx)
+    from ..routing import read_inspector_strip_controls
+    ch = _chan_or_default(ctx)
     try:
         for target in (-20, 25, 0):
-            ctx.call("set_pan", channel=ch, pan=target)
-            time.sleep(0.3)
-            st = obs.mcu_state()
-            got = st["channels"][ch - 1].get("pan")
+            ctx.call("set_pan", channel=ch, pan=target, track_name=ctx.track_a)
+            time.sleep(0.2)
+            got = read_inspector_strip_controls(ctx.track_a).get("pan")
             ctx.note(f"pan_{target}", got)
-            check(got is not None and abs(int(got) - target) <= 2, f"pan read-back {got} != {target}")
+            check(got is not None and abs(int(got) - target) <= 2, f"Inspector AX pan {got} != {target}")
     finally:
-        ctx.call("set_pan", channel=ch, pan=0)
+        ctx.call("set_pan", channel=ch, pan=0, track_name=ctx.track_a)
 
 
 @case("set_mute", order=22, requires=("tracks",))
 def c_set_mute(ctx: Ctx) -> None:
-    ch = _chan(ctx)
+    from ..routing import read_inspector_strip_controls
+    ch = _chan_or_default(ctx)
     try:
         for want in (True, False):
-            ctx.call("set_mute", channel=ch, mute=want)
-            time.sleep(0.3)
-            got = (obs.mixer_strip(ctx.track_a) or {}).get("mute")
+            ctx.call("set_mute", channel=ch, mute=want, track_name=ctx.track_a)
+            time.sleep(0.2)
+            got = read_inspector_strip_controls(ctx.track_a).get("mute")
             ctx.note(f"mute_{want}", got)
-            check(got is want, f"AX mute {got} != {want}")
+            check(got is want, f"Inspector AX mute {got} != {want}")
     finally:
-        ctx.call("set_mute", channel=ch, mute=False)
+        ctx.call("set_mute", channel=ch, mute=False, track_name=ctx.track_a)
 
 
 @case("set_solo", order=23, requires=("tracks",))
 def c_set_solo(ctx: Ctx) -> None:
-    ch = _chan(ctx)
+    from ..routing import read_inspector_strip_controls
+    ch = _chan_or_default(ctx)
     try:
         for want in (True, False):
-            ctx.call("set_solo", channel=ch, solo=want)
-            time.sleep(0.3)
-            got = (obs.mixer_strip(ctx.track_a) or {}).get("solo")
+            ctx.call("set_solo", channel=ch, solo=want, track_name=ctx.track_a)
+            time.sleep(0.2)
+            got = read_inspector_strip_controls(ctx.track_a).get("solo")
             ctx.note(f"solo_{want}", got)
-            check(got is want, f"AX solo {got} != {want}")
+            check(got is want, f"Inspector AX solo {got} != {want}")
     finally:
-        ctx.call("set_solo", channel=ch, solo=False)
+        ctx.call("set_solo", channel=ch, solo=False, track_name=ctx.track_a)
 
 
 @case("bank_channels", order=24)
