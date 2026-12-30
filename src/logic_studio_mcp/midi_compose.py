@@ -904,22 +904,45 @@ def _import_midi_live(p: Path, track_name: str | None, bar: int | None, beat: fl
     if track_name:
         cur_on_target = lane_regions(track_name)
         if len(cur_on_target) <= before_on_target and created_tracks:
-            # Logic's File > Import > MIDI File... creates a new track and selects it + its imported region.
-            # Copy the selected region, delete the selected temp track (handles duplicate default names like 'Studio Grand'),
-            # then paste onto the requested track_name.
-            from . import region_ops as _ro, project_ui as _pui
+            # Logic's File > Import > MIDI File... creates a new track with the imported region.
+            # Locate the exact newly inserted track by index diff so duplicate names (e.g. 'Studio Grand')
+            # never touch any pre-existing track.
+            from . import region_ops as _ro, project_ui as _pui, appearance as _ap, regions as _regs
             src_track = created_tracks[-1]
             try:
-                # Select regions on the newly created (currently selected) track via Edit > Select > All Following / Copy
+                # Find the exact index of the newly inserted track
+                new_idx = len(after_tracks) - 1
+                for i in range(len(before_tracks)):
+                    if i < len(after_tracks) and after_tracks[i] != before_tracks[i]:
+                        new_idx = i
+                        break
+                # Select that exact track header by index, select its region(s), copy, delete that exact track, paste onto track_name
+                headers = _ap._track_headers(b.app)
+                if 0 <= new_idx < len(headers):
+                    _ap._select_headers([headers[new_idx]])
+                    b.sleep(0.15)
+                lanes = _regs._track_lanes(b.app)
+                if 0 <= new_idx < len(lanes):
+                    lane_regs = _regs._lane_regions(lanes[new_idx][1])
+                    if lane_regs:
+                        _regs._deselect_all_regions(b.app)
+                        for r_el in lane_regs:
+                            _regs._set_attr(r_el, "AXSelected", True)
+                        b.sleep(0.12)
                 _ro.copy_regions(use_current_selection=True)
                 b.sleep(0.15)
+                # Re-select the exact newly created track header before Track > Delete Track
+                headers = _ap._track_headers(b.app)
+                if 0 <= new_idx < len(headers):
+                    _ap._select_headers([headers[new_idx]])
+                    b.sleep(0.12)
                 _pui.press_menu(b, [["Track", "Delete Track"]])
                 b.sleep(0.3)
-                # Dismiss any "Delete track with regions?" confirmation if Logic prompts
                 dismiss_follow_ups(b, ["Delete", "OK"], rounds=1)
                 _ro.paste_regions(track=track_name, bar=int(bar or 1), beat=int(beat or 1))
                 b.sleep(0.25)
                 result["moved_from_created_track"] = src_track
+                result["moved_from_index"] = new_idx
             except Exception as e:
                 result["move_error"] = str(e)
         try:

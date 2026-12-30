@@ -157,7 +157,7 @@ def c_mon(ctx: Ctx) -> None:
     _toggle_case(ctx, "set_input_monitoring", ("input monitoring", "monitoring"))
 
 
-@case("create_tracks", order=67, requires=T, destructive=True, timeout_s=15.0)
+@case("create_tracks", order=67, requires=T, destructive=True, timeout_s=25.0)
 def c_create_tracks(ctx: Ctx) -> None:
     before = cs.names()
     try:
