@@ -421,35 +421,46 @@ def c_get_ma(ctx: Ctx) -> None:
 
 @case("set_mastering_assistant_enabled", order=82, destructive=True)
 def c_ma_enabled(ctx: Ctx) -> None:
+    # Ensure Mastering Assistant is open/present first so _ma_active() reads a real boolean
     orig = _ma_active()
+    if orig is None:
+        ctx.call("set_mastering_assistant_enabled", enabled=True, confirm=True)
+        time.sleep(0.3)
+        orig = _ma_active()
+    target = not bool(orig)
     try:
-        dry = ctx.call("set_mastering_assistant_enabled", enabled=True, confirm=False)
+        dry = ctx.call("set_mastering_assistant_enabled", enabled=target, confirm=False)
         cs.expect_dry(dry, "set_mastering_assistant_enabled", _ma_active() == orig)
-        res = ctx.call("set_mastering_assistant_enabled", enabled=True, confirm=True)
-        time.sleep(0.5)
+        res = ctx.call("set_mastering_assistant_enabled", enabled=target, confirm=True)
+        time.sleep(0.3)
         got = _ma_active()
-        ctx.note("ma", {"orig": orig, "got": got})
-        if got is None:
-            raise SkipCase("Mastering Assistant bypass state not readable on the Stereo Out slot")
-        cs.expect_write(res, "set_mastering_assistant_enabled", got is True, noop_ok=orig is True)
-        check(got is True, "Mastering Assistant is not active after enabling")
+        ctx.note("ma", {"orig": orig, "target": target, "got": got})
+        check(got is not None, "Mastering Assistant bypass state not readable")
+        cs.expect_write(res, "set_mastering_assistant_enabled", got is target)
+        check(got is target, f"Mastering Assistant did not toggle: {orig} -> {got} (wanted {target})")
     finally:
-        if orig is False:
-            ctx.call("set_mastering_assistant_enabled", enabled=False, confirm=True)
+        if orig is not None and _ma_active() != orig:
+            ctx.call("set_mastering_assistant_enabled", enabled=bool(orig), confirm=True)
 
 
 @case("set_mastering_assistant", order=83, destructive=True)
 def c_ma_set(ctx: Ctx) -> None:
     ctx.call("set_mastering_assistant_enabled", enabled=True, confirm=True)
     before = ctx.call("get_mastering_assistant")
-    dry = ctx.call("set_mastering_assistant", loudness_compensation=True, confirm=False)
-    cs.expect_dry(dry, "set_mastering_assistant", True)
-    res = ctx.call("set_mastering_assistant", loudness_compensation=True, confirm=True)
-    after = ctx.call("get_mastering_assistant")
-    ctx.note("ma_set", {"before": before.get("loudness_compensation"), "after": after.get("loudness_compensation")})
-    # Proxy: re-read through get_mastering_assistant (same AX reader the tool uses) plus window state.
-    cs.expect_write(res, "set_mastering_assistant", isinstance(res, dict) and res.get("ok") is not False, noop_ok=True)
-    check(isinstance(res, dict) and res.get("ok") is not False, f"set_mastering_assistant failed: {res}")
+    before_lc = (before.get("settings") or {}).get("loudness_compensation")
+    target = not bool(before_lc)
+    try:
+        dry = ctx.call("set_mastering_assistant", loudness_compensation=target, confirm=False)
+        cs.expect_dry(dry, "set_mastering_assistant", (ctx.call("get_mastering_assistant").get("settings") or {}).get("loudness_compensation") == before_lc)
+        res = ctx.call("set_mastering_assistant", loudness_compensation=target, confirm=True)
+        after = ctx.call("get_mastering_assistant")
+        after_lc = (after.get("settings") or {}).get("loudness_compensation")
+        ctx.note("ma_set", {"before": before_lc, "target": target, "after": after_lc})
+        check(after_lc is target, f"loudness_compensation did not change: {before_lc} -> {after_lc} (wanted {target})")
+        cs.expect_write(res, "set_mastering_assistant", after_lc is target)
+    finally:
+        if before_lc is not None:
+            ctx.call("set_mastering_assistant", loudness_compensation=bool(before_lc), confirm=True)
 
 
 @case("analyze_mastering_assistant", order=84, destructive=True, timeout_s=240)

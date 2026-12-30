@@ -614,6 +614,25 @@ def write_send_ride(
     return out
 
 
+
+
+def _send_open_ael_keystroke() -> None:
+    """Safe keystroke fallback (Ctrl+Cmd+E) for Logic's Track Automation Event List."""
+    import AppKit
+    import Quartz as _Q
+    for app in AppKit.NSWorkspace.sharedWorkspace().runningApplications():
+        if app.bundleIdentifier() == "com.apple.logic10":
+            app.activateWithOptions_(AppKit.NSApplicationActivateIgnoringOtherApps)
+            break
+    time.sleep(0.15)
+    flags = _Q.kCGEventFlagMaskControl | _Q.kCGEventFlagMaskCommand
+    for down in (True, False):
+        ev = _Q.CGEventCreateKeyboardEvent(None, 14, down)  # 'e'
+        _Q.CGEventSetFlags(ev, flags)
+        _Q.CGEventPost(_Q.kCGHIDEventTap, ev)
+        time.sleep(0.04)
+
+
 def _find_automation_event_list_window() -> dict[str, Any]:
     """Check via AX whether Logic's Automation Event List window is open."""
     try:
@@ -621,7 +640,8 @@ def _find_automation_event_list_window() -> dict[str, Any]:
         _, app_el = _get_logic_app(activate=False)
         for win in _children(app_el):
             title = str(_attr(win, "AXTitle") or "")
-            if "automation event list" in title.lower():
+            tl = title.lower()
+            if ("automation event list" in tl or ("automation" in tl and "event list" in tl)) and " - tracks" not in tl:
                 return {"verified": True, "window_title": title}
         return {"verified": False, "window_title": None}
     except Exception as exc:
@@ -670,7 +690,20 @@ def open_automation_event_list() -> dict[str, Any]:
             data={"opened": bool(ver.get("verified")), **ver},
         )
 
+    def _via_keystroke() -> RouteResult:
+        try:
+            _send_open_ael_keystroke()
+        except Exception as exc:
+            return RouteResult(route="keystroke", status="failed", sent=False, detail=str(exc))
+        ver = _verify_after()
+        return RouteResult(
+            route="keystroke",
+            status="confirmed" if ver.get("verified") else "unverified",
+            sent=True,
+            data={"opened": bool(ver.get("verified")), **ver},
+        )
+
     return dispatch_route(
         "automation.open_event_list",
-        {"keycmd": _via_keycmd, "menu": _via_menu},
+        {"keycmd": _via_keycmd, "menu": _via_menu, "keystroke": _via_keystroke},
     ).data

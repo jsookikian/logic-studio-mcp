@@ -227,20 +227,19 @@ def c_run_kc(ctx: Ctx) -> None:
 
 @case("open_automation_event_list", order=90)
 def c_open_ael(ctx: Ctx) -> None:
-    if not _midi_bound("open_automation_event_list"):
-        ctx.call("bind_key_command", command=BIND_CMD, confirm=True)
-        cs.close_window("key commands")
-    if cs.window_with("automation event list"):
-        cs.close_window("automation event list")
+    def _ael_open() -> bool:
+        return any("automation" in w.lower() and "event list" in w.lower() for w in cs.windows())
+    if _ael_open():
+        cs.close_window("event list")
     try:
         res = ctx.call("open_automation_event_list")
-        time.sleep(0.8)
-        opened = cs.window_with("automation event list")
+        time.sleep(0.4)
+        opened = _ael_open()
         ctx.note("ael", {"result": res, "windows": cs.windows()})
         cs.expect_write(res, "open_automation_event_list", opened)
         check(opened, "Automation Event List window not open")
     finally:
-        cs.close_window("automation event list")
+        cs.close_window("event list")
 
 
 @case("unbind_key_command", order=91, destructive=True)

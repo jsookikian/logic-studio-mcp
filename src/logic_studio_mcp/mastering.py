@@ -119,16 +119,18 @@ def _open(b: Any, allow_create: bool = False) -> Any:
     if not _present(b, name, slot) and not allow_create:
         raise RuntimeError("Mastering Assistant is not enabled on Stereo Out")
     opened = False
-    if slot is not None and _present(b, name, slot):
+    present_now = _present(b, name, slot)
+    if slot is not None and present_now:
         op = next((n for n in ui.walk(b, slot, depth=3, budget=60)
-                   if b.role(n) == "AXButton" and ui.norm(b.attr(n, "AXDescription")) == "open"), None)
+                   if b.role(n) == "AXButton" and ui.norm(b.attr(n, "AXDescription")) == "open"
+                   and b.attr(n, "AXEnabled") is not False), None)
         if op is not None:
             ui.press(b, op)
             opened = True
     if not opened:
         # The Mix menu command opens the existing instance or creates one.
-        if not allow_create:
-            raise RuntimeError("Mastering Assistant exists but its open button was not exposed; leaving it unchanged")
+        if not allow_create and not present_now:
+            raise RuntimeError("Mastering Assistant is not present; pass allow_create=True to insert it")
         ui.press_menu(b, [["Mix", "Mastering Assistant"]])
     w = ui.wait_for(b, lambda: _window(b, name), 4.0)
     if w is None:
@@ -289,12 +291,14 @@ def _bypass(b: Any) -> dict[str, Any]:
     nodes = ui.walk(b, slot, depth=3, budget=60) if slot is not None else []
     for n in nodes:
         if b.role(n) == "AXCheckBox" and ui.norm(b.attr(n, "AXDescription")) == "bypass":
+            if b.attr(n, "AXEnabled") is False:
+                continue
             active = ui.bool_value(b.attr(n, "AXValue"))
             return {"element": n, "active": active, "active_when": True, "source": "stereo_out_slot"}
     w = _window(b, name)
     if w is not None:
         for n in ui.walk(b, w, depth=6, budget=1500):
-            if b.role(n) != "AXCheckBox":
+            if b.role(n) != "AXCheckBox" or b.attr(n, "AXEnabled") is False:
                 continue
             # The direct header child named "bypass" is Logic's blue power button.
             if ui.contains(b.children(w), n) and b.attr(n, "AXDescription") == "bypass":

@@ -536,7 +536,7 @@ def parse_lane_point(description: str, value: Any = None, value_description: Any
 def _automation_window(b: Any) -> Any | None:
     for w in b.windows():
         t = ui.norm(b.title(w))
-        if ("automation event" in t or "track automation list" in t or t.startswith("automation list")) and " - tracks" not in t:
+        if ("automation event" in t or ("automation" in t and "event list" in t) or "track automation list" in t or t.startswith("automation list")) and " - tracks" not in t:
             return w
     return None
 
@@ -595,6 +595,14 @@ def _open_event_list(b: Any, track: str) -> Any | None:
                 pm.close_menus(b)
             if opened:
                 return ui.wait_for(b, lambda: _automation_window(b), 2.5)
+    try:
+        from .automation import _send_open_ael_keystroke
+        _send_open_ael_keystroke()
+        win = ui.wait_for(b, lambda: _automation_window(b), 2.0)
+        if win is not None:
+            return win
+    except Exception:
+        pass
     return None
 
 
