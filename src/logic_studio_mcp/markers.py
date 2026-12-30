@@ -40,6 +40,56 @@ def _find_table(el: Any, max_depth: int = 6, _d: int = 0) -> Any | None:
     return None
 
 
+def read_markers_from_window(ml_win: Any) -> list[dict[str, Any]]:
+    """Parse all marker rows from an already-open Marker List AXWindow (no open/close overhead)."""
+    markers: list[dict[str, Any]] = []
+    tbl = _find_table(ml_win)
+    if tbl is not None:
+        for row in _children(tbl):
+            if _attr(row, "AXRole") != "AXRow":
+                continue
+            pos_str = None
+            len_str = None
+            texts: list[str] = []
+
+            def grab(e: Any, d: int = 0) -> None:
+                nonlocal pos_str, len_str
+                r = _attr(e, "AXRole") or ""
+                if r == "AXGroup":
+                    desc = str(_attr(e, "AXDescription") or "").strip()
+                    if POS_RE.match(desc):
+                        if pos_str is None:
+                            pos_str = desc
+                        elif len_str is None:
+                            len_str = desc
+                elif r == "AXCell":
+                    desc = str(_attr(e, "AXDescription") or "").strip()
+                    if desc and not POS_RE.match(desc):
+                        texts.append(desc)
+                elif r in ("AXStaticText", "AXTextField"):
+                    v = str(_attr(e, "AXValue") or "").strip()
+                    if v:
+                        texts.append(v)
+                if d < 3:
+                    for k in _children(e):
+                        grab(k, d + 1)
+
+            grab(row)
+            if pos_str is None:
+                continue
+            m = POS_RE.match(pos_str)
+            assert m is not None
+            idx = len(markers) + 1
+            name = texts[0] if texts else f"Marker {idx}"
+            markers.append({
+                "index": idx, "name": name,
+                "bar": int(m.group(1)), "beat": int(m.group(2)),
+                "div": int(m.group(3)), "tick": int(m.group(4)),
+                "position": pos_str, "length": len_str,
+            })
+    return markers
+
+
 def list_markers() -> dict[str, Any]:
     """Read all markers (index, name, bar/beat/div/tick position, length) via Navigate > Open Marker List (zero keystrokes)."""
     _, app_el = _get_logic_app(activate=True)
@@ -61,56 +111,7 @@ def list_markers() -> dict[str, Any]:
 
     markers: list[dict[str, Any]] = []
     try:
-        tbl = _find_table(ml_win)
-        if tbl is not None:
-            for row in _children(tbl):
-                if _attr(row, "AXRole") != "AXRow":
-                    continue
-                pos_str = None
-                len_str = None
-                texts: list[str] = []
-
-                def grab(e: Any, d: int = 0) -> None:
-                    nonlocal pos_str, len_str
-                    r = _attr(e, "AXRole") or ""
-                    if r == "AXGroup":
-                        desc = str(_attr(e, "AXDescription") or "").strip()
-                        if POS_RE.match(desc):
-                            if pos_str is None:
-                                pos_str = desc
-                            elif len_str is None:
-                                len_str = desc
-                    elif r == "AXCell":
-                        desc = str(_attr(e, "AXDescription") or "").strip()
-                        if desc and not POS_RE.match(desc):
-                            texts.append(desc)
-                    elif r in ("AXStaticText", "AXTextField"):
-                        v = str(_attr(e, "AXValue") or "").strip()
-                        if v:
-                            texts.append(v)
-                    if d < 3:
-                        for k in _children(e):
-                            grab(k, d + 1)
-
-                grab(row)
-                if pos_str is None:
-                    continue
-                m = POS_RE.match(pos_str)
-                assert m is not None
-                idx = len(markers) + 1
-                name = texts[0] if texts else f"Marker {idx}"
-                markers.append(
-                    {
-                        "index": idx,
-                        "name": name,
-                        "bar": int(m.group(1)),
-                        "beat": int(m.group(2)),
-                        "div": int(m.group(3)),
-                        "tick": int(m.group(4)),
-                        "position": pos_str,
-                        "length": len_str,
-                    }
-                )
+        markers = read_markers_from_window(ml_win)
     finally:
         if not was_open:
             cb = _attr(ml_win, "AXCloseButton")

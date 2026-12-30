@@ -430,11 +430,15 @@ def _ensure_send(ctx: Ctx, track: str, bus: str = "Bus 4") -> None:
 
 
 def _clear_sends(ctx: Ctx, track: str) -> None:
-    for _ in range(4):
-        if not _sends(ctx, track):
+    for _ in range(6):
+        cur = _sends(ctx, track)
+        if not cur:
             return
+        slot = cur[0].get("index") or cur[0].get("slot") or 1
         try:
-            ctx.call("remove_track_send", track_name=track, send_index_or_bus=1)
+            r = ctx.call("remove_track_send", track_name=track, send_index_or_bus=slot)
+            if isinstance(r, dict) and r.get("removed") is False:
+                return
         except Exception:
             return
 

@@ -236,7 +236,9 @@ def _press_first_menu(app_el: Any, paths: list[list[str]]) -> str | None:
     return None
 
 
-def _snapshot() -> list[dict[str, Any]]:
+def _snapshot(win: Any | None = None) -> list[dict[str, Any]]:
+    if win is not None:
+        return markers_mod.read_markers_from_window(win)
     return list(markers_mod.list_markers().get("markers") or [])
 
 
@@ -257,13 +259,12 @@ def rename_marker(index_or_name: int | str, new_name: str) -> dict[str, Any]:
     want = str(new_name).strip()
     if not want:
         raise ValueError("new_name is required")
-    before = _snapshot()
-    target = resolve_marker(before, index_or_name)
     _, app_el = _get_logic_app(activate=True)
-
     win, was_open = _open_marker_list(app_el)
     wrote = False
     try:
+        before = _snapshot(win)
+        target = resolve_marker(before, index_or_name)
         AS.AXUIElementPerformAction(win, "AXRaise")
         AS.AXUIElementSetAttributeValue(win, "AXMain", True)
         time.sleep(0.12)
@@ -288,10 +289,9 @@ def rename_marker(index_or_name: int | str, new_name: str) -> dict[str, Any]:
                     wrote = True
                 AS.AXUIElementPerformAction(edit_btn, "AXPress")
                 time.sleep(0.15)
+        after = _snapshot(win)
     finally:
         _close_if_needed(win, was_open, app_el)
-
-    after = _snapshot()
     ok = any(m["index"] == target["index"] and str(m["name"]).strip() == want for m in after)
     from . import log as _log_d
     _log_d.decision(
@@ -324,25 +324,31 @@ def create_marker(bar: int, beat: int = 1, name: str | None = None, length_bars:
     beat = int(beat)
     if bar < 1 or beat < 1:
         raise ValueError("bar and beat must be >= 1")
-    before = _snapshot()
-    if _find_at(before, bar, beat) is not None:
-        return {"ok": False, "created": False, "reason": f"A marker already exists at {bar} {beat}", "markers": before}
-    moved = set_playhead(bar, beat)
-    created = markers_mod.create_marker_at_playhead()
-    mid = _snapshot()
-    new = _find_at(mid, bar, beat)
-    if new is None:
-        new_ones = [m for m in mid if m["index"] not in {b["index"] for b in before} or m not in before]
-        new = new_ones[0] if len(mid) == len(before) + 1 and new_ones else None
-    out: dict[str, Any] = {"live_verified": LIVE_VERIFIED, "playhead": moved, "create": created, "marker": new}
-    if new is not None and name:
-        out["rename"] = rename_marker(new["index"], name)
-    if new is not None and length_bars is not None:
-        out["resize"] = edit_marker(new["index"], new_length=length_bars)
-    after = _snapshot()
-    out["markers"] = after
-    out["ok"] = _find_at(after, bar, beat) is not None
-    return out
+    from .plugins import _get_logic_app
+    _, app_el = _get_logic_app(activate=True)
+    win, was_open = _open_marker_list(app_el)
+    try:
+        before = _snapshot(win)
+        if _find_at(before, bar, beat) is not None:
+            return {"ok": False, "created": False, "reason": f"A marker already exists at {bar} {beat}", "markers": before}
+        moved = set_playhead(bar, beat)
+        created = markers_mod.create_marker_at_playhead()
+        mid = _snapshot(win)
+        new = _find_at(mid, bar, beat)
+        if new is None:
+            new_ones = [m for m in mid if m["index"] not in {b["index"] for b in before} or m not in before]
+            new = new_ones[0] if len(mid) == len(before) + 1 and new_ones else None
+        out: dict[str, Any] = {"live_verified": LIVE_VERIFIED, "playhead": moved, "create": created, "marker": new}
+        if new is not None and name:
+            out["rename"] = rename_marker(new["index"], name)
+        if new is not None and length_bars is not None:
+            out["resize"] = edit_marker(new["index"], new_length=length_bars)
+        after = _snapshot(win)
+        out["markers"] = after
+        out["ok"] = _find_at(after, bar, beat) is not None
+        return out
+    finally:
+        _close_if_needed(win, was_open, app_el)
 
 
 def edit_marker(
@@ -358,7 +364,9 @@ def edit_marker(
 
     if new_bar is None and new_beat is None and new_length is None and new_name is None:
         raise ValueError("Nothing to change: pass new_bar, new_beat, new_length or new_name")
-    before = _snapshot()
+    _, _em_app = _get_logic_app(activate=True)
+    _em_win, _em_was = _open_marker_list(_em_app)
+    before = _snapshot(_em_win)
     target = resolve_marker(before, index_or_name)
     writes: dict[str, bool] = {}
     if new_bar is not None or new_beat is not None or new_length is not None:
@@ -429,7 +437,8 @@ def edit_marker(
             _close_if_needed(win, was_open)
     if new_name is not None:
         writes["name"] = bool(rename_marker(target["index"], new_name).get("ok"))
-    after = _snapshot()
+    after = _snapshot(_em_win)
+    _close_if_needed(_em_win, _em_was, _em_app)
     cur = next((m for m in after if m["index"] == target["index"]), None)
     checks = []
     if new_bar is not None:
@@ -461,12 +470,12 @@ def delete_marker(index_or_name: int | str) -> dict[str, Any]:
     """Delete one marker: select its Marker List row, then Navigate > Other > Delete Marker (or Edit > Delete). NOT YET LIVE-VERIFIED."""
     from .plugins import _get_logic_app
 
-    before = _snapshot()
-    target = resolve_marker(before, index_or_name)
     _, app_el = _get_logic_app(activate=True)
     win, was_open = _open_marker_list(app_el)
     used = None
     try:
+        before = _snapshot(win)
+        target = resolve_marker(before, index_or_name)
         import ApplicationServices as _AS0
         from .plugins import _quartz_click as _qclick, _rect as _rrect
         _AS0.AXUIElementPerformAction(win, "AXRaise")
@@ -487,12 +496,13 @@ def delete_marker(index_or_name: int | str) -> dict[str, Any]:
             pass
         if used is None:
             used = _delete_selected_marker(app_el)
+        time.sleep(0.15)
+        after = _snapshot(win)
     finally:
         try:
-            _close_if_needed(win, was_open)
+            _close_if_needed(win, was_open, app_el)
         except Exception:
             pass
-    after = _snapshot()
     return {
         "ok": len(after) == len(before) - 1,
         "live_verified": LIVE_VERIFIED,
@@ -509,14 +519,18 @@ def delete_markers(
     confirm: bool = False,
 ) -> dict[str, Any]:
     """Bulk-delete markers by refs and/or inclusive bar range. confirm=False returns the plan only. NOT YET LIVE-VERIFIED."""
-    before = _snapshot()
+    from .plugins import _get_logic_app
+    _, _dm_app = _get_logic_app(activate=True)
+    _dm_win, _dm_was = _open_marker_list(_dm_app)
+    before = _snapshot(_dm_win)
     targets = select_markers_for_delete(before, indices_or_names, start_bar, end_bar)
     if not confirm:
+        _close_if_needed(_dm_win, _dm_was, _dm_app)
         return {"dry_run": True, "live_verified": LIVE_VERIFIED, "would_delete": targets, "markers": before}
     results = []
     # Delete highest index first so earlier indices stay valid.
     for t in sorted(targets, key=lambda m: m["index"], reverse=True):
-        current = _snapshot()
+        current = _snapshot(_dm_win)
         match = next((m for m in current if m["bar"] == t["bar"] and m["beat"] == t["beat"] and m["name"] == t["name"]), None)
         if match is None:
             results.append({"marker": t, "ok": False, "error": "marker no longer present"})

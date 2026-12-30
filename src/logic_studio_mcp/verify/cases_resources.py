@@ -44,23 +44,25 @@ def read_resource(uri: str) -> Any:
     rm = server.mcp._resource_manager
 
     async def go():
-        if "{" in uri:
-            base, _, rest = uri.partition("/")
-            for tmpl_uri, tmpl in getattr(rm, "_templates", {}).items():
-                prefix = str(tmpl_uri).split("{")[0]
-                if uri.startswith(prefix):
-                    param = str(tmpl_uri).split("{")[1].rstrip("}")
-                    from urllib.parse import unquote
-                    res = tmpl.fn(**{param: unquote(uri[len(prefix):])})
-                    if inspect.iscoroutine(res):
-                        res = await res
-                    return res
-            raise KeyError(uri)
-        res = rm._resources[uri]
-        out = res.fn()
-        if inspect.iscoroutine(out):
-            out = await out
-        return out
+        resources = getattr(rm, "_resources", {})
+        if uri in resources:
+            res = resources[uri]
+            out = res.fn()
+            if inspect.iscoroutine(out):
+                out = await out
+            return out
+        import re as _re
+        from urllib.parse import unquote
+        for tmpl_uri, tmpl in getattr(rm, "_templates", {}).items():
+            pat = "^" + _re.sub(r"\{([^}]+)\}", r"(?P<>[^/]+)", _re.escape(str(tmpl_uri)).replace("\{", "{").replace("\}", "}")) + "$"
+            m = _re.fullmatch(pat, uri)
+            if m:
+                kwargs = {k: unquote(v) for k, v in m.groupdict().items()}
+                res = tmpl.fn(**kwargs)
+                if inspect.iscoroutine(res):
+                    res = await res
+                return res
+        raise KeyError(uri)
 
     out = asyncio.run(go())
     if isinstance(out, str):
