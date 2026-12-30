@@ -54,7 +54,7 @@ def read_resource(uri: str) -> Any:
         import re as _re
         from urllib.parse import unquote
         for tmpl_uri, tmpl in getattr(rm, "_templates", {}).items():
-            pat = "^" + _re.sub(r"\{([^}]+)\}", r"(?P<>[^/]+)", _re.escape(str(tmpl_uri)).replace("\{", "{").replace("\}", "}")) + "$"
+            pat = "^" + _re.sub(r"\{([^}]+)\}", r"(?P<\1>[^/]+)", _re.escape(str(tmpl_uri)).replace(r"\{", "{").replace(r"\}", "}")) + "$"
             m = _re.fullmatch(pat, uri)
             if m:
                 kwargs = {k: unquote(v) for k, v in m.groupdict().items()}
