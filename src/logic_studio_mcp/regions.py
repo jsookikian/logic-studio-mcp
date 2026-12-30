@@ -492,7 +492,17 @@ def select_track(track_name: str) -> dict[str, Any]:
             ctrl = None
         if ctrl is None:
             return RouteResult(route="osc", status="not_applicable", sent=False, detail="OSC surface inactive")
-        return ctrl.select_track(track_name)
+        res = ctrl.select_track(track_name)
+        if res.status == "confirmed" and res.detail == "already_selected":
+            # Verify TouchOSC's cached /3/trackname is not stale after an AX/UI selection
+            try:
+                from .architecture import selected_tracks as _sel_tracks
+                sel = _sel_tracks()
+                if not (len(sel) == 1 and sel[0].strip().lower() == track_name.strip().lower()):
+                    return RouteResult(route="osc", status="not_applicable", sent=False, detail=f"OSC cache stale (AX selected={sel})")
+            except Exception:
+                pass
+        return res
 
     def _via_ax() -> RouteResult:
         data = _select_track_header_ax(track_name)
