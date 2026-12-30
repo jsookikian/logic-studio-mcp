@@ -726,15 +726,22 @@ def _per_case_hygiene() -> None:
             logic.activateWithOptions_(AppKit.NSApplicationActivateIgnoringOtherApps)
         # Dismiss scratch-only dialogs/sheets (never Don't Save during a case)
         handle_scratch_dialogs(app, allow_dont_save=False)
-        # Close leftover non-Tracks floating/plugin windows belonging to scratch
+        # Close leftover non-Tracks auxiliary/list/settings/plugin windows (scratch-only; gated by only_scratch_open above)
         _, wins = AS.AXUIElementCopyAttributeValue(app, "AXWindows", None)
+        tracks_win = None
         for w in (wins or []):
             _, wt = AS.AXUIElementCopyAttributeValue(w, "AXTitle", None)
             ts = str(wt or "")
-            if ts and "Tracks" not in ts and "Control Surface" not in ts and ".logicx" not in ts:
+            if " - Tracks" in ts or ts == "Tracks":
+                tracks_win = w
+                continue
+            if ts and "Control Surface" not in ts:
                 _, cb = AS.AXUIElementCopyAttributeValue(w, "AXCloseButton", None)
                 if cb:
                     AS.AXUIElementPerformAction(cb, "AXPress")
+        if tracks_win is not None:
+            AS.AXUIElementPerformAction(tracks_win, "AXRaise")
+            AS.AXUIElementSetAttributeValue(tracks_win, "AXMain", True)
     except Exception:
         pass
     # Legitimately clear any unknown-state write latch via a REAL read-only state read

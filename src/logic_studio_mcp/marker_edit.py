@@ -124,7 +124,7 @@ def _open_marker_list(app_el: Any) -> tuple[Any, bool]:
     return win, False
 
 
-def _close_if_needed(win: Any, was_open: bool) -> None:
+def _close_if_needed(win: Any, was_open: bool, app_el: Any | None = None) -> None:
     from .markers import _attr, _press
 
     if not was_open:
@@ -132,6 +132,13 @@ def _close_if_needed(win: Any, was_open: bool) -> None:
         if cb is not None:
             _press(cb)
             time.sleep(0.15)
+    try:
+        from .plugins import _get_logic_app, ensure_tracks_window_main
+        if app_el is None:
+            _, app_el = _get_logic_app(activate=False)
+        ensure_tracks_window_main(app_el, raise_if_needed=True)
+    except Exception:
+        pass
 
 
 def _rows(win: Any) -> list[Any]:
@@ -282,8 +289,7 @@ def rename_marker(index_or_name: int | str, new_name: str) -> dict[str, Any]:
                 AS.AXUIElementPerformAction(edit_btn, "AXPress")
                 time.sleep(0.15)
     finally:
-        if not was_open:
-            _close_window(win)
+        _close_if_needed(win, was_open, app_el)
 
     after = _snapshot()
     ok = any(m["index"] == target["index"] and str(m["name"]).strip() == want for m in after)

@@ -117,6 +117,11 @@ def list_markers() -> dict[str, Any]:
             if cb is not None:
                 _press(cb)
                 time.sleep(0.15)
+        try:
+            from .plugins import ensure_tracks_window_main
+            ensure_tracks_window_main(app_el, raise_if_needed=True)
+        except Exception:
+            pass
 
     return {"count": len(markers), "markers": markers}
 

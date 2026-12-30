@@ -325,14 +325,35 @@ def _get_logic_app(activate: bool = True) -> tuple[Any, Any]:
     return app, el
 
 
-def _get_main_window(app_el: Any) -> Any:
+def ensure_tracks_window_main(app_el: Any, *, raise_if_needed: bool = True) -> Any | None:
+    """Find the Logic Pro Tracks window and switch focus to it via AX (zero mouse, never closes user windows)."""
     std = [w for w in list(_attr(app_el, "AXWindows") or []) if _attr(w, "AXSubrole") == "AXStandardWindow"]
+    tracks_win = None
     for w in std:
         title = str(_attr(w, "AXTitle") or "")
         if _L(" - Tracks") in title or any(_attr(c, "AXDescription") == _L("Control Bar") for c in _children(w)):
-            return w
-    if std:
-        return std[0]
+            tracks_win = w
+            break
+    if tracks_win is None:
+        return std[0] if std else None
+    if raise_if_needed:
+        cur_main = _attr(app_el, "AXMainWindow")
+        cur_title = str(_attr(cur_main, "AXTitle") or "") if cur_main is not None else ""
+        want_title = str(_attr(tracks_win, "AXTitle") or "")
+        if cur_title != want_title:
+            try:
+                AS.AXUIElementPerformAction(tracks_win, "AXRaise")
+                AS.AXUIElementSetAttributeValue(tracks_win, "AXMain", True)
+                time.sleep(0.12)
+            except Exception:
+                pass
+    return tracks_win
+
+
+def _get_main_window(app_el: Any) -> Any:
+    w = ensure_tracks_window_main(app_el, raise_if_needed=True)
+    if w is not None:
+        return w
     raise RuntimeError("Logic Pro main window not found")
 
 
