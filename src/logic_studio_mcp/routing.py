@@ -1309,7 +1309,7 @@ def read_inspector_strip_controls(track_name: str) -> dict[str, Any]:
 
 
 def set_inspector_fader_db(track_name: str, db: float) -> dict[str, Any]:
-    """Set track volume fader in dB via the Inspector channel strip AXSlider (binary search to <=0.15 dB)."""
+    """Set track volume fader in dB via Inspector AXSlider (AXIncrement/Decrement=10, AXValue=1)."""
     if track_name.strip().lower() == "master":
         raise ValueError("Master fader is strictly read-only")
     target = max(-96.0, min(6.0, float(db)))
@@ -1323,46 +1323,59 @@ def set_inspector_fader_db(track_name: str, db: float) -> dict[str, Any]:
         return _parse_fader_level_db(str(_attr(level, "AXTitle") or _attr(level, "AXValue") or ""))
 
     if target <= -90.0:
-        AS.AXUIElementSetAttributeValue(fader, "AXValue", 0.0)
-        time.sleep(0.08)
-    else:
-        lo, hi = 0.0, 255.0
-        for _ in range(14):
-            mid = round((lo + hi) / 2.0, 1)
-            AS.AXUIElementSetAttributeValue(fader, "AXValue", float(mid))
-            time.sleep(0.03)
-            cur = read_db()
-            if cur is None or cur == float("-inf"):
-                lo = mid
-                continue
-            if abs(cur - target) <= 0.12:
+        for _ in range(30):
+            v = float(_attr(fader, "AXValue") or 0.0)
+            if v <= 0.5:
                 break
-            if cur < target:
-                lo = mid
-            else:
-                hi = mid
-        # Fine-step with AXIncrement/AXDecrement if still > 0.15 dB off
-        for _ in range(6):
+            AS.AXUIElementPerformAction(fader, "AXDecrement")
+        time.sleep(0.05)
+    else:
+        # Coarse steps (+/-10 units ~= +/-1.0 dB) until within ~1.2 dB
+        for _ in range(35):
             cur = read_db()
-            if cur is None or cur == float("-inf") or abs(cur - target) <= 0.15:
+            if cur is None:
+                break
+            if cur == float("-inf"):
+                AS.AXUIElementPerformAction(fader, "AXIncrement")
+                continue
+            if abs(cur - target) <= 1.1:
                 break
             act = "AXIncrement" if cur < target else "AXDecrement"
             AS.AXUIElementPerformAction(fader, act)
-            time.sleep(0.03)
+        # Fine steps (+/-1 unit ~= +/-0.1 dB via AXValue toward direction)
+        for _ in range(25):
+            cur = read_db()
+            if cur is None or cur == float("-inf") or abs(cur - target) <= 0.12:
+                break
+            raw = float(_attr(fader, "AXValue") or 0.0)
+            nxt = raw + (1.0 if cur < target else -1.0)
+            AS.AXUIElementSetAttributeValue(fader, "AXValue", nxt)
+        time.sleep(0.05)
 
     got = read_db()
     return {"track": matched, "fader_db": got, "requested_db": float(db), "route": "ax_inspector", "verified": got is not None and abs(got - target) <= 0.3}
 
 
 def set_inspector_pan(track_name: str, pan: int) -> dict[str, Any]:
-    """Set track pan (-64..+63) via the Inspector channel strip AXSlider."""
+    """Set track pan (-64..+63) via Inspector AXSlider (AXIncrement/Decrement=10, AXValue=1)."""
     target = max(-64, min(63, int(pan)))
     _, insp, matched = _inspector_strip(track_name)
     sl = next((c for c in _children(insp) if _attr(c, "AXRole") == "AXSlider" and str(_attr(c, "AXDescription") or "").strip().lower() == "pan"), None)
     if sl is None:
         raise RuntimeError(f"Inspector pan slider not found for {matched!r}")
-    AS.AXUIElementSetAttributeValue(sl, "AXValue", float(target))
-    time.sleep(0.08)
+    for _ in range(20):
+        cur = int(round(float(_attr(sl, "AXValue") or 0.0)))
+        diff = target - cur
+        if abs(diff) < 10:
+            break
+        AS.AXUIElementPerformAction(sl, "AXIncrement" if diff > 0 else "AXDecrement")
+    for _ in range(15):
+        cur = int(round(float(_attr(sl, "AXValue") or 0.0)))
+        diff = target - cur
+        if diff == 0:
+            break
+        AS.AXUIElementSetAttributeValue(sl, "AXValue", float(cur + (1 if diff > 0 else -1)))
+    time.sleep(0.05)
     v = _attr(sl, "AXValue")
     got = int(round(float(v))) if v is not None else None
     return {"track": matched, "pan": got, "requested_pan": target, "route": "ax_inspector", "verified": got is not None and abs(got - target) <= 2}
