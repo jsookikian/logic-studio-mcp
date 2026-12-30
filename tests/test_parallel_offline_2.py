@@ -144,7 +144,7 @@ class ChannelStripTests(unittest.TestCase):
 
         menu = El("AXMenu", children=[El("AXMenuItem", title="Copy Channel Strip Setting")])
         with mock.patch.object(advanced, "_close_open_menus"), \
-             mock.patch.object(advanced, "_ax_thread", side_effect=lambda fn: None), \
+             mock.patch.object(advanced, "_ax_thread", side_effect=lambda fn, *a, **k: None), \
              mock.patch.object(advanced, "_wait_open_menu", return_value=menu), \
              mock.patch.object(advanced, "_children", side_effect=children), \
              mock.patch.object(advanced, "_attr", side_effect=lambda e, k: e.attr(k)), \
