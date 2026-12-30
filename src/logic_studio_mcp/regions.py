@@ -526,6 +526,7 @@ def split_at_playhead() -> dict[str, Any]:
 
     def _via_menu() -> RouteResult:
         _, app_el = _get_logic_app(activate=True)
+        _focus_tracks_area(app_el)
         ph = get_playhead()
         mb = _attr(app_el, "AXMenuBar")
         edit_mbi = [m for m in _children(mb) if _attr(m, "AXTitle") == _L("Edit")][0]
@@ -647,14 +648,45 @@ def _selected_regions(app_el: Any) -> list[tuple[str, int, str]]:
     return sel
 
 
+def _focus_tracks_area(app_el: Any) -> bool:
+    """Ensure Logic's Tracks area has focus so Edit menu exposes Tracks commands (Split, Select, Copy, Join)."""
+    focused = _attr(app_el, "AXFocusedUIElement")
+    if focused is not None and str(_attr(focused, "AXTitle") or "") == _L("Tracks"):
+        return True
+    # Walk shallowly from the main Tracks window to find the Tracks AXGroup
+    for w in _children(app_el):
+        if _attr(w, "AXRole") != "AXWindow" or _attr(w, "AXSubrole") != "AXStandardWindow":
+            continue
+        stack = [(w, 0)]
+        while stack:
+            el, d = stack.pop()
+            if _attr(el, "AXRole") == "AXGroup" and (
+                str(_attr(el, "AXTitle") or "") == _L("Tracks")
+                or str(_attr(el, "AXDescription") or "") == _L("Tracks")
+            ):
+                _set_attr(el, "AXFocused", True)
+                time.sleep(0.1)
+                return True
+            if d < 5:
+                for ch in _children(el):
+                    stack.append((ch, d + 1))
+    return False
+
+
 def _deselect_all_regions(app_el: Any) -> None:
     """Edit > Select > Deselect All via menu bar AXPress (zero keystrokes)."""
+    _focus_tracks_area(app_el)
     mb = _attr(app_el, "AXMenuBar")
     edit = next(m for m in _children(mb) if _attr(m, "AXTitle") == _L("Edit"))
-    sel = next(m for m in _children(_children(edit)[0]) if _attr(m, "AXTitle") == _L("Select"))
+    sel = next((m for m in _children(_children(edit)[0]) if _attr(m, "AXTitle") == _L("Select")), None)
+    if sel is None:
+        # Retry once after forcing Tracks focus
+        _focus_tracks_area(app_el)
+        time.sleep(0.15)
+        sel = next(m for m in _children(_children(edit)[0]) if _attr(m, "AXTitle") == _L("Select"))
     item = next(m for m in _children(_children(sel)[0]) if _attr(m, "AXTitle") == _L("Deselect All"))
     _press(item)
-    time.sleep(0.4)
+    time.sleep(0.25)
 
 
 def select_region(track: str, region_index: int = 0) -> dict[str, Any]:

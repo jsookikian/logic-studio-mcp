@@ -427,6 +427,10 @@ def _save_panel_to(b: Any, dlg: Any, dest: Path, overwrite: bool) -> dict[str, A
     from . import file_ops as fo
     out: dict[str, Any] = {}
     nodes = fo._walk(b, dlg, 12)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    nav = fo.navigate_save_panel_dir(b, dlg, dest.parent)
+    out.update(nav)
+    nodes = fo._walk(b, dlg, 12)
     name_field = next((n for n in nodes if b.role(n) == "AXTextField"
                        and str(b.attr(n, "AXIdentifier") or "") == "saveAsNameTextField"), None)
     if name_field is None:
@@ -436,18 +440,6 @@ def _save_panel_to(b: Any, dlg: Any, dest: Path, overwrite: bool) -> dict[str, A
     b.set_attr(name_field, "AXValue", dest.stem)
     b.sleep(0.2)
     out["name_set"] = b.attr(name_field, "AXValue")
-    path_field = next((n for n in nodes if b.role(n) in ("AXTextField", "AXComboBox")
-                       and str(b.attr(n, "AXIdentifier") or "") == "PathTextField"), None)
-    if path_field is not None:
-        b.set_attr(path_field, "AXValue", str(dest.parent))
-        b.perform(path_field, "AXConfirm")
-        b.sleep(0.5)
-        out["folder_method"] = "path_field"
-    else:
-        where = next((n for n in nodes if b.role(n) == "AXPopUpButton"
-                      and str(b.attr(n, "AXIdentifier") or "") in ("where popup", "WherePopup")), None)
-        out["folder_method"] = "where_popup" if where is not None else "panel_default"
-        out["where_value"] = b.attr(where, "AXValue") if where is not None else None
     if fo._press_button(b, dlg, ["Save"]) is None:
         raise RuntimeError("Save button not found in the save panel.")
     deadline = time.monotonic() + 20.0

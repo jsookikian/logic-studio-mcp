@@ -17,15 +17,22 @@ def _select(track: str, idx: int = 0) -> None:
 
 
 def _ri() -> dict[str, Any]:
-    """Region Inspector values keyed by label, read straight from AX."""
+    """Region Inspector values keyed by label, read straight from AX (temporarily expands More if collapsed)."""
     r = obs._regions_mod()
     app = obs.logic_app()
-    label, rows = r._ri_rows(app)
-    out: dict[str, Any] = {"_selection": label}
-    for row in rows:
-        v = r._attr(row["control"], "AXValue")
-        out[row["key"]] = v
-    return out
+    _, was_expanded = r._more_state(app)
+    if was_expanded is False:
+        r._ensure_more(app, True)
+    try:
+        label, rows = r._ri_rows(app)
+        out: dict[str, Any] = {"_selection": label}
+        for row in rows:
+            v = r._attr(row["control"], "AXValue")
+            out[row["key"]] = v
+        return out
+    finally:
+        if was_expanded is False:
+            r._ensure_more(app, False)
 
 
 def _num(v: Any) -> float | None:

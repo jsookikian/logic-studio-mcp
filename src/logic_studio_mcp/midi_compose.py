@@ -730,15 +730,8 @@ def save_panel_set_path(b: Any, dlg: Any, path: Path) -> dict[str, Any]:
     from . import popup_menu as pm
     nodes = fo._walk(b, dlg, 12)
     res: dict[str, Any] = {}
-    field = next((n for n in nodes if b.role(n) in ("AXTextField", "AXComboBox")
-                  and str(b.attr(n, "AXIdentifier") or "") == "PathTextField"), None)
-    if field is not None:
-        b.set_attr(field, "AXValue", str(path.parent))
-        b.perform(field, "AXConfirm")
-        b.sleep(0.4)
-        res["folder_method"] = "path_field"
-    else:
-        res["folder_method"] = "panel_default (path field not exposed)"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    res.update(fo.navigate_save_panel_dir(b, dlg, path.parent))
     nodes = fo._walk(b, dlg, 12)
     name_field = next((n for n in nodes if b.role(n) == "AXTextField"
                        and str(b.attr(n, "AXIdentifier") or "") == "saveAsNameTextField"), None)
