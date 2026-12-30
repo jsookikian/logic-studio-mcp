@@ -400,22 +400,23 @@ def c_sidechain(ctx: Ctx) -> None:
         _remove_named(ctx, a, "Compressor")
 
 
-@case("write_plugin_param_ride", order=70, requires=("tracks",))
+@case("write_plugin_param_ride", order=70, requires=("tracks",), timeout_s=18.0)
 def c_param_ride(ctx: Ctx) -> None:
     a = ctx.track_a
     _ensure_plugin(ctx, a)
     try:
-        ctx.call("open_plugin", track_name=a, slot_or_name=PLUGIN, controls_view=True)
-        ps = _params(ctx, a)
-        cand = next((p for p in ps if "gain" in str(p.get("name", "")).lower()), None) or (ps[0] if ps else None)
-        check(cand, "no parameter")
         u0 = obs.undo_status().get("undo_title")
-        res = ctx.call("write_plugin_param_ride", track=a, slot_or_name=PLUGIN, param_name=str(cand["name"]),
-                       start_bar=1, end_bar=3, start_value=0.0, end_value=3.0, steps=8)
+        # Channel EQ Low Shelf Gain uses raw AXSlider units 0..480 (240 = 0.0 dB, 300 = +6.0 dB).
+        res = ctx.call("write_plugin_param_ride", track=a, slot_or_name=PLUGIN, param_name="Low Shelf Gain",
+                       start_bar=1, end_bar=3, start_value=240.0, end_value=300.0, steps=8)
         u1 = obs.undo_status()
         ctx.note("ride", {"result": res, "undo_before": u0, "undo_after": u1})
-        check(isinstance(res, dict) and res.get("ok") is not False, f"ride failed: {res}")
-        check(u1.get("can_undo"), "no undoable action recorded after writing the ride")
+        check(isinstance(res, dict) and res.get("ok") is True and res.get("verified") is True, f"ride failed: {res}")
+        check((res.get("outcome") or {}).get("status") != "failed", f"ride outcome failed: {res}")
+        check((res.get("updates") or 0) > 0, f"ride sent 0 updates: {res}")
+        ut = str(u1.get("undo_title") or "").lower()
+        check(u1.get("can_undo") and ("automation" in ut or u1.get("undo_title") != u0),
+              f"no automation write recorded in undo history: {u0!r} -> {u1}")
     finally:
         try:
             ctx.call("close_plugin_windows")
@@ -589,16 +590,22 @@ def c_get_send_pos(ctx: Ctx) -> None:
         _clear_sends(ctx, a)
 
 
-@case("write_send_ride", order=70, requires=("tracks",))
+@case("write_send_ride", order=70, requires=("tracks",), timeout_s=18.0)
 def c_send_ride(ctx: Ctx) -> None:
     a = ctx.track_a
     _ensure_send(ctx, a)
     try:
+        u0 = obs.undo_status()
         res = ctx.call("write_send_ride", track_name=a, slot=1,
                        points=[{"bar": 1, "db": -20.0}, {"bar": 3, "db": -8.0}], start_bar=1)
         u = obs.undo_status()
-        ctx.note("ride", {"result": res, "undo": u})
-        check(isinstance(res, dict) and res.get("ok") is not False, f"send ride failed: {res}")
-        check(u.get("can_undo"), "no undoable action after send ride")
+        ctx.note("ride", {"result": res, "undo_before": u0, "undo": u})
+        check(isinstance(res, dict) and res.get("ok") is not False and not res.get("error"), f"send ride failed: {res}")
+        check(res.get("verified") is True, f"send ride not verified: {res}")
+        check((res.get("outcome") or {}).get("status") != "failed", f"send ride outcome failed: {res}")
+        check((res.get("updates_sent") or 0) > 0, f"send ride sent 0 updates: {res}")
+        ut = str(u.get("undo_title") or "").lower()
+        check(u.get("can_undo") and ("automation" in ut or u.get("undo_title") != u0.get("undo_title")),
+              f"no automation write recorded in undo history: {u0} -> {u}")
     finally:
         _clear_sends(ctx, a)

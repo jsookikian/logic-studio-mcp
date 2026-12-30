@@ -349,15 +349,21 @@ def c_set_auto(ctx: Ctx) -> None:
     check(err, "set_automation_mode did not reject Master")
 
 
-@case("write_fader_ride", order=70, requires=("tracks",))
+@case("write_fader_ride", order=70, requires=("tracks",), timeout_s=18.0)
 def c_fader_ride(ctx: Ctx) -> None:
     a = ctx.track_a
+    u0 = obs.undo_status()
     res = ctx.call("write_fader_ride", track_name=a, start_bar=1, end_bar=3,
                    points=[{"bar": 1, "db": -6.0}, {"bar": 3, "db": 0.0}])
     u = obs.undo_status()
-    ctx.note("ride", {"result": res, "undo": u})
-    check(isinstance(res, dict) and res.get("ok") is not False, f"fader ride failed: {res}")
-    check(u.get("can_undo"), "no undoable action after fader ride")
+    ctx.note("ride", {"result": res, "undo_before": u0, "undo": u})
+    check(isinstance(res, dict) and res.get("ok") is not False and not res.get("error"), f"fader ride failed: {res}")
+    check((res.get("outcome") or {}).get("status") != "failed", f"fader ride outcome failed: {res}")
+    check((res.get("updates_sent") or 0) > 0, f"fader ride sent 0 updates: {res}")
+    check(res.get("restore_verified") is True, f"fader ride did not restore Read mode: {res}")
+    ut = str(u.get("undo_title") or "").lower()
+    check(u.get("can_undo") and ("automation" in ut or u.get("undo_title") != u0.get("undo_title")),
+          f"no automation write recorded in undo history: {u0} -> {u}")
     try:
         ctx.call("set_automation_mode", track_name=a, mode="Read")
     except Exception:

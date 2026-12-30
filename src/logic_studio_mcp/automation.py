@@ -234,10 +234,15 @@ def set_automation_mode(track_name: str, mode: str) -> dict[str, Any]:
     after_raw = None
     note = None
     error = None
+    did_select = False
     try:
         mcu.connect()
-        ch = _select_mcu_track(mcu, matched)
-        before_desc = _inspector_mode_for(matched) or _mixer_mode_raw(matched)[1]
+        insp = _inspector_mode_for(matched)
+        if insp is None:
+            _select_mcu_track(mcu, matched)
+            did_select = True
+            insp = _inspector_mode_for(matched)
+        before_desc = insp or _mixer_mode_raw(matched)[1]
         before, _ = _parse_auto_desc(before_desc) if before_desc else ("unknown", False)
         if before.lower() == target_mode.lower():
             after_raw = before_desc
@@ -250,23 +255,34 @@ def set_automation_mode(track_name: str, mode: str) -> dict[str, Any]:
         else:
             note = _MCU_MODE_NOTES[target_mode]
             mcu._send_button(note)
-            time.sleep(0.45)
-            after_raw = _inspector_mode_for(matched) or _mixer_mode_raw(matched)[1]
+            deadline = time.monotonic() + 0.6
+            after_raw = before_desc
+            while time.monotonic() < deadline:
+                after_raw = _inspector_mode_for(matched) or _mixer_mode_raw(matched)[1]
+                cur_m, _ = _parse_auto_desc(after_raw or "")
+                if cur_m.lower() == target_mode.lower():
+                    break
+                time.sleep(0.05)
             # Off: READ/OFF toggles Read and Off only when no automation mode is active.
             if target_mode == "Off":
                 after_mode, _ = _parse_auto_desc(after_raw or "")
                 if after_mode.lower() != "off":
                     mcu._send_button(0x4A)
-                    time.sleep(0.4)
-                    after_raw = _inspector_mode_for(matched) or after_raw
+                    deadline2 = time.monotonic() + 0.5
+                    while time.monotonic() < deadline2:
+                        after_raw = _inspector_mode_for(matched) or after_raw
+                        if _parse_auto_desc(after_raw or "")[0].lower() == "off":
+                            break
+                        time.sleep(0.05)
     except Exception as exc:
         error = str(exc)
     finally:
-        try:
-            mcu._send_button(0x2A)
-            time.sleep(0.25)
-        except Exception:
-            pass
+        if did_select:
+            try:
+                mcu._send_button(0x2A)
+                time.sleep(0.08)
+            except Exception:
+                pass
         if own:
             try:
                 mcu.close()
@@ -295,7 +311,15 @@ def _find_mcu_channel(mcu: LogicMcu, track_name: str, max_banks: int = 5) -> int
     q = "".join(c for c in track_name.lower() if c.isalnum())
     for direction in (None, "left", "right"):
         if direction is None:
-            st = mcu.get_mixer_state(wait_s=1.5)
+            st = mcu.get_mixer_state(wait_s=1.0)
+            names = [str(ch.get("name") or "").strip().lower() for ch in st["channels"]]
+            if names and (names[0] == "pan" and all(n in ("pan", "-", "") for n in names)):
+                mcu._send_button(0x2A)
+                time.sleep(0.2)
+                st = mcu.get_mixer_state(wait_s=1.0)
+            elif any(n == "select" for n in names):
+                time.sleep(0.3)
+                st = mcu.get_mixer_state(wait_s=1.0)
             for ch in st["channels"]:
                 nm = "".join(c for c in ch["name"].lower() if c.isalnum())
                 if nm and (nm == q or q.startswith(nm) or nm in q):
@@ -500,15 +524,24 @@ def write_send_ride(
         ch_num = ch
         idx = ch - 1
         mcu._send_button(0x18 + idx)
-        time.sleep(0.3)
+        time.sleep(0.25)
         R._goto_send_level_page(mcu)
         if slot != 1:
             raise RuntimeError("write_send_ride is verified for send slot 1 only")
-        mcu._send_button(0x32)  # FLIP
-        time.sleep(0.5)
-        with mcu._lock:
-            if not bool(mcu.state.leds.get(0x32, False)):
-                raise RuntimeError("MCU Flip did not engage in Send view")
+        flip_ok = False
+        for _attempt in range(2):
+            mcu._send_button(0x32)  # FLIP
+            f_dead = time.monotonic() + 0.7
+            while time.monotonic() < f_dead:
+                with mcu._lock:
+                    if bool(mcu.state.leds.get(0x32, False)):
+                        flip_ok = True
+                        break
+                time.sleep(0.04)
+            if flip_ok:
+                break
+        if not flip_ok:
+            raise RuntimeError("MCU Flip did not engage in Send view")
         set_playhead(int(start), 1)
         mode_set = set_automation_mode(nm, "Touch")
         touch = Note.FADER_TOUCH + idx
@@ -528,9 +561,9 @@ def write_send_ride(
                 time.sleep(0.033)
         finally:
             mcu._send(bytes([0x90, touch, 0x00]))
-            time.sleep(0.2)
+            time.sleep(0.08)
             mcu.transport("stop")
-            time.sleep(0.3)
+            time.sleep(0.1)
     except Exception as exc:
         error = str(exc)
     finally:

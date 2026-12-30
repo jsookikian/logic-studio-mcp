@@ -861,7 +861,8 @@ def write_plugin_param_ride(
     if not p_wins:
         raise RuntimeError(f"Plugin window did not open for {track!r} {slot_or_name!r}.")
     win = p_wins[0]
-    _switch_to_controls_view(win)
+    if opened.get("view") != "Controls":
+        _switch_to_controls_view(win)
     raw_params = _parse_controls_rows(win)
 
     q = param_name.strip().lower()
@@ -904,14 +905,13 @@ def write_plugin_param_ride(
         mcu.connect()
         if own_mcu:
             _automation.bind_mcu(mcu)
-        _set_strip_automation_mode(resolved_track, "Latch")
-        time.sleep(0.15)
-
+        _automation.set_automation_mode(resolved_track, "Latch")
         _set_attr(ctrl, "AXValue", s_val)
-        time.sleep(0.08)
+        time.sleep(0.05)
 
+        stopped = False
         mcu.transport("play")
-        time.sleep(0.12)
+        time.sleep(0.08)
         t0 = time.monotonic()
         for i in range(steps + 1):
             frac = i / steps
@@ -923,17 +923,20 @@ def write_plugin_param_ride(
             _set_attr(ctrl, "AXValue", val)
             updates += 1
 
-        time.sleep(0.1)
+        time.sleep(0.06)
         mcu.transport("stop")
-        time.sleep(0.25)
+        stopped = True
+        time.sleep(0.1)
     finally:
-        try:
-            mcu.transport("stop")
-        except Exception:
-            pass
+        if not stopped:
+            try:
+                mcu.transport("stop")
+            except Exception:
+                pass
         _plugins.close_plugin_windows()
         try:
-            mode_after = _set_strip_automation_mode(resolved_track, "Read")
+            res_read = _automation.set_automation_mode(resolved_track, "Read")
+            mode_after = {"after": res_read.get("raw_after") or res_read.get("after")}
         except Exception:
             pass
         if own_mcu:
