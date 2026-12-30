@@ -806,15 +806,6 @@ def load_channel_strip_setting(track_name: str, setting: str | Sequence[str], co
                 "available": [it["path_str"] for it in r["items"]], "plugins_before": before_plugins,
                 "live_verified": LIVE_VERIFIED}
     sel = pm.select_popup_path(b, btn, setting, verify=False, probe_submenus=False, force=True)
-    if not sel.get("changed"):
-        # Logic Pro treats re-selecting an already-checked Channel Strip Setting as a no-op;
-        # reset first so the saved .cst actually reloads even if plugins were edited/removed.
-        b.sleep(0.1)
-        b, btn, resolved = _setting_button(resolved)
-        pm.select_popup_path(b, btn, "Reset Channel Strip", verify=False, probe_submenus=False, force=True)
-        b.sleep(0.2)
-        b, btn, resolved = _setting_button(resolved)
-        sel = pm.select_popup_path(b, btn, setting, verify=False, probe_submenus=False, force=True)
     b.sleep(0.25)
     after_plugins = _read_plugin_names(resolved)
     return {"track": resolved, "dry_run": False, "requested": setting, "matched": pm.path_str(sel.get("matched_path")),

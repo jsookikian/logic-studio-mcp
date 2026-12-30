@@ -200,6 +200,11 @@ def c_load_css(ctx: Ctx) -> None:
                 break
         if path is None:
             raise SkipCase("saved test setting not found in the Setting menu")
+        if any(SETTING.lower() in str(c).lower() for c in (listing.get("checked") or [])):
+            from .. import file_ops as _fo, popup_menu as _pm
+            _b, _btn, _ = _fo._setting_button(b)
+            _pm.select_popup_path(_b, _btn, "Reset Channel Strip", verify=False, probe_submenus=False, force=True)
+            time.sleep(0.2)
         before = _plugins(b)
         dry = ctx.call("load_channel_strip_setting", track_name=b, setting=path, confirm=False)
         check(dry.get("dry_run") is True and _plugins(b) == before, "dry run changed the insert chain")
