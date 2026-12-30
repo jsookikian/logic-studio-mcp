@@ -148,3 +148,15 @@ Added to the live-unverified list (see `docs/UI_PARITY.md`):
 - `list_undo_history`
 
 When verifying them live, on a scratch project only, check: that the Input/Output slot buttons open their menus with `AXPress`; that submenu children are exposed (or need `probe_submenus` hovering); that the open and save panels let a file or folder be chosen through a text field or browser row without keystrokes; and the exact menu titles for import, export and channel strip settings.
+
+## MIDI, instruments and Session Players (not yet live-verified)
+
+| Module | Responsibility |
+| --- | --- |
+| `midi_compose.py` | Standard MIDI File writer/parser, note/chord/position math, `write_midi_file`, `read_midi_file`, `import_midi_file`, `create_midi_region`, `export_selection_as_midi`, `read_region_notes`, Region Inspector MIDI parameters (`get_region_midi_params`, `set_region_midi_params`, `quantize_region`, `transpose_region`, `set_region_velocity`), and real-time MIDI on a second virtual port (`list_midi_ports`, `open_midi_play_port`, `close_midi_play_port`, `send_midi`, `play_midi_sequence`). |
+| `instruments.py` | `create_software_instrument_track`, `list_library_patches`, `load_library_patch`, `get_instrument_slot`, `insert_instrument_plugin`. |
+| `session_players.py` | `create_session_player_track`, `list_session_player_styles`, `get_session_player_params`, `set_session_player_params`. |
+
+These tools are registered in `server.py` in the block between `# --- midi / instruments / session players tools ---` and `# --- end midi / instruments / session players tools ---`. The real-time play port (default `LogicMCP Notes`) is stored on `_runtime` so it survives reloads; never reuse the MCU port name `LogicMCP`.
+
+Live checks needed, on a scratch project only: the exact File > Import > MIDI File and File > Export > Selection as MIDI File menu titles and dialogs (including any tempo prompt); whether an imported file lands on the selected track at the playhead; Region Inspector Quantize popup item titles and whether Transpose/Velocity accept `AXValue`; whether Logic receives from the second virtual port; the Library/Browser pane AX structure and whether selecting a patch row loads it; the Instrument slot's AX description; the New Tracks dialog's Session Player buttons, Details/Style controls; and which Session Player Editor controls are exposed to AX.

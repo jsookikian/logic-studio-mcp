@@ -25,7 +25,7 @@ Implementation routes:
 | --- | --- | --- | --- |
 | List tracks | Covered | `list_tracks_and_regions`, `get_mixer_state` | Mixer AX strips; MCU LCD |
 | Create audio track | Covered | `create_audio_track` | Menu bar Track > New Audio Track |
-| Create software instrument / external MIDI / drummer track | Missing | | Menu bar Track > New Software Instrument Track etc., or the New Tracks dialog (AXDialog: choose type radio, count field, Create button) |
+| Create software instrument / external MIDI / drummer track | Missing -> New | `create_software_instrument_track` (software instrument / external MIDI), `create_session_player_track` (Drummer / Bass Player / Keyboard Player) | Menu bar Track > New Software Instrument Track etc., or the New Tracks dialog (AXDialog: choose type radio, count field, Create button) |
 | Delete track | Covered | `delete_track` | Select header, menu bar Track > Delete Track; aux via Mixer Edit > Delete |
 | Duplicate track | Missing | | Menu bar Track > Other > New Track with Duplicate Settings, or Track > New Track with Same Channel Strip/Instrument; verify track list |
 | Rename track | Covered | `rename_track` | Track > Rename Track, `AXValue` + `AXConfirm` |
@@ -174,12 +174,29 @@ Implementation routes:
 
 | Capability | Status | MCP tool(s) | Likely zero-keystroke route |
 | --- | --- | --- | --- |
-| Region Inspector fields | Partial | `get_region_inspector`, gain/fades/delay/mute | Region Inspector AX; loop, quantize, transpose, flex fields missing |
+| Region Inspector fields | Partial | `get_region_inspector`, gain/fades/delay/mute, `get_region_midi_params`, `set_region_midi_params` (New) | Region Inspector AX; quantize, transpose and velocity added (not yet live-verified); loop and flex fields missing |
 | Track Inspector fields | Partial | routing, plugins, automation tools read Inspector strips | Inspector AX; expose a generic `get_track_inspector` |
 | Smart Controls (open, read, move knobs) | Missing | | Smart Controls pane AX sliders/buttons |
 | Undo / redo | Covered | `undo`, `redo`, `get_undo_status` | Edit menu AX |
 | Undo History list | New | `list_undo_history` | Edit > Undo History window, read rows, close |
 | Undo History jump to step | Missing | | Select a row in the Undo History window |
+
+## MIDI, instruments and Session Players
+
+| Capability | Status | MCP tool(s) | Likely zero-keystroke route |
+| --- | --- | --- | --- |
+| Write MIDI file from notes/chords/controllers | New | `write_midi_file`, `read_midi_file` | Pure Python Standard MIDI File writer/parser |
+| Create MIDI region with notes | New | `create_midi_region`, `import_midi_file` | Generate .mid, select track, set playhead, File > Import > MIDI File... |
+| Read a region's notes | New | `read_region_notes`, `export_selection_as_midi` | Select region, File > Export > Selection as MIDI File..., parse |
+| Quantize / transpose / velocity of a MIDI region | New | `set_region_midi_params`, `quantize_region`, `transpose_region`, `set_region_velocity`, `get_region_midi_params` | Region Inspector fields (popup for Quantize, AXValue for numbers) |
+| Send MIDI in real time (notes, chords, CC, program, pitch bend, aftertouch, SysEx) | New | `send_midi`, `play_midi_sequence`, `open_midi_play_port`, `close_midi_play_port`, `list_midi_ports` | Second virtual MIDI source, separate from the MCU port |
+| Piano Roll / Event List note editing | Missing | | Editor AX or export/modify/re-import the region |
+| Library / Browser patch list and load | New | `list_library_patches`, `load_library_patch` | Library/Browser pane rows AX; select or Quartz double click |
+| Instrument slot (insert instrument plugin) | New | `get_instrument_slot`, `insert_instrument_plugin` | Instrument slot popup menu |
+| Session Player styles | New | `list_session_player_styles` | New Tracks dialog Details > Style popup, then Cancel |
+| Session Player Editor parameters | New | `get_session_player_params`, `set_session_player_params` | Session Player Editor sliders/popups AX |
+
+All "New" rows in this section are not yet live-verified.
 
 ## Counts
 
