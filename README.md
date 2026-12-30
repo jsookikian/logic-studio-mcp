@@ -143,3 +143,22 @@ Logic often hides a control's value from accessibility. The mixer Input/Output s
 - `list_undo_history(close=True)` opens Edit > Undo History, reads the steps and closes the window.
 
 All of these reject Master where they change a track. None has been checked against a running Logic Pro yet.
+
+## Region editing tools (not yet live-verified)
+
+`region_ops.py` adds Tracks-area region editing. All of these are implemented and unit-tested offline but **not yet live-verified** in Logic Pro. Destructive ones default to a dry run unless `confirm=True`, and every write reads the result back.
+
+- `list_regions(track=None, start_bar=None, end_bar=None)` lists regions with track, index within the track, name, start/end bar and selection state.
+- `select_regions(tracks=None, region_indices=None, start_bar=None, end_bar=None, all_regions=False, name_contains=None)` selects regions by track, index, overlapping bar range, name, or all regions.
+- `move_region(track, region_index=0, to_bar=None, to_beat=1, to_track=None, confirm=False)` moves a region in time through the Region Inspector Position field, and to another track by dragging it.
+- `trim_region(track, region_index=0, new_start_bar=None, new_start_beat=1, new_end_bar=None, new_end_beat=1, confirm=False)` sets a region's start and/or end through the Region Inspector Position and Length fields.
+- `split_region_at_bar(track, region_index=0, bar=1, beat=1)` selects the region, moves the playhead and uses Edit > Split > Regions at Playhead.
+- `join_regions(...)` uses Edit > Bounce or Join > Join (or Join per Tracks).
+- `copy_regions(...)`, `paste_regions(track=None, bar=None, beat=1)` and `duplicate_regions(..., copies=1)` use Edit > Copy, Edit > Paste and Edit > Repeat > Once.
+- `delete_regions(..., confirm=False)` uses Edit > Delete. The dry run lists exactly which regions would go, and nothing is deleted if the selection does not match the plan.
+- `set_region_mute(track, region_index=0, muted=None)` and `set_region_loop(track, region_index=0, loop=None)` use the Region Inspector checkboxes.
+- `bounce_regions_in_place(..., destination="new_track", source="leave", confirm=False)` uses File > Bounce > Regions in Place.
+- `normalize_region_gain(..., process=None, method=None, target_level=None, confirm=False)` uses Functions > Normalize Region Gain, which changes region gain without altering the audio file.
+- `strip_silence(track, region_index=0, ..., confirm=False)` opens the region's shortcut menu with a right-click, chooses Remove Silence, and sets the Remove Silence window.
+
+Region gain, fades and delay remain `set_region_gain`, `set_region_fades` and `set_region_delay`. The Region Inspector Position and Length fields are documented in the current Logic Pro guide but were announced as new in Logic Pro 13, so on 11.2.2 move and trim may find no such fields; they then fail with a clear error instead of guessing.

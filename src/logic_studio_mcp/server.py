@@ -1086,6 +1086,16 @@ async def reload_server(ctx: Context = None) -> dict[str, Any]:
     return result
 
 
+# --- regions tools ---
+# Region editing tools (region_ops.py). All not yet live-verified.
+from . import region_ops as _region_ops
+
+for _region_tool_name, _region_tool_fn in _region_ops.TOOLS.items():
+    mcp.tool(name=_region_tool_name)(_region_tool_fn)
+del _region_tool_name, _region_tool_fn
+# --- end regions tools ---
+
+
 def _install_hot_reload() -> None:
     import importlib
     from . import hot_reload

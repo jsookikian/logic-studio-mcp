@@ -148,3 +148,7 @@ Added to the live-unverified list (see `docs/UI_PARITY.md`):
 - `list_undo_history`
 
 When verifying them live, on a scratch project only, check: that the Input/Output slot buttons open their menus with `AXPress`; that submenu children are exposed (or need `probe_submenus` hovering); that the open and save panels let a file or folder be chosen through a text field or browser row without keystrokes; and the exact menu titles for import, export and channel strip settings.
+
+## Region editing tools (not yet live-verified)
+
+`region_ops.py` implements `list_regions`, `select_regions`, `move_region`, `trim_region`, `split_region_at_bar`, `join_regions`, `copy_regions`, `paste_regions`, `duplicate_regions`, `delete_regions`, `set_region_mute`, `set_region_loop`, `bounce_regions_in_place`, `normalize_region_gain` and `strip_silence`. They are registered in `server.py` in the block marked `# --- regions tools ---`. None has been checked against a running Logic Pro. Menu paths come from Apple's Logic Pro User Guide: Edit > Bounce or Join > Join, Edit > Repeat > Once, File > Bounce > Regions in Place, Functions > Normalize Region Gain, and the region shortcut menu item Split > Remove Silence from Audio Region. Region shortcut menus are opened with a Quartz right-click, never a keystroke. See `docs/UI_PARITY.md` for the full inventory and the live checks still needed.
