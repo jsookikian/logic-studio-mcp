@@ -362,9 +362,15 @@ def open_popup(b: Any, control: Any, timeout: float = 2.0, allow_click: bool = T
                 return None
             b.sleep(0.07)
 
-    attempts: list[tuple[str, Any]] = [("AXPress", lambda: b.perform(control, "AXPress"))]
+    def _fire(act: str) -> Any:
+        try:
+            return b.perform(control, act, timeout=0.08)
+        except TypeError:
+            return b.perform(control, act)
+
+    attempts: list[tuple[str, Any]] = [("AXPress", lambda: _fire("AXPress"))]
     if "AXShowMenu" in (b.actions(control) or []):
-        attempts.append(("AXShowMenu", lambda: b.perform(control, "AXShowMenu")))
+        attempts.append(("AXShowMenu", lambda: _fire("AXShowMenu")))
     for index, (name, fn) in enumerate(attempts):
         if index:
             _log.note_retry()
