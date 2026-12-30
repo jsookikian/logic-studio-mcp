@@ -32,7 +32,7 @@ Implementation routes:
 | Reorder tracks | Missing | | Quartz drag of the track header to the target row; or select + Edit cut/paste of track. Verify header order |
 | Track color | Covered | `list_track_colors`, `set_track_color`, `read_track_appearance` | Color palette window, Quartz click on swatch, screenshot verify |
 | Track icon | Covered | `list_track_icons`, `set_track_icon` | Icon popover, Quartz double click |
-| Hide track / Hide View | Missing | | Track header Hide button (enable via Track > Configure Track Header), or Track > Hide Track; verify header list |
+| Hide track / Hide View | Partial | `audit_session`, `plan_session_cleanup`, `apply_session_cleanup` (inspect, unhide and reverse that cleanup) | Track header Hide button (enable via Track > Configure Track Header), or Track > Hide Track; verify header list |
 | Freeze | Covered | `set_track_freeze` | Header Freeze button AX |
 | Track power (on/off) | Covered | `set_track_power` | Header On/Off button AX |
 | Mute / solo | Covered | `set_mute`, `set_solo` | MCU; AX readback |
@@ -165,8 +165,8 @@ Implementation routes:
 | Save as / save a copy as | Missing | | File > Save As..., save panel (set name/path fields) |
 | Save as template | Covered (not yet live-verified) | `create_template_from_project` | File > Save as Template... |
 | Import audio file onto a track at a position | New | `import_audio_file` | Select track, set playhead, File > Import > Audio File..., open panel |
-| Export all tracks as audio files (range) | New | `export_all_tracks` | File > Export > All Tracks as Audio Files..., cycle range only |
-| Export one track / selection as audio file | Missing | | File > Export > Selection as Audio File... |
+| Export all tracks as audio files (range) | New | `export_all_tracks`, `export_plan`, `export_run`, `export_resume` | File > Export > All Tracks as Audio Files..., cycle range only |
+| Export one track / selection as audio file | Partial | `export_plan`, `export_run`, `export_resume` (individual tracks; falls back to exporting all tracks and keeping the requested ones; no region-selection export) | File > Export > 1 Track as Audio File...; File > Export > Selection as Audio File... |
 | Bounce project or section | Covered | `bounce_section`, `batch_bounce` | Bounce dialog + save panel |
 | Project Alternatives | Missing | | File > Project Alternatives menu bar |
 
@@ -181,15 +181,25 @@ Implementation routes:
 | Undo History list | New | `list_undo_history` | Edit > Undo History window, read rows, close |
 | Undo History jump to step | Missing | | Select a row in the Undo History window |
 
+## Session maintenance and diagnostics
+
+| Capability | Status | MCP tool(s) | Likely zero-keystroke route |
+| --- | --- | --- | --- |
+| Audit session (empty or unused tracks, routing, levels, names, inputs) | Partial | `audit_session` | Read Mixer and track headers through AX; input/output popups. Checks Logic does not expose are reported as unavailable |
+| Clean up session | Partial | `plan_session_cleanup`, `apply_session_cleanup`, `undo_session_cleanup` | Individual reversible fixes through AX and existing tools; deletions only when requested |
+| Find missing or offline audio | Partial | `audit_session`, `plan_session_cleanup` | Read saved project metadata; restore missing relative files from a unique match. External absolute references need relinking in Logic |
+| Support diagnostics | Covered | `support_bundle`, `logic-studio-mcp doctor` | Local diagnostics and redacted zip |
+| Localized Logic interface | Partial | all tools using `locale_strings.py` | Detect Logic's language and map known labels to canonical English; only a few verified translations are included |
+
 ## Counts
 
-97 capabilities are listed.
+102 capabilities are listed, including five additions for session maintenance and diagnostics.
 
 | Status | Before this change | Now |
 | --- | --- | --- |
-| Covered | 43 | 51 (43 existing + 5 new + 3 upgraded from partial) |
-| Partial | 13 | 10 |
-| Missing | 41 | 41 |
+| Covered | 43 | 52 (43 existing + 6 new + 3 upgraded from partial) |
+| Partial | 13 | 16 |
+| Missing | 41 | 39 |
 
 "Covered" includes tools that are implemented but not yet live-verified (template creation, marker editing, and all tools marked New).
 
@@ -203,6 +213,9 @@ Implementation routes:
 - `export_all_tracks(output_dir, start_bar=None, end_bar=None, ..., confirm=False, overwrite=False)`
 - `list_channel_strip_settings(track_name)`, `load_channel_strip_setting(track_name, setting, confirm=False)`, `save_channel_strip_setting(track_name, name, confirm=False, overwrite=False)`
 - `list_undo_history(close=True)`
+- `audit_session()`, `plan_session_cleanup()`, `apply_session_cleanup(plan_id, confirm=False, fix_ids=None)`, `undo_session_cleanup(plan_id, confirm=False, fix_ids=None)`
+- `export_plan(...)`, `export_run(plan_id, confirm=False)`, `export_resume(plan_id, confirm=False)`
+- `support_bundle()`
 
 ## Top remaining gaps (priority order)
 

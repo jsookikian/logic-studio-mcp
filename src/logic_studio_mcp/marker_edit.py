@@ -6,6 +6,8 @@ No System Events keystrokes are used anywhere here.
 """
 from __future__ import annotations
 
+from .locale_strings import ui as _L
+
 import time
 from typing import Any
 
@@ -108,15 +110,15 @@ def items_from_track_mapping(tm: dict[str, Any]) -> list[dict[str, Any]]:
 def _open_marker_list(app_el: Any) -> tuple[Any, bool]:
     from .markers import _attr, _children, _press
 
-    win = next((w for w in list(_attr(app_el, "AXWindows") or []) if "marker" in str(_attr(w, "AXTitle") or "").lower()), None)
+    win = next((w for w in list(_attr(app_el, "AXWindows") or []) if _L("marker") in str(_attr(w, "AXTitle") or "").lower()), None)
     if win is not None:
         return win, True
     mb = _attr(app_el, "AXMenuBar")
-    nav = next(m for m in _children(mb) if _attr(m, "AXTitle") == "Navigate")
-    item = next(m for m in _children(_children(nav)[0]) if _attr(m, "AXTitle") == "Open Marker List")
+    nav = next(m for m in _children(mb) if _attr(m, "AXTitle") == _L("Navigate"))
+    item = next(m for m in _children(_children(nav)[0]) if _attr(m, "AXTitle") == _L("Open Marker List"))
     _press(item)
     time.sleep(0.4)
-    win = next((w for w in list(_attr(app_el, "AXWindows") or []) if "marker" in str(_attr(w, "AXTitle") or "").lower()), None)
+    win = next((w for w in list(_attr(app_el, "AXWindows") or []) if _L("marker") in str(_attr(w, "AXTitle") or "").lower()), None)
     if win is None:
         raise RuntimeError("Marker List window did not open")
     return win, False
@@ -364,8 +366,8 @@ def edit_marker(
 
 def _delete_selected_marker(app_el: Any) -> str | None:
     return _press_first_menu(app_el, [
-        ["Navigate", "Other", "Delete Marker"],
-        ["Edit", "Delete"],
+        [_L("Navigate"), _L("Other"), _L("Delete Marker")],
+        [_L("Edit"), _L("Delete")],
     ])
 
 

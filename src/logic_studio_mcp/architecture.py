@@ -21,6 +21,10 @@ All operations use bounded PyObjC Accessibility (zero keystrokes) and reject Mas
 """
 from __future__ import annotations
 
+from . import locale_strings as _locale
+
+from .locale_strings import ui as _L
+
 import re
 import time
 from typing import Any
@@ -80,7 +84,7 @@ def _set_attr(el: Any, name: str, value: Any) -> int:
 def _strip_name(strip: Any) -> str:
     """Reliable channel strip name: prefers AXTextField 'name' AXValue (works even when off-screen in Mixer)."""
     for ch in _children(strip):
-        if _attr(ch, "AXRole") == "AXTextField" and _attr(ch, "AXDescription") == "name":
+        if _attr(ch, "AXRole") == "AXTextField" and _attr(ch, "AXDescription") == _L("name"):
             v = _attr(ch, "AXValue")
             if v:
                 return str(v)
@@ -108,14 +112,14 @@ def _find_inspector_strip_by_name(app: Any, resolved_name: str) -> Any | None:
     win = _get_main_window(app)
     want = _norm(resolved_name)
     for ch in _children(win):
-        if _attr(ch, "AXDescription") == "Inspector":
+        if _attr(ch, "AXDescription") == _L("Inspector"):
             la = _find_layout_area(ch, max_depth=6)
             if la is None:
                 continue
             strips = [s for s in _children(la) if _attr(s, "AXRole") == "AXLayoutItem"]
             for s in strips:
                 desc = _norm(str(_attr(s, "AXDescription") or ""))
-                nm = _norm(str(_attr(_find_strip_child(s, "name", "AXTextField"), "AXValue") or ""))
+                nm = _norm(str(_attr(_find_strip_child(s, _L("name"), "AXTextField"), "AXValue") or ""))
                 if desc == want or nm == want:
                     return s
             if strips:
@@ -156,7 +160,7 @@ def _find_strip_child(strip: Any, desc: str, role: str | None = None) -> Any | N
 
 
 
-_SKIP_MENU_WALK = frozenset({"Apple Loops", "Library", "Tracks"})
+_SKIP_MENU_WALK = frozenset({_L("Apple Loops"), _L("Library"), _L("Tracks")})
 
 
 def _find_open_menus(app: Any) -> list[Any]:
@@ -266,7 +270,7 @@ def _press_app_menu_item(app: Any, menu_name: str, item_name: str, *, prefix: bo
         raise RuntimeError("Logic Pro AXMenuBar not found.")
     mbi = None
     for c in _children(mb):
-        if _attr(c, "AXTitle") == menu_name:
+        if _locale.exact(_attr(c, "AXTitle"), menu_name):
             mbi = c
             break
     if mbi is None:
@@ -285,7 +289,7 @@ def _press_app_menu_item(app: Any, menu_name: str, item_name: str, *, prefix: bo
         for it in _children(sub):
             t = str(_attr(it, "AXTitle") or "")
             nt = _norm(t)
-            if (prefix and nt.startswith(want)) or (not prefix and nt == want):
+            if (prefix and _locale.matches(t, item_name, prefix=True)) or (not prefix and _locale.matches(t, item_name)):
                 chosen = it
                 chosen_title = t
                 break
@@ -309,9 +313,9 @@ def _find_mixer_menu_button(app: Any, desc: str) -> Any:
     """Find 'Edit', 'Options', or 'View' AXMenuButton in the Mixer header bar."""
     win = _get_main_window(app)
     for ch in _children(win):
-        if _attr(ch, "AXDescription") == "Mixer":
+        if _attr(ch, "AXDescription") == _L("Mixer"):
             for mc in _children(ch):
-                if _attr(mc, "AXRole") == "AXGroup" and _attr(mc, "AXDescription") == "Mixer":
+                if _attr(mc, "AXRole") == "AXGroup" and _attr(mc, "AXDescription") == _L("Mixer"):
                     for gc in _children(mc):
                         if _attr(gc, "AXRole") == "AXGroup":
                             for ggc in _children(gc):
@@ -335,7 +339,7 @@ def _press_mixer_menu_item(app: Any, menu_desc: str, item_title: str) -> None:
         want = _norm(item_title)
         for it in _children(menu):
             t = str(_attr(it, "AXTitle") or "")
-            if _norm(t) == want:
+            if _locale.matches(t, item_title):
                 target = it
                 break
         if target is None:
@@ -389,7 +393,7 @@ def set_channel_format(track: str, channel_format: str) -> dict[str, Any]:
     target = _CHANNEL_FORMAT_ALIASES[fmt_key]
 
     app, strip, resolved = _get_strip_for_track(track)
-    btn = _find_strip_child(strip, "channel mode", "AXButton")
+    btn = _find_strip_child(strip, _L("channel mode"), "AXButton")
     if btn is None:
         raise RuntimeError(f"'channel mode' button not found on strip for {resolved!r}.")
 
@@ -431,7 +435,7 @@ def set_channel_format(track: str, channel_format: str) -> dict[str, Any]:
 
     # Re-read to verify
     _, strip2, _ = _get_strip_for_track(resolved)
-    btn2 = _find_strip_child(strip2, "channel mode", "AXButton")
+    btn2 = _find_strip_child(strip2, _L("channel mode"), "AXButton")
     after = str(_attr(btn2, "AXValue") or "") if btn2 is not None else ""
     if _norm(after) != _norm(target):
         raise RuntimeError(f"Channel format verification failed on {resolved!r}: expected {target!r}, read {after!r}")
@@ -500,7 +504,7 @@ def set_track_group(track: str, group: str | int | None) -> dict[str, Any]:
     is_none, group_num, want_label = _parse_group_target(group)
 
     app, strip, resolved = _get_strip_for_track(track)
-    grp_btn = _find_strip_child(strip, "group", "AXPopUpButton")
+    grp_btn = _find_strip_child(strip, _L("group"), "AXPopUpButton")
     if grp_btn is None:
         raise RuntimeError(f"'group' popup button not found on strip for {resolved!r}.")
 
@@ -524,7 +528,7 @@ def set_track_group(track: str, group: str | int | None) -> dict[str, Any]:
                 before_checked = t
             nt = _norm(t)
             if is_none:
-                if nt == "no group":
+                if nt == _L("no group"):
                     chosen = it
                     chosen_title = t
             elif group_num is not None:
@@ -532,7 +536,7 @@ def set_track_group(track: str, group: str | int | None) -> dict[str, Any]:
                     chosen = it
                     chosen_title = t
             else:
-                if want_label in nt and nt != "open group settings…" and nt != "no group":
+                if want_label in nt and nt != _L("open group settings…") and nt != _L("no group"):
                     chosen = it
                     chosen_title = t
 
@@ -566,12 +570,12 @@ def set_track_group(track: str, group: str | int | None) -> dict[str, Any]:
 
     # Verify read-back via AXTitle ('group, Group' / 'group' when none; 'group, 1' when Group 1)
     _, strip2, _ = _get_strip_for_track(resolved)
-    grp_btn2 = _find_strip_child(strip2, "group", "AXPopUpButton")
+    grp_btn2 = _find_strip_child(strip2, _L("group"), "AXPopUpButton")
     after_title = str(_attr(grp_btn2, "AXTitle") or "") if grp_btn2 is not None else ""
     ntitle = _norm(after_title)
 
     if is_none:
-        ok_verified = ntitle in ("group, group", "group", "")
+        ok_verified = ntitle in (_L("group, group"), _L("group"), "")
         after_label = "No Group"
     elif group_num is not None:
         ok_verified = (
@@ -581,7 +585,7 @@ def set_track_group(track: str, group: str | int | None) -> dict[str, Any]:
         )
         after_label = chosen_title
     else:
-        ok_verified = ntitle not in ("group, group", "group", "")
+        ok_verified = ntitle not in (_L("group, group"), _L("group"), "")
         after_label = chosen_title
 
     if not ok_verified:
@@ -612,7 +616,7 @@ def create_audio_track(
     before_names = _header_names(app)
     before_count = len(before_names)
 
-    _press_app_menu_item(app, "Track", "New Audio Track")
+    _press_app_menu_item(app, _L("Track"), _L("New Audio Track"))
 
     # Wait for track count to increment
     deadline = time.monotonic() + 4.0
@@ -672,13 +676,13 @@ def _delete_mixer_aux_strip(app: Any, strip: Any, resolved_name: str) -> dict[st
         raise RuntimeError(f"Failed to select Mixer strip {resolved_name!r} (err={err}).")
     time.sleep(0.2)
 
-    _press_mixer_menu_item(app, "Edit", "Delete")
+    _press_mixer_menu_item(app, _L("Edit"), _L("Delete"))
 
     # Handle confirmation dialog if one appears
     dlg = _find_sheet_or_dialog(app, timeout=0.6)
     if dlg is not None:
         for el in _walk_bounded(dlg, 5):
-            if _attr(el, "AXRole") == "AXButton" and _norm(str(_attr(el, "AXTitle") or "")) in ("delete", "ok"):
+            if _attr(el, "AXRole") == "AXButton" and _norm(str(_attr(el, "AXTitle") or "")) in (_L("delete"), _L("ok")):
                 _press(el)
                 time.sleep(0.2)
                 break
@@ -745,13 +749,13 @@ def delete_track(track: str, force: bool = False) -> dict[str, Any]:
     if sel != [resolved]:
         raise RuntimeError(f"Safety abort: expected only [{resolved!r}] selected, got {sel!r}")
 
-    _press_app_menu_item(app, "Track", "Delete Track")
+    _press_app_menu_item(app, _L("Track"), _L("Delete Track"))
 
     # Handle optional confirmation sheet (e.g., when force=True on a track with regions)
     dlg = _find_sheet_or_dialog(app, timeout=0.8)
     if dlg is not None:
         for el in _walk_bounded(dlg, 5):
-            if _attr(el, "AXRole") == "AXButton" and _norm(str(_attr(el, "AXTitle") or "")) in ("delete", "delete anyway", "ok"):
+            if _attr(el, "AXRole") == "AXButton" and _norm(str(_attr(el, "AXTitle") or "")) in (_L("delete"), _L("delete anyway"), _L("ok")):
                 _press(el)
                 time.sleep(0.25)
                 break
@@ -796,10 +800,10 @@ def create_track_stack(
 
     st_norm = _norm(stack_type)
     if st_norm in ("summing", "summing stack", "sum"):
-        want_radio = "summing stack"
+        want_radio = _L("summing stack")
         canonical_type = "summing"
     elif st_norm in ("folder", "folder stack"):
-        want_radio = "folder stack"
+        want_radio = _L("folder stack")
         canonical_type = "folder"
     else:
         raise ValueError(f"stack_type must be 'summing' or 'folder', got {stack_type!r}")
@@ -808,7 +812,7 @@ def create_track_stack(
     before_names = _header_names(app)
     resolved_members = _select_headers(app, tracks)
 
-    _press_app_menu_item(app, "Track", "Create Track Stack", prefix=True)
+    _press_app_menu_item(app, _L("Track"), _L("Create Track Stack"), prefix=True)
 
     sheet = _find_sheet_or_dialog(app, timeout=3.0)
     if sheet is None:
@@ -823,7 +827,7 @@ def create_track_stack(
         d = _norm(str(_attr(el, "AXDescription") or ""))
         if r == "AXRadioButton" and (want_radio in t or want_radio in d):
             radio_target = el
-        elif r == "AXButton" and t == "create":
+        elif r == "AXButton" and t == _L("create"):
             create_btn = el
 
     if radio_target is not None:
@@ -872,7 +876,7 @@ def flatten_track_stack(stack_track: str) -> dict[str, Any]:
     before_names = _header_names(app)
 
     resolved = _select_headers(app, [stack_track])[0]
-    _press_app_menu_item(app, "Track", "Flatten Stack")
+    _press_app_menu_item(app, _L("Track"), _L("Flatten Stack"))
 
     deadline = time.monotonic() + 3.5
     after_names = before_names
@@ -924,7 +928,7 @@ def _pick_bus_from_input_menu(app: Any, input_btn: Any, bus_label: str) -> str:
         # Look for 'Bus' submenu item
         bus_item = None
         for it in _children(menu):
-            if _norm(str(_attr(it, "AXTitle") or "")) == "bus":
+            if _norm(str(_attr(it, "AXTitle") or "")) == _L("bus"):
                 bus_item = it
                 break
         if bus_item is None:
@@ -1003,7 +1007,7 @@ def _rename_mixer_strip(app: Any, strip: Any, new_name: str) -> str:
     fresh = _find_mixer_strip(app, expected_before)
     if fresh is not None:
         strip = fresh[0]
-    name_el = _find_strip_child(strip, "name", "AXTextField")
+    name_el = _find_strip_child(strip, _L("name"), "AXTextField")
     if name_el is None:
         raise RuntimeError("Name field not found on Mixer strip.")
     field = None
@@ -1056,7 +1060,7 @@ def create_aux_track(
         if _attr(c, "AXRole") == "AXLayoutItem"
     ]
 
-    _press_mixer_menu_item(app, "Options", "Create New Auxiliary Channel Strip")
+    _press_mixer_menu_item(app, _L("Options"), _L("Create New Auxiliary Channel Strip"))
 
     deadline = time.monotonic() + 3.5
     new_strip = None
@@ -1092,7 +1096,7 @@ def create_aux_track(
         time.sleep(0.15)
 
     # Set Input to bus_label
-    in_btn = _find_strip_child(new_strip, "input", "AXButton")
+    in_btn = _find_strip_child(new_strip, _L("input"), "AXButton")
     if in_btn is None:
         raise RuntimeError(f"'input' button not found on new Aux strip {new_name!r}.")
     assigned_input = _pick_bus_from_input_menu(app, in_btn, bus_label)
@@ -1102,7 +1106,7 @@ def create_aux_track(
     if output is not None and output.strip():
         found_again = _find_mixer_strip(app, new_name)
         strip_ref = found_again[0] if found_again else new_strip
-        out_btn = _find_strip_child(strip_ref, "output", "AXButton")
+        out_btn = _find_strip_child(strip_ref, _L("output"), "AXButton")
         if out_btn is None:
             raise RuntimeError(f"'output' button not found on Aux strip {new_name!r}.")
         assigned_output = _pick_output_from_menu(app, out_btn, output.strip())

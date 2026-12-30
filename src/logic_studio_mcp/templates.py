@@ -14,6 +14,8 @@ Safety model:
 """
 from __future__ import annotations
 
+from .locale_strings import ui as _L
+
 import plistlib
 import re
 import shutil
@@ -256,13 +258,13 @@ def _delete_all_regions(app_el: Any) -> dict[str, Any]:
     if before["region_count"] == 0:
         result.update(regions_after=0, deleted=True, note="No regions to delete")
         return result
-    sel = _press_menu_path(app_el, ["Edit", "Select", "All"])
+    sel = _press_menu_path(app_el, [_L("Edit"), _L("Select"), _L("All")])
     result["select_all"] = sel
     after_sel = _region_inventory(app_el)
     result["selected_after_select_all"] = after_sel["selected_regions"]
     if not sel.get("pressed") or after_sel["selected_regions"] == 0:
         raise RuntimeError("Edit > Select > All did not select any regions; not deleting anything.")
-    dele = _press_menu_path(app_el, ["Edit", "Delete"])
+    dele = _press_menu_path(app_el, [_L("Edit"), _L("Delete")])
     result["delete"] = dele
     if not dele.get("pressed"):
         raise RuntimeError("Edit > Delete is disabled after selecting all regions.")
@@ -304,7 +306,7 @@ def _save_as_template(app_el: Any, name: str, out_path: Path, timeout: float = 2
     import ApplicationServices as AS
     from .save import _attr, _press
 
-    _press_menu_path(app_el, ["File", "Save as Template"])
+    _press_menu_path(app_el, [_L("File"), _L("Save as Template")])
     dlg = _find_dialog(app_el)
     if dlg is None:
         raise RuntimeError("Save as Template dialog did not appear")
@@ -318,7 +320,7 @@ def _save_as_template(app_el: Any, name: str, out_path: Path, timeout: float = 2
     AS.AXUIElementSetAttributeValue(field, "AXValue", name)
     time.sleep(0.2)
     btn = next(
-        (n for n in nodes if _attr(n, "AXRole") == "AXButton" and str(_attr(n, "AXTitle") or "") in ("Save", "OK")),
+        (n for n in nodes if _attr(n, "AXRole") == "AXButton" and str(_attr(n, "AXTitle") or "") in (_L("Save"), _L("OK"))),
         None,
     )
     if btn is None:
@@ -336,7 +338,7 @@ def _save_as_template(app_el: Any, name: str, out_path: Path, timeout: float = 2
         d2 = _find_dialog(app_el, timeout=0.3)
         if d2 is not None and d2 != dlg:
             for n in _walk(d2):
-                if _attr(n, "AXRole") == "AXButton" and str(_attr(n, "AXTitle") or "") in ("Replace", "Yes"):
+                if _attr(n, "AXRole") == "AXButton" and str(_attr(n, "AXTitle") or "") in (_L("Replace"), _L("Yes")):
                     _press(n)
                     replaced = True
                     break

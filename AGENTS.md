@@ -34,6 +34,10 @@ All modules live in `src/logic_studio_mcp/`.
 | `save.py` | `get_open_project`, `open_project`, `close_project_without_saving`, `save_project`, and default-template resolution from local config. |
 | `hot_reload.py`, `_runtime.py` | Transactional hot reload, automatic file watching, and process-lifetime state (the running server and MIDI connection) that survives reloads. |
 | `templates.py` | `create_template_from_project`: makes a Logic Project Template from a mixed project, working on a copy. Not yet live-verified. |
+| `session_audit.py`, `session_cleanup.py`, `plan_store.py` | Read-only session audit, stored plans, and individually selectable, mostly reversible cleanup fixes. Not yet live-verified. |
+| `stem_export.py`, `audio_verify.py` | Planned, verified and resumable stem exports with a file-to-track manifest. Not yet live-verified. |
+| `support.py`, `cli.py` | Redacted support bundles and the `logic-studio-mcp` console command (`serve`, `doctor`, `support-bundle`). |
+| `locale_strings.py` | Central table of Logic Pro interface strings and language detection. See `docs/LOCALIZATION.md`. |
 | `organize.py` | `organize_session` (classify tracks, plan colors/icons/stacks/starter chains) and `mix_to_template`. Not yet live-verified. |
 
 Control paths:
@@ -66,7 +70,7 @@ Put any new long-lived connection or other state that must survive a reload in `
 
 - macOS with Logic Pro 11.2.x.
 - Python 3.11 or newer, and `uv`.
-- Install with `uv sync`, which creates `.venv`.
+- Install with `uv sync`, which creates `.venv`. End users can install with `uv tool install` or `pipx install`; see `docs/CLIENTS.md`. Run `uv lock` after changing dependencies. CI runs the offline tests on macOS through `.github/workflows/tests.yml`.
 - Give the app that launches the server **Accessibility** permission (System Settings > Privacy & Security > Accessibility). Color and icon verification also needs **Screen Recording** permission.
 - Logic Pro must be running. Its Mackie Control surface connects to the virtual `LogicMCP` MIDI port, which the server creates when mixer control is first needed. Run only one server instance at a time, because they share that port name.
 - Run the server with `uv run logic-studio-mcp`.
@@ -134,6 +138,10 @@ Things to check when verifying them live, on a scratch project only:
 - Markers: whether Marker List name, position and length cells accept `AXValue`, and whether Navigate > Other > Delete Marker or Edit > Delete removes the selected marker.
 - Organization: the exact palette swatches for brown/tan, navy, grey and slate, the icon names, and stack creation order.
 
+## Localization
+
+Put every Logic Pro menu, button or control title that code matches in `locale_strings.py` and reference it with `_L("...")`. Do not add guessed translations; see `docs/LOCALIZATION.md`.
+
 ## Popup-menu pattern
 
 When Logic hides a control's value from accessibility, open the control's popup menu and read or press its items. `popup_menu.py` provides `open_popup`, `read_popup`, `walk_menu`, `select_popup_path` and `close_menus` for this. Close menus with `AXCancel`, never with a keystroke. `docs/UI_PARITY.md` tracks which Logic UI capabilities are covered.
@@ -148,3 +156,12 @@ Added to the live-unverified list (see `docs/UI_PARITY.md`):
 - `list_undo_history`
 
 When verifying them live, on a scratch project only, check: that the Input/Output slot buttons open their menus with `AXPress`; that submenu children are exposed (or need `probe_submenus` hovering); that the open and save panels let a file or folder be chosen through a text field or browser row without keystrokes; and the exact menu titles for import, export and channel strip settings.
+
+
+Added audit, export and support tools (not yet live-verified):
+
+- `audit_session`, `plan_session_cleanup`, `apply_session_cleanup`, `undo_session_cleanup`
+- `export_plan`, `export_run`, `export_resume`
+- `support_bundle`
+
+When verifying them live, on a scratch project only, check: the accessibility labels for hidden tracks, peaks and inputs; each cleanup action and its reversal; the File > Export menu title for a single selected track; the export dialog's format and destination controls; restored selection and cycle; and resuming after an interruption.

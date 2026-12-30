@@ -1,6 +1,8 @@
 """Zero-keystroke Logic Pro 11.2.2 Bounce engine using macOS Accessibility (PyObjC)."""
 from __future__ import annotations
 
+from .locale_strings import ui as _L, read_ax as _locale_ax
+
 import shutil
 import time
 import wave
@@ -19,7 +21,7 @@ DEFAULT_BOUNCE_DIRS = [
 
 def _attr(el: Any, name: str) -> Any:
     err, val = AS.AXUIElementCopyAttributeValue(el, name, None)
-    return val if err == 0 else None
+    return _locale_ax(el, name, val, AS) if err == 0 else None
 
 
 def _children(el: Any) -> list[Any]:
@@ -60,7 +62,7 @@ def _find_bounce_window(app_el: Any) -> Any | None:
     for w in list(_attr(app_el, "AXWindows") or []):
         title = _attr(w, "AXTitle") or ""
         ident = _attr(w, "AXIdentifier") or ""
-        if "Bounce" in title and ident != "save-panel":
+        if _L("Bounce") in title and ident != "save-panel":
             return w
     return None
 
@@ -76,7 +78,7 @@ def _find_progress_window(app_el: Any) -> Any | None:
     for w in list(_attr(app_el, "AXWindows") or []):
         subrole = _attr(w, "AXSubrole") or ""
         title = (_attr(w, "AXTitle") or "").lower()
-        if subrole == "AXDialog" and ("bounc" in title or "export" in title or "progress" in title):
+        if subrole == "AXDialog" and (_L("bounc") in title or _L("export") in title or _L("progress") in title):
             return w
         for ch in _children(w):
             if _attr(ch, "AXRole") == "AXProgressIndicator":
@@ -92,7 +94,7 @@ def _cancel_any_modal(app_el: Any) -> None:
             btn = _find_descendant(
                 win,
                 lambda e: _attr(e, "AXRole") == "AXButton"
-                and ((_attr(e, "AXTitle") or "") == "Cancel" or (_attr(e, "AXIdentifier") or "") == "CancelButton"),
+                and ((_attr(e, "AXTitle") or "") == _L("Cancel") or (_attr(e, "AXIdentifier") or "") == "CancelButton"),
                 max_depth=3,
             )
             if btn is not None:
@@ -328,11 +330,11 @@ def bounce_section(
 
     # Open File > Bounce > Project or Section… via AXPress
     menu_bar = _attr(app_el, "AXMenuBar")
-    file_mbi = [m for m in _children(menu_bar) if _attr(m, "AXTitle") == "File"][0]
-    bounce_mi = [m for m in _children(_children(file_mbi)[0]) if _attr(m, "AXTitle") == "Bounce"][0]
+    file_mbi = [m for m in _children(menu_bar) if _attr(m, "AXTitle") == _L("File")][0]
+    bounce_mi = [m for m in _children(_children(file_mbi)[0]) if _attr(m, "AXTitle") == _L("Bounce")][0]
     proj_mi = [
         m for m in _children(_children(bounce_mi)[0])
-        if (_attr(m, "AXTitle") or "").startswith("Project or Section")
+        if (_attr(m, "AXTitle") or "").startswith(_L("Project or Section"))
     ][0]
     _press(proj_mi)
 
@@ -362,13 +364,13 @@ def bounce_section(
                 continue
             desc = _attr(cb, "AXDescription") or ""
             cur = bool(_attr(cb, "AXValue"))
-            if desc == "Uncompressed" and cur != want_uncomp:
+            if desc == _L("Uncompressed") and cur != want_uncomp:
                 _press(cb)
                 time.sleep(0.12)
-            elif desc == "MP3" and cur != want_mp3:
+            elif desc == _L("MP3") and cur != want_mp3:
                 _press(cb)
                 time.sleep(0.12)
-            elif desc in ("M4A", "Burn to CD / DVD") and cur:
+            elif desc in (_L("M4A"), _L("Burn to CD / DVD")) and cur:
                 _press(cb)
                 time.sleep(0.12)
 
@@ -421,13 +423,13 @@ def bounce_section(
                     _select_popup(ch, mode)
                 elif ident == "_NS:710":  # Normalize:
                     _select_popup(ch, normalize)
-            elif role == "AXCheckBox" and title == "Include Audio Tail":
+            elif role == "AXCheckBox" and title == _L("Include Audio Tail"):
                 if bool(_attr(ch, "AXValue")) != include_audio_tail:
                     _press(ch)
                     time.sleep(0.08)
 
         # 5. Click OK to open Save panel
-        ok_btn = [c for c in _children(bw) if _attr(c, "AXRole") == "AXButton" and _attr(c, "AXTitle") == "OK"][0]
+        ok_btn = [c for c in _children(bw) if _attr(c, "AXRole") == "AXButton" and _attr(c, "AXTitle") == _L("OK")][0]
         _press(ok_btn)
 
         save_panel = None
@@ -458,7 +460,7 @@ def bounce_section(
         bounce_btn = _find_descendant(
             save_panel,
             lambda e: _attr(e, "AXRole") == "AXButton"
-            and ((_attr(e, "AXIdentifier") or "") == "OKButton" or (_attr(e, "AXTitle") or "") == "Bounce"),
+            and ((_attr(e, "AXIdentifier") or "") == "OKButton" or (_attr(e, "AXTitle") or "") == _L("Bounce")),
             max_depth=4,
         )
         if bounce_btn is None:

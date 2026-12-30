@@ -14,6 +14,8 @@ The palette lives in DEFAULT_PALETTE and can be overridden in the local config f
 """
 from __future__ import annotations
 
+from .locale_strings import ui as _L
+
 import colorsys
 import re
 from typing import Any
@@ -66,7 +68,7 @@ STARTER_CHAINS: dict[str, list[str]] = {
     "other": [],
 }
 
-_SKIP = {"master", "stereo out", "output 1-2"}
+_SKIP = {_L("master"), _L("stereo out"), _L("output 1-2")}
 
 _DRUM_WORDS = ("kick", "snare", "overhead", "oh", "room", "tom", "hat", "hihat", "drum", "ride", "crash", "cymbal")
 _BACKING_WORDS = ("backing", "bv", "bgv", "bgvs", "harmony", "harmonies", "choir")
@@ -224,14 +226,14 @@ def plan_colors(
     # Group-level assessment for respect mode.
     group_ok: dict[str, tuple[bool, str, float | None]] = {}
     group_hue: dict[str, float] = {}
-    groups = sorted({r["group"] for r in rows if r["group"] not in ("skip", "fx", "other")})
+    groups = sorted({r["group"] for r in rows if r["group"] not in ("skip", "fx", _L("other"))})
     for g in groups:
-        members = [r for r in rows if r["group"] == g and r["role"] != "bus"]
+        members = [r for r in rows if r["group"] == g and r["role"] != _L("bus")]
         colored = [r for r in members if r["current_state"] == "colored"]
         if not members:
             group_ok[g] = (False, "no member tracks", None)
             continue
-        if any(r["current_state"] == "red" for r in members):
+        if any(r["current_state"] == _L("red") for r in members):
             group_ok[g] = (False, "group contains red/near-red", None)
             continue
         if len(colored) < len(members):
@@ -260,8 +262,8 @@ def plan_colors(
         if color_mode == "recolor_all":
             r.update(action="change", color=target, reason="recolor_all: apply palette")
             continue
-        if state in ("default", "red"):
-            why = "default/uncolored" if state == "default" else "red/near-red (red is not allowed)"
+        if state in (_L("default"), _L("red")):
+            why = "default/uncolored" if state == _L("default") else "red/near-red (red is not allowed)"
             r.update(action="change", color=target, reason=f"{why}: apply palette")
             continue
         if color_mode == "fill_missing":
@@ -272,21 +274,21 @@ def plan_colors(
         if state == "unknown":
             r.update(action="keep", reason="current color unreadable; left alone in respect mode")
             continue
-        if g in ("fx", "other"):
+        if g in ("fx", _L("other")):
             r.update(action="keep", reason=f"{g} track already colored; kept in respect mode")
             continue
         ok, why, mean = group_ok.get(g, (False, "not assessed", None))
         if ok:
             r.update(action="keep", reason=f"group '{g}' already colored consistently and distinct; kept")
             continue
-        if role != "bus" and mean is not None and why.startswith("hue not distinct"):
+        if role != _L("bus") and mean is not None and why.startswith("hue not distinct"):
             r.update(action="change", color=target, reason=f"group '{g}': {why}; apply palette")
             continue
-        if role != "bus" and mean is not None and why.startswith("hues within"):
+        if role != _L("bus") and mean is not None and why.startswith("hues within"):
             h = _hue_deg(r["current_rgb"])
             if h is not None and _hue_dist(h, mean) <= hue_tolerance_deg:
                 # keep majority-consistent members only if the majority is consistent; simpler: recolor outliers only
-                members = [x for x in rows if x["group"] == g and x["role"] != "bus" and x["current_state"] == "colored"]
+                members = [x for x in rows if x["group"] == g and x["role"] != _L("bus") and x["current_state"] == "colored"]
                 hs = [_hue_deg(x["current_rgb"]) for x in members]
                 close = sum(1 for x in hs if x is not None and _hue_dist(x, h) <= hue_tolerance_deg)
                 if close > len(hs) / 2:
@@ -294,12 +296,12 @@ def plan_colors(
                     continue
             r.update(action="change", color=target, reason=f"inconsistent with group '{g}': apply palette")
             continue
-        if role == "bus":
+        if role == _L("bus"):
             r.update(action="keep", reason="group bus already colored; kept")
             continue
         r.update(action="change", color=target, reason=f"group '{g}': {why}; apply palette")
     for r in rows:
-        if r.get("action") == "change" and r.get("color") and _is_red_spec(str(r["color"])):
+        if r.get("action") == _L("change") and r.get("color") and _is_red_spec(str(r["color"])):
             r["color"] = pal["other"]
             r["reason"] += " (red avoided)"
     return rows
@@ -337,9 +339,9 @@ def build_session_plan(
     color_rows = plan_colors(tracks, color_mode=color_mode)
     groups: dict[str, list[str]] = {}
     for r in color_rows:
-        if r["group"] != "skip" and r["role"] != "bus":
+        if r["group"] != "skip" and r["role"] != _L("bus"):
             groups.setdefault(r["group"], []).append(r["track"])
-    existing_buses = {r["group"] for r in color_rows if r["role"] == "bus"}
+    existing_buses = {r["group"] for r in color_rows if r["role"] == _L("bus")}
     stacks = []
     if apply_stacks:
         for g in selected_stacks:
@@ -356,7 +358,7 @@ def build_session_plan(
     chains = []
     if apply_plugins:
         for r in color_rows:
-            if r["group"] == "skip" or r["role"] == "bus":
+            if r["group"] == "skip" or r["role"] == _L("bus"):
                 continue
             chain = STARTER_CHAINS.get(r["group"], [])
             existing = plugins.get(r["track"])

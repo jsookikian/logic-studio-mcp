@@ -1,6 +1,8 @@
 """Zero-keystroke Logic Pro 11.2.2 Playhead, Cycle Locators, Track/Region Listing, and Region Inspector Tools."""
 from __future__ import annotations
 
+from .locale_strings import ui as _L, read_ax as _locale_ax
+
 import plistlib
 import re
 import time
@@ -18,7 +20,7 @@ LOCATOR_DESC_RE = re.compile(r"^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s*$")
 
 def _attr(el: Any, name: str) -> Any:
     err, val = AS.AXUIElementCopyAttributeValue(el, name, None)
-    return val if err == 0 else None
+    return _locale_ax(el, name, val, AS) if err == 0 else None
 
 
 def _children(el: Any) -> list[Any]:
@@ -32,13 +34,13 @@ def _press(el: Any) -> int:
 def _get_control_bar_and_lcd(app_el: Any) -> tuple[Any, Any]:
     main_win = _get_main_window(app_el)
     ctrl_bar = next(
-        (c for c in _children(main_win) if _attr(c, "AXRole") == "AXGroup" and _attr(c, "AXDescription") == "Control Bar"),
+        (c for c in _children(main_win) if _attr(c, "AXRole") == "AXGroup" and _attr(c, "AXDescription") == _L("Control Bar")),
         None,
     )
     if ctrl_bar is None:
         raise RuntimeError("Control Bar not found in Logic Pro main window")
     lcd = next(
-        (c for c in _children(ctrl_bar) if _attr(c, "AXRole") == "AXGroup" and _attr(c, "AXDescription") == "Control Bar"),
+        (c for c in _children(ctrl_bar) if _attr(c, "AXRole") == "AXGroup" and _attr(c, "AXDescription") == _L("Control Bar")),
         None,
     )
     if lcd is None:
@@ -48,7 +50,7 @@ def _get_control_bar_and_lcd(app_el: Any) -> tuple[Any, Any]:
 
 def _set_display_mode(lcd: Any, target: str) -> str:
     dm_pb = next(
-        (c for c in _children(lcd) if _attr(c, "AXRole") == "AXPopUpButton" and _attr(c, "AXDescription") == "Display Mode"),
+        (c for c in _children(lcd) if _attr(c, "AXRole") == "AXPopUpButton" and _attr(c, "AXDescription") == _L("Display Mode")),
         None,
     )
     if dm_pb is None:
@@ -79,8 +81,8 @@ def get_playhead() -> dict[str, Any]:
         (
             c for c in _children(lcd)
             if _attr(c, "AXRole") == "AXGroup"
-            and _attr(c, "AXDescription") == "Playhead Position"
-            and any(_attr(k, "AXDescription") == "bar" for k in _children(c))
+            and _attr(c, "AXDescription") == _L("Playhead Position")
+            and any(_attr(k, "AXDescription") == _L("bar") for k in _children(c))
         ),
         None,
     )
@@ -113,15 +115,15 @@ def set_playhead(bar: int, beat: int = 1) -> dict[str, Any]:
 
     # Open Navigate > Go To > Position… via menu bar AXPress
     mb = _attr(app_el, "AXMenuBar")
-    nav_mbi = [m for m in _children(mb) if _attr(m, "AXTitle") == "Navigate"][0]
-    goto_mi = [m for m in _children(_children(nav_mbi)[0]) if _attr(m, "AXTitle") == "Go To"][0]
-    pos_mi = [m for m in _children(_children(goto_mi)[0]) if (_attr(m, "AXTitle") or "").startswith("Position")][0]
+    nav_mbi = [m for m in _children(mb) if _attr(m, "AXTitle") == _L("Navigate")][0]
+    goto_mi = [m for m in _children(_children(nav_mbi)[0]) if _attr(m, "AXTitle") == _L("Go To")][0]
+    pos_mi = [m for m in _children(_children(goto_mi)[0]) if (_attr(m, "AXTitle") or "").startswith(_L("Position"))][0]
     _press(pos_mi)
 
     win = None
     for _ in range(25):
         for w in list(_attr(app_el, "AXWindows") or []):
-            if (_attr(w, "AXTitle") or "") == "Go To Position":
+            if (_attr(w, "AXTitle") or "") == _L("Go To Position"):
                 win = w
                 break
         if win is not None:
@@ -143,12 +145,12 @@ def set_playhead(bar: int, beat: int = 1) -> dict[str, Any]:
         new_grp = time_groups[1]
         actual = _set_time_group(new_grp, bar, beat)
 
-        ok_btn = [c for c in _children(win) if _attr(c, "AXRole") == "AXButton" and _attr(c, "AXTitle") == "OK"][0]
+        ok_btn = [c for c in _children(win) if _attr(c, "AXRole") == "AXButton" and _attr(c, "AXTitle") == _L("OK")][0]
         _press(ok_btn)
         time.sleep(0.2)
     except Exception:
         for c in _children(win):
-            if _attr(c, "AXRole") == "AXButton" and _attr(c, "AXTitle") == "Cancel":
+            if _attr(c, "AXRole") == "AXButton" and _attr(c, "AXTitle") == _L("Cancel"):
                 _press(c)
                 time.sleep(0.15)
                 break
@@ -249,22 +251,22 @@ def set_cycle_range(start_bar: int, end_bar: int, enabled: bool = True, mcu: Any
     ctrl_bar, lcd = _get_control_bar_and_lcd(app_el)
 
     dm_pb = next(
-        (c for c in _children(lcd) if _attr(c, "AXRole") == "AXPopUpButton" and _attr(c, "AXDescription") == "Display Mode"),
+        (c for c in _children(lcd) if _attr(c, "AXRole") == "AXPopUpButton" and _attr(c, "AXDescription") == _L("Display Mode")),
         None,
     )
     orig_dm = str(_attr(dm_pb, "AXValue") or "") if dm_pb is not None else ""
-    cycle_cb = next((c for c in _children(ctrl_bar) if _attr(c, "AXRole") == "AXCheckBox" and _attr(c, "AXTitle") == "Cycle"), None)
+    cycle_cb = next((c for c in _children(ctrl_bar) if _attr(c, "AXRole") == "AXCheckBox" and _attr(c, "AXTitle") == _L("Cycle")), None)
     before_enabled = bool(_attr(cycle_cb, "AXValue")) if cycle_cb is not None else None
 
     try:
-        if orig_dm != "Custom":
-            _set_display_mode(lcd, "Custom")
+        if orig_dm != _L("Custom"):
+            _set_display_mode(lcd, _L("Custom"))
             time.sleep(0.2)
 
         left_grp, right_grp = _find_cycle_locators(lcd)
         before_left = str(_attr(left_grp, "AXDescription") or "").strip()
         before_right = str(_attr(right_grp, "AXDescription") or "").strip()
-        cur_right_bar = int(round(float(_attr([k for k in _children(right_grp) if _attr(k, "AXDescription") == "bar"][0], "AXValue"))))
+        cur_right_bar = int(round(float(_attr([k for k in _children(right_grp) if _attr(k, "AXDescription") == _L("bar")][0], "AXValue"))))
 
         # Order updates so Left never gets clamped by Right
         if end_bar > cur_right_bar:
@@ -282,10 +284,10 @@ def set_cycle_range(start_bar: int, end_bar: int, enabled: bool = True, mcu: Any
             mcu.transport("cycle")
             time.sleep(0.35)
         ctrl_bar2, _ = _get_control_bar_and_lcd(app_el)
-        cycle_cb2 = next((c for c in _children(ctrl_bar2) if _attr(c, "AXRole") == "AXCheckBox" and _attr(c, "AXTitle") == "Cycle"), None)
+        cycle_cb2 = next((c for c in _children(ctrl_bar2) if _attr(c, "AXRole") == "AXCheckBox" and _attr(c, "AXTitle") == _L("Cycle")), None)
         after_enabled = bool(_attr(cycle_cb2, "AXValue")) if cycle_cb2 is not None else None
     finally:
-        if orig_dm and orig_dm != "Custom":
+        if orig_dm and orig_dm != _L("Custom"):
             _set_display_mode(lcd, orig_dm)
 
     return {
@@ -312,13 +314,13 @@ def list_tracks_and_regions() -> dict[str, Any]:
         auto_desc = None
         for ch in _children(strip):
             d = str(_attr(ch, "AXDescription") or "")
-            if d == "mute":
+            if d == _L("mute"):
                 mute = str(_attr(ch, "AXValue") or "") == "on"
-            elif d == "solo":
+            elif d == _L("solo"):
                 solo = str(_attr(ch, "AXValue") or "") == "on"
-            elif d == "volume fader level":
+            elif d == _L("volume fader level"):
                 vol_text = str(_attr(ch, "AXTitle") or "")
-            elif "automation" in d.lower():
+            elif _L("automation") in d.lower():
                 auto_desc = d
         plugs = [p["name"] for p in _get_strip_plugins(strip)]
         tracks.append(
@@ -360,7 +362,7 @@ def list_tracks_and_regions() -> dict[str, Any]:
 def _find_region_inspector_table(app_el: Any) -> tuple[str, Any]:
     main_win = _get_main_window(app_el)
     insp = next(
-        (c for c in _children(main_win) if _attr(c, "AXRole") == "AXGroup" and _attr(c, "AXDescription") == "Inspector"),
+        (c for c in _children(main_win) if _attr(c, "AXRole") == "AXGroup" and _attr(c, "AXDescription") == _L("Inspector")),
         None,
     )
     if insp is None:
@@ -458,9 +460,9 @@ def split_at_playhead() -> dict[str, Any]:
     _, app_el = _get_logic_app(activate=True)
     ph = get_playhead()
     mb = _attr(app_el, "AXMenuBar")
-    edit_mbi = [m for m in _children(mb) if _attr(m, "AXTitle") == "Edit"][0]
-    split_mi = [m for m in _children(_children(edit_mbi)[0]) if _attr(m, "AXTitle") == "Split"][0]
-    at_ph = [m for m in _children(_children(split_mi)[0]) if _attr(m, "AXTitle") == "Regions at Playhead"][0]
+    edit_mbi = [m for m in _children(mb) if _attr(m, "AXTitle") == _L("Edit")][0]
+    split_mi = [m for m in _children(_children(edit_mbi)[0]) if _attr(m, "AXTitle") == _L("Split")][0]
+    at_ph = [m for m in _children(_children(split_mi)[0]) if _attr(m, "AXTitle") == _L("Regions at Playhead")][0]
     enabled = bool(_attr(at_ph, "AXEnabled"))
     if not enabled:
         return {"triggered": False, "menu_enabled": False, "playhead": ph["formatted"]}
@@ -486,7 +488,7 @@ def split_at_playhead() -> dict[str, Any]:
 
 import threading
 
-_RI_SKIP_DESC = ("Apple Loops", "Library", "Tracks")
+_RI_SKIP_DESC = (_L("Apple Loops"), _L("Library"), _L("Tracks"))
 
 
 def _rect_of(el: Any) -> tuple[float, float, float, float] | None:
@@ -514,7 +516,7 @@ def _mouse_click(x: float, y: float) -> None:
 def _tracks_contents(app_el: Any) -> Any:
     main_win = _get_main_window(app_el)
     tracks = next(
-        (c for c in _children(main_win) if _attr(c, "AXRole") == "AXGroup" and _attr(c, "AXDescription") == "Tracks"),
+        (c for c in _children(main_win) if _attr(c, "AXRole") == "AXGroup" and _attr(c, "AXDescription") == _L("Tracks")),
         None,
     )
     if tracks is None:
@@ -524,7 +526,7 @@ def _tracks_contents(app_el: Any) -> Any:
     def walk(e: Any, d: int) -> None:
         if found or d > 6:
             return
-        if _attr(e, "AXDescription") == "Tracks contents":
+        if _attr(e, "AXDescription") == _L("Tracks contents"):
             found.append(e)
             return
         for k in _children(e):
@@ -567,9 +569,9 @@ def _selected_regions(app_el: Any) -> list[tuple[str, int, str]]:
 def _deselect_all_regions(app_el: Any) -> None:
     """Edit > Select > Deselect All via menu bar AXPress (zero keystrokes)."""
     mb = _attr(app_el, "AXMenuBar")
-    edit = next(m for m in _children(mb) if _attr(m, "AXTitle") == "Edit")
-    sel = next(m for m in _children(_children(edit)[0]) if _attr(m, "AXTitle") == "Select")
-    item = next(m for m in _children(_children(sel)[0]) if _attr(m, "AXTitle") == "Deselect All")
+    edit = next(m for m in _children(mb) if _attr(m, "AXTitle") == _L("Edit"))
+    sel = next(m for m in _children(_children(edit)[0]) if _attr(m, "AXTitle") == _L("Select"))
+    item = next(m for m in _children(_children(sel)[0]) if _attr(m, "AXTitle") == _L("Deselect All"))
     _press(item)
     time.sleep(0.4)
 
@@ -672,15 +674,15 @@ def _ri_rows(app_el: Any) -> tuple[str, list[dict[str, Any]]]:
                 elif _attr(s, "AXRole") == "AXTextField":
                     label = str(_attr(s, "AXValue") or "").strip()
         key = label
-        if label == "Curve":
+        if label == _L("Curve"):
             key = "Fade In Curve" if curve_n == 0 else "Fade Out Curve"
             curve_n += 1
-        elif label == "Type":
-            key = "Fade Out Type"
-        elif label in ("Fade-In", "Fade In"):
-            key = "Fade In"
-        elif label in ("Fade-Out", "Fade Out", "Slow Down"):
-            key = "Fade Out"
+        elif label == _L("Type"):
+            key = _L("Fade Out Type")
+        elif label in (_L("Fade-In"), _L("Fade In")):
+            key = _L("Fade In")
+        elif label in (_L("Fade-Out"), _L("Fade Out"), _L("Slow Down")):
+            key = _L("Fade Out")
         rows.append(
             {
                 "key": key,
@@ -726,7 +728,7 @@ def _ri_snapshot(app_el: Any) -> dict[str, Any]:
         sel, rows = _ri_rows(app_el)
         vals = {r["key"]: _attr(r["control"], "AXValue") for r in rows}
         modes = {
-            r["key"]: ("Fade-Out" if str(_attr(r["left"], "AXValue") or "").strip() == "Fade-Out" else str(_attr(r["left"], "AXValue") or "").strip())
+            r["key"]: ("Fade-Out" if str(_attr(r["left"], "AXValue") or "").strip() == _L("Fade-Out") else str(_attr(r["left"], "AXValue") or "").strip())
             for r in rows
             if r["left_role"] == "AXPopUpButton"
         }
@@ -845,17 +847,17 @@ def _popup_choose(app_el: Any, popup: Any, want: str, list_only: bool = False) -
 def _norm_fade_out_type(s: str) -> tuple[str, str]:
     """Return (which_popup, menu_title): which is 'mode' (Fade-Out popup) or 'type' (Type popup)."""
     k = re.sub(r"[\s_\-]+", " ", str(s).strip().lower())
-    if k in ("slow down", "slowdown"):
+    if k in (_L("slow down"), _L("slowdown")):
         return "mode", "Slow Down"
-    if k in ("fade out", "fadeout"):
+    if k in (_L("fade out"), _L("fadeout")):
         return "mode", "Fade-Out"
-    if k in ("out",):
+    if k in (_L("out"),):
         return "type", "Out"
-    if k in ("eqp", "eqp equal power crossfade", "equal power", "equal power crossfade"):
+    if k in (_L("eqp"), _L("eqp equal power crossfade"), _L("equal power"), _L("equal power crossfade")):
         return "type", "EqP (Equal Power Crossfade)"
-    if k in ("x", "x fade", "xfade", "x crossfade", "crossfade", "x (crossfade)"):
+    if k in ("x", _L("x fade"), _L("xfade"), _L("x crossfade"), _L("crossfade"), _L("x (crossfade)")):
         return "type", "X (Crossfade)"
-    if k in ("x s", "xs", "s curved", "s curved crossfade", "x s s curved crossfade"):
+    if k in (_L("x s"), _L("xs"), _L("s curved"), _L("s curved crossfade"), _L("x s s curved crossfade")):
         return "type", "X S (S-Curved Crossfade)"
     raise ValueError(
         f"Unknown fade_out_type {s!r}. Use 'Fade Out'/'Slow Down' (fade mode) or 'Out'/'X'/'EqP'/'X S' (crossfade type)."

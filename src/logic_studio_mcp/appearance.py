@@ -15,6 +15,10 @@ Findings on Logic Pro 11.2.2 (verified live):
 """
 from __future__ import annotations
 
+from . import locale_strings as _locale
+
+from .locale_strings import ui as _L, read_ax as _locale_ax
+
 import subprocess
 import tempfile
 import time
@@ -50,7 +54,7 @@ ICON_CATEGORIES = [
 
 def _attr(el: Any, name: str) -> Any:
     err, val = AS.AXUIElementCopyAttributeValue(el, name, None)
-    return val if err == 0 else None
+    return _locale_ax(el, name, val, AS) if err == 0 else None
 
 
 def _children(el: Any) -> list[Any]:
@@ -85,16 +89,16 @@ def _click(x: float, y: float, clicks: int = 1) -> None:
 
 def _menu_item(app: Any, menu: str, title: str) -> Any:
     mb = _attr(app, "AXMenuBar")
-    m = next(x for x in _children(mb) if _attr(x, "AXTitle") == menu)
+    m = next(x for x in _children(mb) if _locale.exact(_attr(x, "AXTitle"), menu))
     for mi in _children(_children(m)[0]):
-        if str(_attr(mi, "AXTitle") or "") == title:
+        if _locale.exact(str(_attr(mi, "AXTitle") or ""), title):
             return mi
     raise RuntimeError(f"Menu item {menu} > {title} not found")
 
 
 def _menu_title(app: Any, menu: str, prefix: str) -> str | None:
     mb = _attr(app, "AXMenuBar")
-    m = next(x for x in _children(mb) if _attr(x, "AXTitle") == menu)
+    m = next(x for x in _children(mb) if _locale.exact(_attr(x, "AXTitle"), menu))
     for mi in _children(_children(m)[0]):
         t = str(_attr(mi, "AXTitle") or "")
         if prefix in t:
@@ -114,7 +118,7 @@ def _track_headers(app: Any) -> list[Any]:
     """
     win = _get_main_window(app)
     top = _children(win)
-    roots = [c for c in top if _attr(c, "AXDescription") == "Tracks"] or [win]
+    roots = [c for c in top if _attr(c, "AXDescription") == _L("Tracks")] or [win]
     deadline = time.monotonic() + 8.0
     budget = 6000
     for root in roots:
@@ -124,7 +128,7 @@ def _track_headers(app: Any) -> list[Any]:
             budget -= 1
             if budget <= 0 or time.monotonic() > deadline:
                 break
-            if _attr(e, "AXDescription") == "Tracks header":
+            if _attr(e, "AXDescription") == _L("Tracks header"):
                 return [k for k in _children(e) if _attr(k, "AXRole") == "AXLayoutItem"]
             if d < 10:
                 kids = _children(e)
@@ -253,8 +257,8 @@ def read_track_appearance(track: str) -> dict[str, Any]:
 def _close_color_window(app: Any) -> bool:
     closed = False
     for w in _windows(app):
-        if _attr(w, "AXTitle") == "Color":
-            cb = next((k for k in _children(w) if _attr(k, "AXDescription") == "close"), None)
+        if _attr(w, "AXTitle") == _L("Color"):
+            cb = next((k for k in _children(w) if _attr(k, "AXDescription") == _L("close")), None)
             if cb is not None:
                 _press(cb)
                 closed = True
@@ -263,13 +267,13 @@ def _close_color_window(app: Any) -> bool:
 
 
 def _color_window(app: Any) -> Any | None:
-    return next((w for w in _windows(app) if _attr(w, "AXTitle") == "Color"), None)
+    return next((w for w in _windows(app) if _attr(w, "AXTitle") == _L("Color")), None)
 
 
 def _open_color_window(app: Any) -> Any:
     w = _color_window(app)
     if w is None:
-        _press(_menu_item(app, "Track", "Assign Track Color…"))
+        _press(_menu_item(app, _L("Track"), _L("Assign Track Color…")))
         for _ in range(20):
             time.sleep(0.15)
             w = _color_window(app)
@@ -285,7 +289,7 @@ def _swatches(w: Any) -> list[tuple[tuple[float, float, float, float], Any]]:
     stack = [w]
     while stack:
         e = stack.pop()
-        if _attr(e, "AXRole") == "AXButton" and _attr(e, "AXDescription") != "close":
+        if _attr(e, "AXRole") == "AXButton" and _attr(e, "AXDescription") != _L("close"):
             r = _rect(e)
             if r:
                 out.append((r, e))
@@ -433,7 +437,7 @@ def _popover_icons(pop: Any) -> list[tuple[str, Any]]:
 def _open_icon_popover(app: Any) -> Any:
     pop = _find_popover(app)
     if pop is None:
-        _press(_menu_item(app, "Track", "Assign Track Icon…"))
+        _press(_menu_item(app, _L("Track"), _L("Assign Track Icon…")))
         for _ in range(25):
             time.sleep(0.15)
             pop = _find_popover(app)
@@ -559,7 +563,7 @@ def _focused_rename_field(app: Any) -> Any | None:
     if f is None or _attr(f, "AXRole") != "AXTextField":
         return None
     parent = _attr(f, "AXParent")
-    if parent is None or _attr(parent, "AXDescription") != "Tracks header":
+    if parent is None or _attr(parent, "AXDescription") != _L("Tracks header"):
         return None
     return f
 
@@ -594,7 +598,7 @@ def rename_track(track: str, new_name: str) -> dict[str, Any]:
         if not _attr(app, "AXFrontmost"):
             appns.activateWithOptions_(1 << 1)
             time.sleep(0.4)
-        _press(_menu_item(app, "Track", "Rename Track"))
+        _press(_menu_item(app, _L("Track"), _L("Rename Track")))
         f = None
         for _ in range(20):
             time.sleep(0.15)

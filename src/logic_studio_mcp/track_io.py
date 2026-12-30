@@ -22,6 +22,8 @@ Not yet live-verified.
 """
 from __future__ import annotations
 
+from .locale_strings import ui as _L
+
 import time
 from typing import Any, Sequence
 
@@ -42,13 +44,13 @@ def _reject_master(track: str) -> None:
 def classify_slot(desc: str) -> str | None:
     """Classify a channel-strip button description as 'input', 'output' or None."""
     d = _norm(desc)
-    if not d or d in ("channel mode", "setting", "mute", "solo", "group", "send button", "bypass", "list", "open"):
+    if not d or d in (_L("channel mode"), _L("setting"), _L("mute"), _L("solo"), _L("group"), _L("send button"), _L("bypass"), _L("list"), _L("open")):
         return None
-    if d == "input" or d.startswith("input ") or d.startswith("input:") or d == "no input":
+    if d == _L("input") or d.startswith(_L("input ")) or d.startswith(_L("input:")) or d == _L("no input"):
         return "input"
     if (
-        d == "output" or d.startswith("output ") or d.startswith("output:") or d == "no output"
-        or d.startswith("stereo out") or d.startswith("bus ") or d.startswith("surround")
+        d == _L("output") or d.startswith(_L("output ")) or d.startswith(_L("output:")) or d == _L("no output")
+        or d.startswith(_L("stereo out")) or d.startswith(_L("bus ")) or d.startswith(_L("surround"))
     ):
         return "output"
     return None
@@ -71,8 +73,8 @@ def pick_slots(buttons: list[dict[str, Any]]) -> dict[str, dict[str, Any] | None
     def definite(c: dict[str, Any], kind: str) -> bool:
         d = _norm(c.get("desc"))
         if kind == "input":
-            return d == "input" or d.startswith("input") or d == "no input"
-        return d == "output" or d.startswith("output") or d.startswith("stereo out") or d == "no output"
+            return d == _L("input") or d.startswith(_L("input")) or d == _L("no input")
+        return d == _L("output") or d.startswith(_L("output")) or d.startswith(_L("stereo out")) or d == _L("no output")
 
     inp = next((c for c in cands if c["kind"] == "input" and definite(c, "input")), None)
     out = next((c for c in reversed(cands) if c["kind"] == "output" and definite(c, "output")), None)
