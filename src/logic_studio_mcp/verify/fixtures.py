@@ -82,11 +82,45 @@ def fx_markers(ctx: Ctx) -> dict[str, Any]:
     return {"marker_count": len(ms)}
 
 
+INST_TRACK = "LSMV Inst"
+MIDI_NOTES = [
+    {"pitch": "C3", "bar": 1, "beat": 1, "duration_beats": 1, "velocity": 100},
+    {"pitch": "Eb3", "bar": 1, "beat": 2, "duration_beats": 1, "velocity": 90},
+    {"pitch": "G3", "bar": 1, "beat": 3, "duration_beats": 2, "velocity": 80},
+]
+
+
+def fx_midi_region(ctx: Ctx) -> dict[str, Any]:
+    names = obs.track_names()
+    found = _names_contain(names, INST_TRACK)
+    if not found:
+        before = set(names)
+        ctx.call("create_software_instrument_track", name=INST_TRACK, confirm=True)
+        time.sleep(0.5)
+        names = obs.track_names()
+        found = _names_contain(names, INST_TRACK)
+        if not found:
+            new = [n for n in names if n not in before]
+            if new:
+                ctx.call("rename_track", track_name=new[-1], new_name=INST_TRACK)
+                found = _names_contain(obs.track_names(), INST_TRACK)
+    if not found:
+        raise RuntimeError(f"could not create MIDI fixture track {INST_TRACK!r}")
+    if obs.region_count(found) == 0:
+        ctx.call("create_midi_region", track_name=found, bar=1, notes=MIDI_NOTES, length_bars=2, confirm=True)
+        time.sleep(0.5)
+    n = obs.region_count(found)
+    if n == 0:
+        raise RuntimeError(f"no MIDI region on {found!r} after create_midi_region")
+    return {"midi_track": found, "midi_region_count": n}
+
+
 FIXTURES: dict[str, tuple[tuple[str, ...], Callable[[Ctx], dict[str, Any]]]] = {
     "tone": ((), fx_tone),
     "tracks": ((), fx_tracks),
     "region": (("tone", "tracks"), fx_region),
     "markers": ((), fx_markers),
+    "midi_region": ((), fx_midi_region),
 }
 
 
@@ -98,6 +132,10 @@ def _fixture_still_valid(ctx: Ctx, name: str) -> bool:
         a = ctx.fixtures.get("track_a") or TRACK_A
         names = obs.track_names()
         return bool(_names_contain(names, a) and obs.region_count(a) > 0)
+    if name == "midi_region":
+        m = ctx.fixtures.get("midi_track") or INST_TRACK
+        names = obs.track_names()
+        return bool(_names_contain(names, m) and obs.region_count(m) > 0)
     return True
 
 

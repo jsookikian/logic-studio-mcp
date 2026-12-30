@@ -218,7 +218,7 @@ def c_import_midi(ctx: Ctx) -> None:
         _drop_inst(ctx)
 
 
-@case("export_selection_as_midi", order=70, destructive=True)
+@case("export_selection_as_midi", order=70, requires=("midi_region",), destructive=True)
 def c_export_midi(ctx: Ctx) -> None:
     try:
         t = _ensure_midi_region(ctx)
@@ -238,7 +238,7 @@ def c_export_midi(ctx: Ctx) -> None:
         _drop_inst(ctx)
 
 
-@case("read_region_notes", order=70, destructive=True)
+@case("read_region_notes", order=70, requires=("midi_region",), destructive=True)
 def c_read_region_notes(ctx: Ctx) -> None:
     try:
         t = _ensure_midi_region(ctx)
@@ -261,7 +261,7 @@ def _inspector_value(prefix: str) -> Any:
     return None
 
 
-@case("get_region_midi_params", order=70)
+@case("get_region_midi_params", order=70, requires=("midi_region",))
 def c_get_midi_params(ctx: Ctx) -> None:
     try:
         t = _ensure_midi_region(ctx)
@@ -293,22 +293,22 @@ def _param_case(ctx: Ctx, tool: str, kwargs: dict[str, Any], prefix: str, expect
         _drop_inst(ctx)
 
 
-@case("set_region_midi_params", order=71, destructive=True)
+@case("set_region_midi_params", order=71, requires=("midi_region",), destructive=True)
 def c_set_midi_params(ctx: Ctx) -> None:
     _param_case(ctx, "set_region_midi_params", {"transpose": 2}, "transpose", "2")
 
 
-@case("quantize_region", order=71, destructive=True)
+@case("quantize_region", order=71, requires=("midi_region",), destructive=True)
 def c_quantize(ctx: Ctx) -> None:
     _param_case(ctx, "quantize_region", {"grid": "1/8"}, "quantize", "8")
 
 
-@case("transpose_region", order=71, destructive=True)
+@case("transpose_region", order=71, requires=("midi_region",), destructive=True)
 def c_transpose(ctx: Ctx) -> None:
     _param_case(ctx, "transpose_region", {"semitones": 3}, "transpose", "3")
 
 
-@case("set_region_velocity", order=71, destructive=True)
+@case("set_region_velocity", order=71, requires=("midi_region",), destructive=True)
 def c_velocity(ctx: Ctx) -> None:
     _param_case(ctx, "set_region_velocity", {"offset": 10}, "velocity", "10")
 

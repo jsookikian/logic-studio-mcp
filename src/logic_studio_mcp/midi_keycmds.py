@@ -56,7 +56,7 @@ class KeyCommandSpec:
 DEFAULT_KEY_COMMANDS: dict[str, KeyCommandSpec] = {
     "open_automation_event_list": KeyCommandSpec(
         "open_automation_event_list",
-        "Open Automation Event List",
+        "Track Automation Event List…",
         20,
         "automation",
         "Open the Automation Event List window for editing individual automation points.",
@@ -528,7 +528,7 @@ def _find_command_row_in_outline(outline: Any, logic_name: str) -> tuple[Any | N
     from .plugins import _attr, _children
 
     want = logic_name.strip().lower()
-    want_alt = want.rstrip("….")
+    want_alt = want.rstrip("…. *")
     rows = [c for c in _children(outline) if str(_attr(c, "AXRole") or "") == "AXRow"]
     for row in rows:
         cells = _children(row)
@@ -543,7 +543,7 @@ def _find_command_row_in_outline(outline: Any, logic_name: str) -> tuple[Any | N
                 if isinstance(sv, str) and sv.strip():
                     texts.append(sv.strip())
                     break
-        if any(t.lower() == want or t.rstrip("….").lower() == want_alt for t in texts):
+        if any(t.lower() == want or t.rstrip("…. *").lower() == want_alt for t in texts):
             assign = next((t for t in reversed(texts) if t.lower() != want and t.rstrip("….").lower() != want_alt), None)
             return row, assign
     return None, None
@@ -571,7 +571,7 @@ def _learn_binding_in_logic(
             + str({k: (v is not None) for k, v in ctrls.items()})
         )
 
-    _set_attr(ctrls["search_field"], "AXValue", logic_name); _confirm_search(ctrls["search_field"])
+    _set_attr(ctrls["search_field"], "AXValue", logic_name.rstrip("…. *")); _confirm_search(ctrls["search_field"])
     time.sleep(0.35)
 
     row, before_assign = _find_command_row_in_outline(ctrls["outline"], logic_name)
@@ -609,7 +609,7 @@ def verify_binding_ax(command: str) -> dict[str, Any]:
     ctrls = _find_keycmd_controls(win)
     if ctrls["search_field"] is None or ctrls["outline"] is None:
         raise RuntimeError("Key Commands search field or outline not found via AX")
-    _set_attr(ctrls["search_field"], "AXValue", logic_name); _confirm_search(ctrls["search_field"])
+    _set_attr(ctrls["search_field"], "AXValue", logic_name.rstrip("…. *")); _confirm_search(ctrls["search_field"])
     time.sleep(0.3)
     row, assign = _find_command_row_in_outline(ctrls["outline"], logic_name)
     return {
@@ -881,7 +881,7 @@ def unbind_key_command(
             _app_el, win = _open_key_commands_window()
             ctrls = _find_keycmd_controls(win)
             if ctrls["search_field"] is not None and ctrls["outline"] is not None and ctrls["delete_button"] is not None:
-                _set_attr(ctrls["search_field"], "AXValue", logic_name); _confirm_search(ctrls["search_field"])
+                _set_attr(ctrls["search_field"], "AXValue", logic_name.rstrip("…. *")); _confirm_search(ctrls["search_field"])
                 time.sleep(0.3)
                 row, _assign = _find_command_row_in_outline(ctrls["outline"], logic_name)
                 if row is not None:
