@@ -165,11 +165,14 @@ def _table(b: Any, root: Any) -> Any | None:
 
 def _local_contents(b: Any, kind: str) -> Any | None:
     """Embedded List Editors pane in the main window, identified by its AX label."""
-    label = "Tempo List" if kind == "tempo" else "Signature List"
-    skip = ui.SKIP | {"tracks", "mixer", "inspector"}
+    labels = ("tempo list", "tempo") if kind == "tempo" else ("signature list", "signature")
+    skip = ui.SKIP | {"tracks", "mixer", "inspector", "control bar", "library"}
     for n in ui.walk(b, ui.main_window(b), depth=7, skip=skip, budget=2500, timeout=2.0):
-        if ui.norm(b.attr(n, "AXDescription")) == ui.norm(label) or (
-                b.role(n) == "AXGroup" and ui.norm(b.title(n)) == ui.norm(label)):
+        if b.role(n) != "AXGroup":
+            continue
+        desc = ui.norm(b.attr(n, "AXDescription"))
+        title = ui.norm(b.title(n))
+        if (desc in labels or title in labels) and _table(b, n) is not None:
             return n
     return None
 
