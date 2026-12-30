@@ -239,12 +239,23 @@ def _hover_element(el: Any) -> bool:
     return True
 
 
+def _open_sidechain_menu(app_el: Any, sc_popup: Any, timeout: float = 1.5) -> Any | None:
+    for act in ("AXShowMenu", "AXPress"):
+        _ax_thread(lambda a=act: AS.AXUIElementPerformAction(sc_popup, a), timeout=0.12)
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            m = _child_menu(sc_popup)
+            if m is not None:
+                return m
+            time.sleep(0.05)
+    return None
+
+
 def _reopen_sidechain_menu(app_el: Any, sc_popup: Any) -> Any | None:
     m = _child_menu(sc_popup)
     if m is not None:
         return m
-    _ax_thread(lambda: AS.AXUIElementPerformAction(sc_popup, "AXPress"), timeout=0.1)
-    return _wait_open_menu(app_el, timeout=1.2, anchor_el=sc_popup)
+    return _open_sidechain_menu(app_el, sc_popup, timeout=1.2)
 
 
 def _press_sidechain_item(
@@ -366,9 +377,12 @@ def set_plugin_sidechain(
                 "verified": True,
             }
 
+        try:
+            AS.AXUIElementPerformAction(win, "AXRaise")
+        except Exception:
+            pass
         _cancel_child_menu(sc_popup)
-        _ax_thread(lambda: AS.AXUIElementPerformAction(sc_popup, "AXPress"), timeout=0.1)
-        menu = _wait_open_menu(app_el, timeout=2.0, anchor_el=sc_popup)
+        menu = _open_sidechain_menu(app_el, sc_popup, timeout=1.5)
         if menu is None:
             raise RuntimeError("Side Chain popup menu did not open.")
 

@@ -1152,9 +1152,12 @@ def normalize_region_gain(
     except Exception:
         pass
     try:
-        menu = press_menu(app, [["Functions", "Normalize Region Gain"]])
+        menu = _tracks_local_menu_choose(app, "Functions", [["Normalize Region Gain…"], ["Normalize Region Gain"]])
     except RuntimeError:
-        menu = _context_menu_choose(app, targets[0], [["Normalize Region Gain"], ["Processing", "Normalize Region Gain"]])
+        try:
+            menu = press_menu(app, [["Functions", "Normalize Region Gain"]])
+        except RuntimeError:
+            menu = _context_menu_choose(app, targets[0], [["Normalize Region Gain"], ["Processing", "Normalize Region Gain"]])
     dlg = _wait_dialog(app, 8.0)
     if dlg is None:
         raise RuntimeError("Normalize Gain dialog did not appear")
@@ -1185,6 +1188,64 @@ def normalize_region_gain(
         pass
     return {"dry_run": False, "plan": plan, **info, "gain_before_db": gain_before, "gain_after_db": gain_after,
             "verified": gain_after is not None, "live_verified": LIVE_VERIFIED}
+
+
+def _tracks_local_menu_choose(app: Any, button_desc: str, paths: Sequence[Sequence[str]]) -> dict[str, Any]:
+    """Open a local Tracks-area AXMenuButton (e.g. 'Functions') via pure AXPress and press a matching item."""
+    import threading
+    from . import popup_menu as pm
+    from .regions import _focus_tracks_area
+    _focus_tracks_area(app)
+    b = pm.AXBackend(app)
+    wins = _attr(app, "AXWindows") or []
+    btn = None
+    want_desc = button_desc.strip().lower()
+    from collections import deque
+    for w in wins:
+        if "Tracks" in str(_attr(w, "AXTitle") or ""):
+            q = deque([(w, 0)])
+            while q:
+                el, d = q.popleft()
+                if _attr(el, "AXRole") == "AXMenuButton":
+                    desc = str(_attr(el, "AXDescription") or _attr(el, "AXTitle") or "").strip().lower()
+                    if desc == want_desc:
+                        btn = el
+                        break
+                if d < 6:
+                    for k in (_attr(el, "AXChildren") or []):
+                        q.append((k, d + 1))
+            if btn is not None:
+                break
+    if btn is None:
+        raise RuntimeError(f"Tracks local menu button {button_desc!r} not found")
+    t = threading.Thread(target=lambda: b.perform(btn, "AXPress"), daemon=True)
+    t.start()
+    menu_el = None
+    deadline = time.monotonic() + 1.5
+    while time.monotonic() < deadline:
+        kids = _attr(btn, "AXChildren") or []
+        menu_el = next((k for k in kids if _attr(k, "AXRole") == "AXMenu"), None)
+        if menu_el is not None:
+            break
+        time.sleep(0.05)
+    if menu_el is None:
+        t.join(0.5)
+        raise RuntimeError(f"Tracks local menu {button_desc!r} did not open")
+    items = pm.walk_menu(b, menu_el)
+    for p in paths:
+        m = pm.match_path(items, list(p))
+        if m and m.get("_el") is not None:
+            if m.get("enabled") is False:
+                b.perform(menu_el, "AXCancel")
+                t.join(0.5)
+                raise RuntimeError(f"Menu item {list(p)} in {button_desc!r} is disabled")
+            b.perform(m["_el"], "AXPress")
+            t.join(0.8)
+            time.sleep(0.25)
+            return {"local_menu": button_desc, "path": list(p), "pressed": True}
+    b.perform(menu_el, "AXCancel")
+    t.join(0.5)
+    raise RuntimeError(f"None of {[list(p) for p in paths]} found in Tracks {button_desc!r} menu")
 
 
 def _context_menu_choose(app: Any, region: dict[str, Any], paths: Sequence[Sequence[str]]) -> dict[str, Any]:
@@ -1264,9 +1325,14 @@ def strip_silence(
         return {"ok": True, "dry_run": True, "plan": plan, "live_verified": LIVE_VERIFIED}
     _select_one(reg["track"], reg["region_index"])
     before = len([r for r in snap if r["track"] == reg["track"]])
-    opened = _context_menu_choose(app, reg, [["Split", "Remove Silence from Audio Region"],
-                                             ["Remove Silence from Audio Region"], ["Remove Silence"],
-                                             ["Processing", "Remove Silence"]])
+    try:
+        opened = _tracks_local_menu_choose(app, "Functions", [["Remove Silence from Audio Region…"],
+                                                              ["Remove Silence from Audio Region"],
+                                                              ["Remove Silence"]])
+    except RuntimeError:
+        opened = _context_menu_choose(app, reg, [["Split", "Remove Silence from Audio Region"],
+                                                 ["Remove Silence from Audio Region"], ["Remove Silence"],
+                                                 ["Processing", "Remove Silence"]])
     win = _wait_dialog(app, 8.0, title_contains="silence") or _wait_dialog(app, 1.0)
     if win is None:
         raise RuntimeError("Remove Silence window did not appear")
