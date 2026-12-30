@@ -507,11 +507,13 @@ def _find_keycmd_controls(win: Any) -> dict[str, Any]:
             stack.extend((c, depth + 1) for c in _children(el))
 
     outline = None
-    best_rows = -1
+    best_key = (-1, -1)
     for cand in outlines:
+        is_outline = 1 if str(_attr(cand, "AXRole") or "") == "AXOutline" else 0
         n_rows = len(_attr(cand, "AXRows") or _attr(cand, "AXVisibleRows") or [])
-        if n_rows > best_rows:
-            best_rows = n_rows
+        key = (is_outline, n_rows)
+        if key > best_key:
+            best_key = key
             outline = cand
     return {
         "search_field": search_field,

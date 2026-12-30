@@ -940,7 +940,7 @@ def _import_midi_live(p: Path, track_name: str | None, bar: int | None, beat: fl
                     raise RuntimeError(f"Refusing to delete track {new_idx}: imported MIDI region not found in {reg_descs!r}")
                 _regs._deselect_all_regions(b.app)
                 for r_el in lane_regs:
-                    _regs._set_attr(r_el, "AXSelected", True)
+                    b.set_attr(r_el, "AXSelected", True)
                 b.sleep(0.12)
                 _ro.copy_regions(use_current_selection=True)
                 b.sleep(0.15)
