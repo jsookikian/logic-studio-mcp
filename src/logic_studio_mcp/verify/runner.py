@@ -968,7 +968,7 @@ def run(options: Any) -> tuple[int, dict[str, Any]]:
                     print(f"CIRCUIT BREAKER: {msg}")
                     exit_code = 1
                     break
-            elif r.get("status") == "pass":
+            else:
                 _cb_bucket = None
                 _cb_streak = 0
             if r["status"] == "fail":
