@@ -50,7 +50,8 @@ class Ctx:
     calls: list[dict[str, Any]] = field(default_factory=list)
 
     # -- calling tools -------------------------------------------------------------
-    def call(self, name: str, **kwargs: Any) -> Any:
+    def call(self, _tool_name: str, /, **kwargs: Any) -> Any:
+        name = _tool_name
         tool = self.tools.get(name)
         if tool is None:
             raise VerifyFailure(f"tool {name!r} is not registered")
@@ -68,7 +69,8 @@ class Ctx:
                            "duration_s": round(time.monotonic() - t0, 3)})
         return res
 
-    def call_expect_error(self, name: str, **kwargs: Any) -> str | None:
+    def call_expect_error(self, _tool_name: str, /, **kwargs: Any) -> str | None:
+        name = _tool_name
         """Call a tool expecting it to refuse (raise or return ok=False). Returns the error text or None."""
         try:
             res = self.call(name, **kwargs)
