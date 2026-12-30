@@ -213,6 +213,8 @@ class AXBackend:
     @_log.traced("ax", "ax.perform", args=(1,), method=True)
     def perform(self, el: Any, action: str, timeout: float = 4.0) -> int:
         """Perform an AX action on a worker thread (opening a menu can block the caller)."""
+        from .master_guard import assert_not_master_ax
+        assert_not_master_ax(el, f"AXUIElementPerformAction({action})")
         import ApplicationServices as AS
         res: list[int] = []
         t = threading.Thread(target=lambda: res.append(int(AS.AXUIElementPerformAction(el, action))), daemon=True)
@@ -260,8 +262,8 @@ class AXBackend:
 
     @_log.traced("ax", "ax.set", args=(1, 2), method=True)
     def set_attr(self, el: Any, name: str, value: Any) -> int:
-        import ApplicationServices as AS
-        return int(AS.AXUIElementSetAttributeValue(el, name, value))
+        from .master_guard import safe_ax_set_attr
+        return safe_ax_set_attr(el, name, value)
 
     def windows(self) -> list[Any]:
         return list(self.attr(self.app, "AXWindows") or [])

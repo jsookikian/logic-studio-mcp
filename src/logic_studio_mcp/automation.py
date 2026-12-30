@@ -653,12 +653,9 @@ def _send_open_ael_keystroke() -> None:
                 app.activateWithOptions_(AppKit.NSApplicationActivateIgnoringOtherApps)
                 break
         time.sleep(0.08)
+    from .master_guard import safe_send_keystroke
     flags = _Q.kCGEventFlagMaskControl | _Q.kCGEventFlagMaskCommand
-    for down in (True, False):
-        ev = _Q.CGEventCreateKeyboardEvent(None, 14, down)  # 'e'
-        _Q.CGEventSetFlags(ev, flags)
-        _Q.CGEventPost(_Q.kCGHIDEventTap, ev)
-        time.sleep(0.02)
+    safe_send_keystroke(14, flags)  # 'e' with Master focus guard
 
 
 def _find_automation_event_list_window() -> dict[str, Any]:

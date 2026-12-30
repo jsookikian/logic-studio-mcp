@@ -29,11 +29,13 @@ def _children(el: Any) -> list[Any]:
 
 
 def _press(el: Any) -> int:
-    return int(AS.AXUIElementPerformAction(el, "AXPress"))
+    from .master_guard import safe_ax_perform
+    return safe_ax_perform(el, "AXPress")
 
 
 def _set_attr(el: Any, name: str, value: Any) -> int:
-    return int(AS.AXUIElementSetAttributeValue(el, name, value))
+    from .master_guard import safe_ax_set_attr
+    return safe_ax_set_attr(el, name, value)
 
 
 def _find_descendant(el: Any, predicate: Any, max_depth: int = 6, _depth: int = 0) -> Any | None:
@@ -186,6 +188,8 @@ def _set_time_group(grp: Any, target_bar: int, target_beat: int = 1) -> tuple[in
         steps = abs(diff) // 10
         action = "AXIncrement" if diff > 0 else "AXDecrement"
         prev_bar = cur_bar
+        from .master_guard import assert_not_master_ax
+        assert_not_master_ax(seg0, f"AXUIElementPerformAction({action})")
         for _ in range(min(steps, 100)):
             AS.AXUIElementPerformAction(seg0, action)
         new_bar, _, _, _ = _parse_time_group(grp)

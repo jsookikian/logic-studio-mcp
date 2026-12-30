@@ -27,7 +27,8 @@ def _press(el: Any) -> int:
 
 
 def _set_attr(el: Any, name: str, value: Any) -> int:
-    return int(AS.AXUIElementSetAttributeValue(el, name, value))
+    from .master_guard import safe_ax_set_attr
+    return safe_ax_set_attr(el, name, value)
 
 
 def _parse_db(vdesc: Any) -> float | None:
@@ -1445,7 +1446,7 @@ def set_inspector_fader_db(track_name: str, db: float) -> dict[str, Any]:
                 break
             raw = float(_attr(fader, "AXValue") or 0.0)
             nxt = raw + (1.0 if cur < target else -1.0)
-            AS.AXUIElementSetAttributeValue(fader, "AXValue", nxt)
+            _set_attr(fader, "AXValue", nxt)
             time.sleep(0.015)
         time.sleep(0.05)
 
@@ -1462,6 +1463,8 @@ def set_inspector_pan(track_name: str, pan: int) -> dict[str, Any]:
     sl = next((c for c in _children(insp) if _attr(c, "AXRole") == "AXSlider" and str(_attr(c, "AXDescription") or "").strip().lower() == "pan"), None)
     if sl is None:
         raise RuntimeError(f"Inspector pan slider not found for {matched!r}")
+    from .master_guard import assert_not_master_ax
+    assert_not_master_ax(sl, "set_inspector_pan")
     for _ in range(20):
         cur = int(round(float(_attr(sl, "AXValue") or 0.0)))
         diff = target - cur

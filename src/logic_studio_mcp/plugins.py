@@ -28,12 +28,14 @@ def _children(el: Any) -> list[Any]:
 
 @_log.traced("ax", "ax.press")
 def _press(el: Any) -> int:
-    return int(AS.AXUIElementPerformAction(el, "AXPress"))
+    from .master_guard import safe_ax_perform
+    return safe_ax_perform(el, "AXPress")
 
 
 @_log.traced("ax", "ax.set", args=(1, 2))
 def _set_attr(el: Any, name: str, value: Any) -> int:
-    return int(AS.AXUIElementSetAttributeValue(el, name, value))
+    from .master_guard import safe_ax_set_attr
+    return safe_ax_set_attr(el, name, value)
 
 
 def _pos_y(el: Any) -> float:

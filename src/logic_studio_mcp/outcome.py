@@ -601,7 +601,13 @@ def wrap_mutating_tool(name: str, fn: Callable[..., Any]) -> Callable[..., Any]:
             call_kw.pop("target_ref", None)
             call_kw.pop("expected_name", None)
         pc_before = None
+        master_before = None
         if writes:
+            try:
+                from .master_guard import read_master_raw_cheap
+                master_before = read_master_raw_cheap()
+            except Exception:
+                master_before = None
             try:
                 from . import postconditions_core as _pcc
                 pc_before = _pcc.snapshot_before(name, probe_kw)
@@ -626,6 +632,8 @@ def wrap_mutating_tool(name: str, fn: Callable[..., Any]) -> Callable[..., Any]:
                 return out
             return result
         if writes:
+            from .master_guard import assert_master_unchanged_cheap
+            assert_master_unchanged_cheap(master_before, name)
             try:
                 from . import postconditions_core as _pcc
                 result = _pcc.apply(name, probe_kw, result, pc_before)

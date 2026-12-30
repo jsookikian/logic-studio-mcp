@@ -28,7 +28,8 @@ def _children(el: Any) -> list[Any]:
 
 
 def _press(el: Any) -> int:
-    return int(AS.AXUIElementPerformAction(el, "AXPress"))
+    from .master_guard import safe_ax_perform
+    return safe_ax_perform(el, "AXPress")
 
 
 def _get_control_bar_and_lcd(app_el: Any) -> tuple[Any, Any]:
@@ -174,6 +175,10 @@ def _set_lcd_locator(grp: Any, target_bar: int, target_beat: int = 1) -> tuple[i
     div_sl = sliders.get("division")
     tick_sl = sliders.get("tick")
 
+    from .master_guard import assert_not_master_ax
+    for _sl in (bar_sl, beat_sl, div_sl, tick_sl):
+        if _sl is not None:
+            assert_not_master_ax(_sl, "_set_lcd_locator")
     # Try direct AXValue first, then step cleanly by 1-bar/N-bar increments (never oscillating)
     cur = int(round(float(_attr(bar_sl, "AXValue"))))
     if cur != target_bar:
@@ -937,7 +942,8 @@ def _ri_set_slider(app_el: Any, key: str, raw: int) -> Any:
     if mn is not None and raw < mn or mx is not None and raw > mx:
         raise ValueError(f"{key} value {raw} outside range {mn}..{mx}")
     if _attr(ctl, "AXValue") != raw:
-        AS.AXUIElementSetAttributeValue(ctl, "AXValue", raw)
+        from .master_guard import safe_ax_set_attr
+        safe_ax_set_attr(ctl, "AXValue", raw)
         time.sleep(0.3)
     r2 = _ri_get(app_el, key)
     return _attr(r2["control"], "AXValue") if r2 else None
