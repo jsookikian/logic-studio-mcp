@@ -29,7 +29,7 @@ Implementation routes:
 
 ## Tracks
 
-| Capability | Status | MCP tool(s) | Zero-keystroke route | Priority |
+| Capability | Status | MCP tool(s) | Control route | Priority |
 | --- | --- | --- | --- | --- |
 | List tracks | Covered | `list_tracks_and_regions`, `get_mixer_state` | Mixer AX strips; MCU LCD | P1 |
 | Create audio track | Covered | `create_audio_track` | Menu bar Track > New Audio Track | P1 |
@@ -55,7 +55,7 @@ Implementation routes:
 
 ## Channel strip
 
-| Capability | Status | MCP tool(s) | Zero-keystroke route | Priority |
+| Capability | Status | MCP tool(s) | Control route | Priority |
 | --- | --- | --- | --- | --- |
 | Read input / output | Partial -> New | `get_track_io` (now menu-based), `list_track_io_options` (new) | Popup: open Input/Output slot menu, read checked path. Old description-based read kept as fallback | P1 |
 | Set input | Partial -> New | `set_track_input` (now menu-based, `confirm`), `set_track_input_mcu` (legacy) | Popup: select path in Input slot menu, verify checked item | P1 |
@@ -89,7 +89,7 @@ Implementation routes:
 
 ## Track stacks, auxes and buses
 
-| Capability | Status | MCP tool(s) | Zero-keystroke route | Priority |
+| Capability | Status | MCP tool(s) | Control route | Priority |
 | --- | --- | --- | --- | --- |
 | Create summing / folder stack | Covered | `create_track_stack`, `create_stack` (new, dry-run capable, not yet live-verified) | Multi-select headers via `AXSelectedChildren`, Track > Create Track Stack..., sheet | P1 |
 | Flatten stack | Covered | `flatten_track_stack`, `flatten_stack` (new, dry-run capable, not yet live-verified) | Track > Flatten Stack | P1 |
@@ -99,7 +99,7 @@ Implementation routes:
 
 ## Regions
 
-| Capability | Status | MCP tool(s) | Zero-keystroke route | Priority |
+| Capability | Status | MCP tool(s) | Control route | Priority |
 | --- | --- | --- | --- | --- |
 | List regions | Covered | `list_tracks_and_regions` | Tracks area AX | P1 |
 | Select region | Covered (not yet live-verified) | `select_regions`, `list_regions` | `AXSelected` on region items after Edit > Select > Deselect All; select by track, index, bar range or all | P1 |
@@ -139,13 +139,13 @@ Implementation routes:
 
 ## Markers
 
-| Capability | Status | MCP tool(s) | Zero-keystroke route | Priority |
+| Capability | Status | MCP tool(s) | Control route | Priority |
 | --- | --- | --- | --- | --- |
 | List / create / rename / move / resize / delete / bulk | Covered (some not yet live-verified) | `list_markers`, `create_marker_at_playhead`, `create_marker`, `rename_marker`, `edit_marker`, `delete_marker`, `delete_markers`, `create_markers_from_map`, `jump_to_marker` | Marker List AX | P1 |
 
 ## Tempo, time signature, key
 
-| Capability | Status | MCP tool(s) | Zero-keystroke route | Priority |
+| Capability | Status | MCP tool(s) | Control route | Priority |
 | --- | --- | --- | --- | --- |
 | Read tempo | Covered (not yet live-verified) | `get_tempo`; `offline_read_project` and `logic://tempo` read saved tempo, time signature and key | Tempo List AX | P1 |
 | Set tempo | Covered (not yet live-verified) | `set_tempo` | Tempo List initial event AXValue | P1 |
@@ -161,7 +161,7 @@ Implementation routes:
 
 ## Transport, cycle, navigation, zoom
 
-| Capability | Status | MCP tool(s) | Zero-keystroke route | Priority |
+| Capability | Status | MCP tool(s) | Control route | Priority |
 | --- | --- | --- | --- | --- |
 | Play / stop / record / cycle toggle | Covered | `transport` | MCU | P1 |
 | Playhead read / set | Covered | `get_playhead`, `set_playhead` | LCD; Navigate > Go To > Position | P1 |
@@ -183,7 +183,7 @@ Implementation routes:
 
 ## Automation
 
-| Capability | Status | MCP tool(s) | Zero-keystroke route | Priority |
+| Capability | Status | MCP tool(s) | Control route | Priority |
 | --- | --- | --- | --- | --- |
 | Automation mode read/set (read/touch/latch/write) | Covered | `get_automation_mode`, `set_automation_mode`, `get_track_automation_mode`, `set_track_automation_mode` | Channel strip automation popup, including Off, Write and Trim (popup tools not yet live-verified); MCU | P1 |
 | Fader / send / plugin parameter rides | Covered | `write_fader_ride`, `write_send_ride`, `write_plugin_param_ride` | MCU while playing | P1 |
@@ -195,14 +195,14 @@ Implementation routes:
 
 ## Mixer views
 
-| Capability | Status | MCP tool(s) | Zero-keystroke route | Priority |
+| Capability | Status | MCP tool(s) | Control route | Priority |
 | --- | --- | --- | --- | --- |
 | Mixer view Single / Tracks / All | Missing |  | Mixer View menu bar items (check marks readable) | P2 |
 | Mixer filter buttons (audio, aux, output...) | Missing |  | Mixer filter buttons AX | P2 |
 
 ## Project settings
 
-| Capability | Status | MCP tool(s) | Zero-keystroke route | Priority |
+| Capability | Status | MCP tool(s) | Control route | Priority |
 | --- | --- | --- | --- | --- |
 | Sample rate | New (not yet live-verified) | `get_project_settings`, `set_project_sample_rate` | File > Project Settings > Audio, popup | P2 |
 | Audio settings (buffer, device) | Missing |  | Logic Pro > Settings > Audio, dialog AX | P2 |
@@ -214,7 +214,7 @@ Implementation routes:
 
 ## File operations
 
-| Capability | Status | MCP tool(s) | Zero-keystroke route | Priority |
+| Capability | Status | MCP tool(s) | Control route | Priority |
 | --- | --- | --- | --- | --- |
 | New project (empty) | New (not yet live-verified) | `new_empty_project` | File > New, template chooser dialog | P2 |
 | New from template | New (not yet live-verified) | `new_from_template` | File > New from Template / Project Chooser | P2 |
@@ -239,7 +239,7 @@ Implementation routes:
 
 ## Inspectors, Smart Controls, history
 
-| Capability | Status | MCP tool(s) | Zero-keystroke route | Priority |
+| Capability | Status | MCP tool(s) | Control route | Priority |
 | --- | --- | --- | --- | --- |
 | Region Inspector fields | Partial | `get_region_inspector`, gain/fades/delay/mute, `get_region_midi_params`, `set_region_midi_params` (New) | Region Inspector AX; quantize, transpose and velocity added (not yet live-verified); loop and flex fields missing | P1 |
 | Track Inspector fields | Partial | routing, plugins, automation tools read Inspector strips | Inspector AX; expose a generic `get_track_inspector` | P1 |
@@ -250,7 +250,7 @@ Implementation routes:
 
 ## Editors and MIDI
 
-| Capability | Status | MCP tool(s) | Zero-keystroke route | Priority |
+| Capability | Status | MCP tool(s) | Control route | Priority |
 | --- | --- | --- | --- | --- |
 | Piano Roll Editor (open, add/edit notes, quantize, velocity) | Missing |  | Menu bar Window > Open Piano Roll; note events AX in editor or Event List | P2 |
 | Score Editor | Missing |  | Menu bar Window > Open Score Editor | P3 |
@@ -264,7 +264,7 @@ Implementation routes:
 
 ## MIDI, instruments and Session Players
 
-| Capability | Status | MCP tool(s) | Zero-keystroke route | Priority |
+| Capability | Status | MCP tool(s) | Control route | Priority |
 | --- | --- | --- | --- | --- |
 | Write MIDI file from notes/chords/controllers | New | `write_midi_file`, `read_midi_file` | Pure Python Standard MIDI File writer/parser | P2 |
 | Create MIDI region with notes | New | `create_midi_region`, `import_midi_file` | Generate .mid, select track, set playhead, File > Import > MIDI File... | P2 |
@@ -281,7 +281,7 @@ All "New" rows in this section are not yet live-verified.
 
 ## Production features
 
-| Capability | Status | MCP tool(s) | Zero-keystroke route | Priority |
+| Capability | Status | MCP tool(s) | Control route | Priority |
 | --- | --- | --- | --- | --- |
 | Session Players: Drummer, Bass Player, Keyboard Player (create region, style, editor controls, regenerate) | Missing |  | Track > New Tracks dialog Session Player type; Session Player Editor AX controls | P2 |
 | Convert Session Player regions to MIDI or pattern regions | Missing |  | Region shortcut menu Convert submenu | P3 |
@@ -299,7 +299,7 @@ All "New" rows in this section are not yet live-verified.
 
 ## Session maintenance and diagnostics
 
-| Capability | Status | MCP tool(s) | Zero-keystroke route | Priority |
+| Capability | Status | MCP tool(s) | Control route | Priority |
 | --- | --- | --- | --- | --- |
 | Audit session (empty or unused tracks, routing, levels, names, inputs) | Partial | `audit_session` | Read Mixer and track headers through AX; input/output popups. Checks Logic does not expose are reported as unavailable | P2 |
 | Clean up session | Partial | `plan_session_cleanup`, `apply_session_cleanup`, `undo_session_cleanup` | Individual reversible fixes through AX and existing tools; deletions only when requested | P2 |
@@ -378,7 +378,7 @@ Added on branch `parity-tracks-project`. State-changing tools return a dry-run p
 
 ## Silent control routes update (not yet live-verified)
 
-Added two background zero-keystroke routes and a unified route-selection layer (`routes.py`):
+Added two background control routes (see [`AGENTS.md`](../AGENTS.md#hard-rules-for-agents)) and a unified route-selection layer (`routes.py`):
 
 - **TouchOSC surface (`osc_surface.py`)**: silent plugin parameter read/write (`/3/parN`, `/3/valueN`), insert bypass (`/3/insertbypass/(13-N)/1`), Channel EQ bands (`/4/...`), send levels (`/3/sendlevelN`, `/3/sendvalN`), and track selection (`/3/track+`/`/3/track-`) without opening plugin windows. New tools: `osc_surface_status`, `setup_osc_surface`, `teardown_osc_surface`, `get_channel_eq_band`, `set_channel_eq_band`, `select_track`.
 - **MIDI-triggered key commands (`midi_keycmds.py`)**: Channel 16 CCs on dedicated virtual port `LogicMCP Keys` learned via AX `Key Commands > Edit Assignments…`. Unblocks menu-less Logic commands such as `Open Automation Event List`, `Pause`, `Go to Position…`, `Toggle Zoom Focused Track`, `Join Regions`, and `Nudge`. New tools: `list_key_command_bindings`, `bind_key_command`, `bind_default_key_commands`, `run_key_command`, `unbind_key_command`, `open_automation_event_list`, `get_routing_config`.

@@ -4,7 +4,7 @@ Guide for coding agents working on this repository. `CLAUDE.md` points here.
 
 ## What this project is
 
-`logic-studio-mcp` is a Python MCP (Model Context Protocol) server that controls Logic Pro 11 on macOS for mixing work. It drives Logic without keystrokes, using Mackie Control Universal (MCU) MIDI, the macOS Accessibility API (PyObjC) and targeted Quartz mouse events. It talks to MCP clients over stdio. It was developed and tested with Logic Pro 11.2.2.
+`logic-studio-mcp` is a Python MCP (Model Context Protocol) server that controls Logic Pro 11 on macOS for mixing work. It drives Logic via Mackie Control Universal (MCU) MIDI, TouchOSC, the macOS Accessibility API (PyObjC), and—only when needed per [Hard rules for agents](#hard-rules-for-agents)—keyboard shortcuts or mouse events. It talks to MCP clients over stdio. It was developed and tested with Logic Pro 11.2.2.
 
 ## Architecture map
 
@@ -92,7 +92,7 @@ The unit tests are offline and do not control Logic:
 .venv/bin/python -m unittest discover -s tests
 ```
 
-Run the full suite before and after every change.
+Offline tests are a bonus and do not block merges; see [Hard rules for agents](#hard-rules-for-agents).
 
 When the package is imported by unittest or pytest, it automatically installs an offline guard
 (`src/logic_studio_mcp/_offline_guard.py`). The guard blocks access to Logic, input events, MIDI, OSC,
@@ -101,15 +101,22 @@ even if the code under test caught the error. Mock these calls in the test; do n
 
 ## Hard rules for agents
 
-1. **Zero keystrokes.** Never send `System Events` `keystroke` or `key code`, and never synthesize keyboard events. Use MCU, AX and targeted Quartz mouse events only. A keystroke fallback is acceptable only if no zero-keystroke method works, and then only if it is easy, safe and documented in the tool and README.
-2. **Never save, close or revert a user's project without explicit confirmation.** Tools that close a project must close it without saving, and only when the caller asked for that.
-3. **Destructive or state-changing bulk tools default to dry run.** They return a plan unless `confirm=True` is passed.
-4. **Never touch the Master fader or Master channel.** Master is read-only.
-5. **Verify after every write.** Read the post-state back (AX value, marker list, track list, screenshot) and report whether it matches what was requested.
-6. **Never use red as a track color.** Use calm colors that match the instrument group.
-7. **Keep personal info out of the repo.** No personal names, band or song names, project names or dates, email addresses, machine names or absolute home paths. Put user-specific paths in the local config file instead.
-8. **Back up before overwriting** any project or template file.
-9. **Generic by default; instrument-specific only where the job inherently is.** Tools, checks and descriptions must work for any track or group. Choose reference audio from the user's selection or from signal properties such as duration and loudness, and phrase analysis in terms of frequencies, transients and sources. Exceptions are things that are inherently per instrument, such as the name-to-group classifier and per-instrument-type processing chains, colors and icons.
+This section is the single source of truth for tool and development rules in this repository. Mixing preferences live only in the mixing skill, not here.
+
+1. **Control route order (no-keyboard first, shortcut when too slow, mouse last).** Try to get a no-keyboard route (MCU, OSC, Accessibility) working wherever possible. Use a keyboard shortcut when the no-keyboard route is too slow or cannot reasonably be made to work; do not chain known-failing routes ahead of it. Treat mouse clicks and mouse movement as extremely expensive, used only after every other control route has been exhausted.
+2. **Self-contained preconditions and UI cleanup.** Every tool must work from any reasonable starting state in Logic by establishing its own preconditions, close any windows, panels, or other UI it opens afterward, and be verified in sequence with other tools rather than only in isolation.
+3. **Fresh read-back postconditions.** Core write tools must declare their expected result and confirm it with a fresh read of Logic's actual state before reporting success. Missing data is unverified, never confirmed. Do not add extra bounces or audio analysis just to verify a write (checking an already-made bounce file is fine).
+4. **Never touch the Master fader or Master channel.** Master is strictly read-only. Trim overall bus level on Stereo Out rather than Master.
+5. **Never save, close, or revert a user's project without explicit confirmation.** Tools that close a project must close it without saving, and only when explicitly asked. Leave a mixed project unsaved until the user approves. Back up before overwriting any project or template file.
+6. **Destructive or state-changing bulk tools default to dry run.** Return a plan unless `confirm=True` is passed.
+7. **Build capabilities into the MCP.** Anything a person can do in Logic by clicking around should be doable through the MCP. Build needed capabilities into the MCP itself, using clear agent directives only if something truly cannot be done in the MCP. Keep adding workflow-speed tools whenever a repetitive mixing or session task can be automated or made faster.
+8. **Generic by default; accurate descriptions.** Tools, checks, and descriptions must apply generically across instruments and groups unless the task is genuinely instrument-specific (such as per-instrument processing chains, colors, or icons). Tool, README, and skill descriptions must explain what a tool actually does and measures, not vague labels.
+9. **Live verification required; offline tests do not block merges.** Every tool must be verified live in Logic Pro against its real resulting state before it counts as done. Offline unit tests are a bonus—do not block merges on offline tests or spend time fixing them when live mixing behavior is the priority; a quick syntax/undefined-name check is sufficient.
+10. **Prioritize mixing tools and root causes.** Fix actual mixing tools (levels, EQ, plugins, routing, automation, bounces) before peripheral tools (MIDI composition, key commands, Session Players). Prioritize making tools actually work in Logic over test-runner infrastructure. Leave working code alone; for failing tools, trace down and fix the underlying building blocks.
+11. **Compare with earlier results and revert regressions.** Check every fix against earlier results to confirm it actually made things better, and revert regressions and workarounds that are no longer needed.
+12. **Visibility, diagnostics, and parallel triage.** Stream live per-step logs while tests or tools run, keep built-in diagnostics so errors can be self-diagnosed, and track failures in detail rather than as one-line errors. Diagnose live-verification failures while a suite is still running.
+13. **Efficient runners and parallelism.** Batch work in long-lived processes, share fixtures, poll for state instead of fixed sleeps, and parallelize non-Logic work. Split independent code work into parallel git worktrees/branches and merge them, while serializing anything that drives Logic Pro live (only one job can drive Logic at a time).
+14. **Keep personal info and secrets out of the repo.** No personal names, band or song names, project names or dates, email addresses, machine names, absolute home paths, or secrets. Put user-specific paths in the local config file instead.
 
 ## Known Logic quirks and gotchas
 
@@ -126,6 +133,16 @@ even if the code under test caught the error. Mock these calls in the test; do n
 - Track Power and Freeze buttons may be hidden until enabled in Track > Configure Track Header.
 - Track renaming works without keystrokes: Track > Rename Track, set the header name field's `AXValue`, then `AXConfirm`.
 - `create_marker_at_playhead` cannot name the new marker by itself. Marker List rows historically did not expose an inline editable text field.
+- Overall bus trim belongs on Stereo Out rather than Master (Master is strictly read-only).
+- Use `get_open_project` to inspect the active project, not `osascript` document queries.
+- Put test bounces in `/tmp/logic-mcp-bounces/`.
+- When copying project templates with `rsync`, pass `--exclude='Media/Audio Files'`.
+- Leave a mixed project unsaved until the user approves, and keep `caffeinate` running during long Logic sessions or verification runs.
+- Insert slots sort by `AXPosition.y` (Mixer AX child order is reversed compared with the Inspector).
+- Plugin window header bypass checkboxes are inverted (`AXValue == 1` means active / not bypassed).
+- UAD plugin sliders expose raw `0–10000` values; pass `value_display` rather than raw numbers.
+- In the Bounce dialog, PCM WAV is selected via `"Uncompressed"` / `WAVE`.
+- `ffmpeg` is not installed on the studio Mac.
 
 ## Adding a new tool
 

@@ -1,6 +1,6 @@
 # logic-studio-mcp
 
-An MCP (Model Context Protocol) server for controlling Logic Pro 11 during mixing workflows. It uses Mackie Control Universal over a virtual MIDI port named `LogicMCP`, macOS Accessibility (PyObjC), and targeted Quartz mouse events to control Logic without keystrokes. The server communicates with MCP clients over stdio. Developed and tested with Logic Pro 11.2.2.
+An MCP (Model Context Protocol) server for controlling Logic Pro 11 during mixing workflows. It uses Mackie Control Universal over a virtual MIDI port named `LogicMCP`, TouchOSC, and macOS Accessibility (PyObjC), following the route and safety rules in [`AGENTS.md`](AGENTS.md#hard-rules-for-agents). The server communicates with MCP clients over stdio. Developed and tested with Logic Pro 11.2.2.
 
 ## Features
 
@@ -171,13 +171,13 @@ Alongside `list_markers`, `create_marker_at_playhead` and `jump_to_marker`:
 - `delete_markers(indices_or_names=None, start_bar=None, end_bar=None, confirm=False)` bulk-deletes; the dry run lists what would be deleted.
 - `create_markers_from_map(items, confirm=True)` bulk-creates from `[{"bar", "beat"?, "name"?}]`. `track_mapping(create_markers=True)` uses it.
 
-Markers are addressed by 1-based index or by name. Each tool returns the marker list afterwards so the result can be checked. These tools use only AX menu presses and AXValue writes, never keystrokes. If Marker List cells turn out not to accept AXValue for names, positions or lengths, no keystroke fallback is implemented; the tool reports that the change was not confirmed.
+Markers are addressed by 1-based index or by name. Each tool returns the marker list afterwards so the result can be checked. These tools use AX menu presses and AXValue writes (see [`AGENTS.md`](AGENTS.md#hard-rules-for-agents) for route rules).
 
 ## UI parity and popup-menu tools (not yet live-verified)
 
-The goal is that anything a person can do in Logic by clicking around is doable through the MCP. [`docs/UI_PARITY.md`](docs/UI_PARITY.md) lists Logic mixing and session capabilities and, for each, the MCP tool that covers it or that it is missing, plus the likely zero-keystroke route.
+The goal is that anything a person can do in Logic by clicking around is doable through the MCP. [`docs/UI_PARITY.md`](docs/UI_PARITY.md) lists Logic mixing and session capabilities and, for each, the MCP tool that covers it or that it is missing, plus its control route (see [`AGENTS.md`](AGENTS.md#hard-rules-for-agents)).
 
-Logic often hides a control's value from accessibility. The mixer Input/Output slot buttons, for example, expose only a generic description. Clicking them opens a standard menu whose items and checked state (`AXMenuItemMarkChar`) are readable and pressable. `popup_menu.py` implements this pattern once: open the control (`AXPress`, then `AXShowMenu`, then a targeted mouse click), walk the menu tree including submenus, read the checked path, select an item by path, close the menu with `AXCancel`, and verify by reopening it. No keystrokes are used.
+Logic often hides a control's value from accessibility. The mixer Input/Output slot buttons, for example, expose only a generic description. Clicking them opens a standard menu whose items and checked state (`AXMenuItemMarkChar`) are readable and pressable. `popup_menu.py` implements this pattern once: open the control (`AXPress`, then `AXShowMenu`, then a targeted mouse click), walk the menu tree including submenus, read the checked path, select an item by path, close the menu with `AXCancel`, and verify by reopening it. See [`AGENTS.md`](AGENTS.md#hard-rules-for-agents) for control-route rules.
 
 - `get_track_io(track_name, include_choices=False)` now reads a track's Input and Output by opening the slot menus and reading the checked item. It falls back to the slot description if a menu cannot be opened.
 - `list_track_io_options(track_name, which="both")` lists the choices in the Input and Output menus.
@@ -229,7 +229,7 @@ Safety: both tools return the full plan unless `confirm=True`. `new_project_path
 
 ## Track management and project file tools (not yet live-verified)
 
-Implemented in `tracks_mgmt.py` and `project_files.py`. Every state-changing tool returns a dry-run plan unless `confirm=True`, reads the result back and reports `verified`. Master and Stereo Out are rejected, and no keystrokes are used. None of these has been checked against a running Logic Pro yet.
+Implemented in `tracks_mgmt.py` and `project_files.py`. Every state-changing tool returns a dry-run plan unless `confirm=True`, reads the result back and reports `verified`. Master and Stereo Out are rejected (see [`AGENTS.md`](AGENTS.md#hard-rules-for-agents)). None of these has been checked against a running Logic Pro yet.
 
 Track management:
 
@@ -256,7 +256,7 @@ New, New from Template and Open Recent refuse to replace an open project unless 
 
 ## Global tracks, automation, mastering and recording (not yet live-verified)
 
-Every tool in this section is **not yet live-verified**. All state-changing tools return a plan unless `confirm=True`, and then read back the result. Master remains read-only. None of these tools saves or closes a project, and none sends keystrokes.
+Every tool in this section is **not yet live-verified**. All state-changing tools return a plan unless `confirm=True`, and then read back the result. Master remains read-only. None of these tools saves or closes a project (see [`AGENTS.md`](AGENTS.md#hard-rules-for-agents)).
 
 ### Tempo, signatures and global tracks
 
@@ -277,7 +277,7 @@ Tempo and signature tools use the Tempo List and Signature List. Creating an eve
 
 ### Automation
 
-Modes are chosen from the channel strip's automation popup. Lanes are shown with Mix > Show Automation and the track header's Automation Parameter popup. Point tools use the Automation Event List if a zero-keystroke menu command opens it, or accessibility-exposed points on the automation lane. Apple documents the Automation Event List as a key command, so it may not be available without one; no keystroke fallback is used. If neither route exposes numeric points, the tools stop without guessing coordinates, and the existing real-time rides (write_fader_ride, write_send_ride, write_plugin_param_ride) remain available. Reading automation points selects the track and shows its automation lane.
+Modes are chosen from the channel strip's automation popup. Lanes are shown with Mix > Show Automation and the track header's Automation Parameter popup. Point tools use the Automation Event List (following [`AGENTS.md`](AGENTS.md#hard-rules-for-agents)) or accessibility-exposed points on the automation lane. If neither route exposes numeric points, the tools stop without guessing coordinates, and the existing real-time rides (write_fader_ride, write_send_ride, write_plugin_param_ride) remain available. Reading automation points selects the track and shows its automation lane.
 
 - `get_track_automation_mode(track_name)`: Read a track's automation mode from its channel strip automation popup.
 - `set_track_automation_mode(track_name, mode, confirm=False)`: Set Off, Read, Touch, Latch, Write or Trim through the channel strip's automation popup. Trim uses Touch when the track is not already in Touch or Latch. Write erases existing automation during playback. Master is blocked.
