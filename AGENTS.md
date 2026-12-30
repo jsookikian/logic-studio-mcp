@@ -94,6 +94,11 @@ The unit tests are offline and do not control Logic:
 
 Run the full suite before and after every change.
 
+When the package is imported by unittest or pytest, it automatically installs an offline guard
+(`src/logic_studio_mcp/_offline_guard.py`). The guard blocks access to Logic, input events, MIDI, OSC,
+and the live daemon, including in child processes. Blocked attempts are listed when the test process exits,
+even if the code under test caught the error. Mock these calls in the test; do not disable the guard.
+
 ## Hard rules for agents
 
 1. **Zero keystrokes.** Never send `System Events` `keystroke` or `key code`, and never synthesize keyboard events. Use MCU, AX and targeted Quartz mouse events only. A keystroke fallback is acceptable only if no zero-keystroke method works, and then only if it is easy, safe and documented in the tool and README.
