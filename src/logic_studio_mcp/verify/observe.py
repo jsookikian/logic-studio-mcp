@@ -193,25 +193,11 @@ def mcu_channel_for(track: str) -> int | None:
     found = _match(st)
     if found is not None:
         return found
-    for _ in range(3):
-        m.bank_channels("left")
+    # Fast path: try 1 bank left, 1 bank right, then Audio Tracks view (0x40)
+    for fn in (lambda: m.bank_channels("left"), lambda: m.bank_channels("right"), lambda: m._send_button(0x40)):
+        fn()
         _time.sleep(0.2)
         st = mcu_state(0.1)
-        found = _match(st)
-        if found is not None:
-            return found
-    for _ in range(3):
-        m.bank_channels("right")
-        _time.sleep(0.2)
-        st = mcu_state(0.1)
-        found = _match(st)
-        if found is not None:
-            return found
-    # If Logic MCU is in a filtered/aux view, switch to Audio Tracks (0x40) or Global View (0x33)
-    for view_note in (0x40, 0x33):
-        m._send_button(view_note)
-        _time.sleep(0.3)
-        st = mcu_state(0.15)
         found = _match(st)
         if found is not None:
             return found
