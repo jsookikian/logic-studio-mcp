@@ -143,7 +143,7 @@ def _is_kind(b: Any, w: Any, kind: str) -> bool:
     if kind == "recording":
         return has("Overlapping Track Recordings", "Auto Record Enable")
     if kind == "audio":
-        return has("Low Latency Monitoring Mode", "Software Monitoring", "Plug-in Latency")
+        return has("Low Latency Monitoring Mode", "Software Monitoring", "Plug-in Latency", "Output Device", "Input Device", "I/O Buffer Size", "Core Audio")
     return False
 
 

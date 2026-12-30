@@ -412,7 +412,7 @@ def set_channel_format(track: str, channel_format: str) -> dict[str, Any]:
         }
 
     _close_open_menus(app)
-    _ax_thread(lambda: AS.AXUIElementPerformAction(btn, "AXShowMenu"))
+    threading.Thread(target=lambda: AS.AXUIElementPerformAction(btn, "AXShowMenu"), daemon=True).start()
     menu = _wait_open_menu(app, timeout=2.5, anchor_el=btn)
     if menu is None:
         raise RuntimeError(f"Channel mode menu did not open for {resolved!r}.")
@@ -958,7 +958,7 @@ def _norm_bus_label(bus: int | str) -> str:
 def _pick_bus_from_input_menu(app: Any, input_btn: Any, bus_label: str) -> str:
     """Open an Aux strip's input button menu, navigate into 'Bus' submenu, and select bus_label."""
     _close_open_menus(app)
-    _ax_thread(lambda: AS.AXUIElementPerformAction(input_btn, "AXPress"))
+    threading.Thread(target=lambda: AS.AXUIElementPerformAction(input_btn, "AXPress"), daemon=True).start()
     menu = _wait_open_menu(app, timeout=2.5, anchor_el=input_btn)
     if menu is None:
         raise RuntimeError("Aux input menu did not open.")
@@ -1008,7 +1008,7 @@ def _pick_bus_from_input_menu(app: Any, input_btn: Any, bus_label: str) -> str:
 
 def _pick_output_from_menu(app: Any, output_btn: Any, output: str) -> str:
     _close_open_menus(app)
-    _ax_thread(lambda: AS.AXUIElementPerformAction(output_btn, "AXPress"))
+    threading.Thread(target=lambda: AS.AXUIElementPerformAction(output_btn, "AXPress"), daemon=True).start()
     menu = _wait_open_menu(app, timeout=2.5, anchor_el=output_btn)
     if menu is None:
         raise RuntimeError("Aux output menu did not open.")
