@@ -156,7 +156,7 @@ def c_format(ctx: Ctx) -> None:
             ctx.note(f"format_{fmt}", {"channel_mode": got})
             check(fmt.lower() in got.lower(), f"channel format read-back {got!r} != {fmt}")
     finally:
-        if orig:
+        if orig and orig.lower() != seq[-1].lower():
             try:
                 ctx.call("set_channel_format", track=a, channel_format=orig)
             except Exception:

@@ -346,8 +346,8 @@ def close_menus(b: Any, menus: Iterable[Any] | None = None) -> int:
 @_log.traced("menu", "menu.open_popup")
 def open_popup(b: Any, control: Any, timeout: float = 2.0, allow_click: bool = True) -> tuple[Any, str]:
     """Open a control's popup menu. Returns (menu, method_used)."""
-    close_menus(b)
-    before = {id(m) for m in find_open_menus(b)}
+    rem = close_menus(b)
+    before = {id(m) for m in find_open_menus(b)} if rem else set()
 
     def poll(t: float) -> Any | None:
         deadline = time.monotonic() + t

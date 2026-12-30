@@ -405,6 +405,7 @@ def set_channel_format(track: str, channel_format: str) -> dict[str, Any]:
     if _norm(before) == _norm(target):
         return {
             "ok": True,
+            "verified": True,
             "track": resolved,
             "before": before,
             "after": before,
@@ -446,6 +447,7 @@ def set_channel_format(track: str, channel_format: str) -> dict[str, Any]:
 
     return {
         "ok": True,
+        "verified": True,
         "track": resolved,
         "before": before,
         "after": after,
