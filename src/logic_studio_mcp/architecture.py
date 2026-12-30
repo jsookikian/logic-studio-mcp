@@ -20,6 +20,7 @@ Tools:
 All operations use bounded PyObjC Accessibility (zero keystrokes) and reject Master.
 """
 from __future__ import annotations
+import threading
 
 from . import log as _log
 
@@ -482,7 +483,7 @@ def _parse_group_target(group: str | int | None) -> tuple[bool, int | None, str]
 
 def _read_group_from_menu(app: Any, grp_btn: Any) -> tuple[str | None, list[str]]:
     _close_open_menus(app)
-    _ax_thread(lambda: AS.AXUIElementPerformAction(grp_btn, "AXPress"))
+    threading.Thread(target=lambda: AS.AXUIElementPerformAction(grp_btn, "AXPress"), daemon=True).start()
     menu = _wait_open_menu(app, timeout=2.5, anchor_el=grp_btn)
     if menu is None:
         return None, []
@@ -511,8 +512,26 @@ def set_track_group(track: str, group: str | int | None) -> dict[str, Any]:
     if grp_btn is None:
         raise RuntimeError(f"'group' popup button not found on strip for {resolved!r}.")
 
+    cur_title = str(_attr(grp_btn, "AXTitle") or "")
+    ncur = _norm(cur_title)
+    already_set = False
+    if is_none and ncur in (_L("group, group"), _L("group")):
+        already_set = True
+    elif group_num is not None and (ncur == f"group, {group_num}" or ncur.startswith(f"group, {group_num} ") or f", {group_num}" in ncur):
+        already_set = True
+    if already_set:
+        label = "No Group" if is_none else f"Group {group_num}"
+        return {
+            "ok": True,
+            "track": resolved,
+            "before": label,
+            "after": label,
+            "group_title": cur_title,
+            "changed": False,
+        }
+
     _close_open_menus(app)
-    _ax_thread(lambda: AS.AXUIElementPerformAction(grp_btn, "AXPress"))
+    threading.Thread(target=lambda: AS.AXUIElementPerformAction(grp_btn, "AXPress"), daemon=True).start()
     menu = _wait_open_menu(app, timeout=2.5, anchor_el=grp_btn)
     if menu is None:
         raise RuntimeError(f"Group menu did not open for {resolved!r}.")
@@ -547,7 +566,7 @@ def set_track_group(track: str, group: str | int | None) -> dict[str, Any]:
             raise ValueError(
                 f"Group {group!r} not found in menu for {resolved!r}. Available: {available}"
             )
-        if _attr(chosen, "AXMenuItemMarkChar"):
+        if _attr(chosen, "AXMenuItemMarkChar") and already_set:
             _close_open_menus(app)
             return {
                 "ok": True,
