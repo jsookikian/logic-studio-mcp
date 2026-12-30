@@ -721,20 +721,49 @@ def _automation_view(b: Any, track: str, spec: dict[str, Any] | None) -> Iterato
 
 
 
+# Calibrated directly against Logic Pro 11.2.2 7-bit Volume Fader Automation Events (0..127)
+# vs live MCU 14-bit fader playback readback.
+_AEL_VOLUME_TABLE: tuple[tuple[int, float], ...] = (
+    (0, -96.0),
+    (1, -72.0),
+    (2, -60.0),
+    (5, -48.0),
+    (11, -36.0),
+    (22, -24.0),
+    (31, -18.0),
+    (44, -12.0),
+    (53, -9.0),
+    (63, -6.0),
+    (75, -3.0),
+    (84, -1.0),
+    (90, 0.0),
+    (98, 1.5),
+    (106, 3.0),
+    (127, 6.0),
+)
+
+
 def _db_to_fader(db: float) -> int:
-    if db >= 0.0:
-        return max(90, min(127, int(round(90.0 + (db / 6.0) * 37.0))))
-    if db >= -18.0:
-        return max(36, min(90, int(round(90.0 + db * 3.0))))
-    return max(0, min(36, int(round(36.0 * (1.0 + (db + 18.0) / 48.0)))))
+    if db <= _AEL_VOLUME_TABLE[0][1]:
+        return 0
+    if db >= _AEL_VOLUME_TABLE[-1][1]:
+        return 127
+    for (v0, d0), (v1, d1) in zip(_AEL_VOLUME_TABLE, _AEL_VOLUME_TABLE[1:]):
+        if d0 <= db <= d1:
+            if d1 == d0:
+                return v0
+            return max(0, min(127, int(round(v0 + (v1 - v0) * (db - d0) / (d1 - d0)))))
+    return 127
 
 
 def _fader_to_db(val: int) -> float:
-    if val >= 90:
-        return round((val - 90) * 6.0 / 37.0, 2)
-    if val >= 36:
-        return round((val - 90) / 3.0, 2)
-    return round(-18.0 - (36 - val) * 48.0 / 36.0, 2)
+    v = max(0, min(127, int(val)))
+    for (v0, d0), (v1, d1) in zip(_AEL_VOLUME_TABLE, _AEL_VOLUME_TABLE[1:]):
+        if v0 <= v <= v1:
+            if v1 == v0:
+                return round(d0, 2)
+            return round(d0 + (d1 - d0) * (v - v0) / (v1 - v0), 2)
+    return 6.0
 
 
 def _step_ael_slider(b: Any, slider: Any, target: int, refetch: Any = None) -> int:
@@ -818,7 +847,27 @@ def _cell_desc(b: Any, cell: Any) -> str:
     return ""
 
 
-def _parse_logic_ael_row(b: Any, tbl: Any, row: Any, columns: list[str]) -> dict[str, Any] | None:
+def _fast_first_desc(b: Any, cell: Any) -> str:
+    ch = b.children(cell)
+    if ch:
+        d = b.attr(ch[0], "AXDescription")
+        if isinstance(d, str) and d.strip():
+            return d.strip()
+        t = b.title(ch[0])
+        if isinstance(t, str) and t.strip():
+            return t.strip()
+    return _cell_desc(b, cell)
+
+
+def _fast_cell_slider(b: Any, cell: Any) -> Any | None:
+    ch = b.children(cell)
+    if len(ch) == 1 and b.role(ch[0]) == "AXSlider":
+        return ch[0]
+    sl = _row_sliders(b, cell)
+    return sl[0] if sl else None
+
+
+def _parse_logic_ael_row(b: Any, tbl: Any, row: Any, columns: list[str], *, read_only: bool = False) -> dict[str, Any] | None:
     """Parse Logic 11.2.2's AXSlider-based Automation Event List row."""
     cells = b.children(row)
     if len(cells) != len(columns):
@@ -828,27 +877,57 @@ def _parse_logic_ael_row(b: Any, tbl: Any, row: Any, columns: list[str]) -> dict
     val_cell = col_map.get("val") or col_map.get("value")
     if pos_cell is None or val_cell is None:
         return None
-    pos_sl = _row_sliders(b, pos_cell)
-    val_sl = _row_sliders(b, val_cell)
-    if not pos_sl and not val_sl:
-        # Off-screen rows don't materialize AXSlider children until selected
+    pos_ch = b.children(pos_cell)
+    val_ch = b.children(val_cell)
+    if not pos_ch and not val_ch:
+        # Off-screen rows materialize children when selected; check immediately before sleeping.
         b.set_attr(tbl, "AXSelectedRows", [row])
-        b.sleep(0.02)
         cells = b.children(row)
-        col_map = {c: cells[i] for i, c in enumerate(columns)}
-        pos_cell = col_map.get("position")
-        val_cell = col_map.get("val") or col_map.get("value")
-        pos_sl = _row_sliders(b, pos_cell) if pos_cell is not None else []
-        val_sl = _row_sliders(b, val_cell) if val_cell is not None else []
-    if len(pos_sl) < 4 or not val_sl:
+        if len(cells) == len(columns):
+            col_map = {c: cells[i] for i, c in enumerate(columns)}
+            pos_cell = col_map.get("position")
+            val_cell = col_map.get("val") or col_map.get("value")
+            pos_ch = b.children(pos_cell) if pos_cell is not None else []
+            val_ch = b.children(val_cell) if val_cell is not None else []
+        if not pos_ch and not val_ch:
+            b.sleep(0.015)
+            cells = b.children(row)
+            if len(cells) != len(columns):
+                return None
+            col_map = {c: cells[i] for i, c in enumerate(columns)}
+            pos_cell = col_map.get("position")
+            val_cell = col_map.get("val") or col_map.get("value")
+            pos_ch = b.children(pos_cell) if pos_cell is not None else []
+            val_ch = b.children(val_cell) if val_cell is not None else []
+
+    # Fast path for val slider (direct AXSlider child in Logic 11.2.2)
+    val_sl0 = val_ch[0] if (len(val_ch) == 1 and b.role(val_ch[0]) == "AXSlider") else _fast_cell_slider(b, val_cell)
+    if val_sl0 is None:
         return None
-    p = tuple(int(round(float(b.attr(s, "AXValue") or 0))) for s in pos_sl[:4])
+
+    # Fast path for position: in read_only mode, AXGroup's AXDescription holds "bar beat div tick "
+    p: tuple[int, int, int, int] | None = None
+    pos_sl: list[Any] = []
+    if read_only and pos_ch:
+        desc = b.attr(pos_ch[0], "AXDescription")
+        if isinstance(desc, str):
+            p = parse_position(desc)
+    if p is None:
+        if pos_ch and b.role(pos_ch[0]) == "AXGroup":
+            gch = b.children(pos_ch[0])
+            pos_sl = [c for c in gch if b.role(c) == "AXSlider"]
+        if len(pos_sl) < 4:
+            pos_sl = _row_sliders(b, pos_cell)
+        if len(pos_sl) < 4:
+            return None
+        p = tuple(int(round(float(b.attr(s, "AXValue") or 0))) for s in pos_sl[:4])  # type: ignore[assignment]
+
     num_cell = col_map.get("num")
-    num_sl = _row_sliders(b, num_cell) if num_cell is not None else []
-    num_val = int(round(float(b.attr(num_sl[0], "AXValue") or 0))) if num_sl else None
-    raw_val = int(round(float(b.attr(val_sl[0], "AXValue") or 0)))
-    status = _cell_desc(b, col_map["status"]) if "status" in col_map else ""
-    info = _cell_desc(b, col_map["length/info"]) if "length/info" in col_map else ""
+    num_sl0 = _fast_cell_slider(b, num_cell) if num_cell is not None else None
+    num_val = int(round(float(b.attr(num_sl0, "AXValue") or 0))) if num_sl0 is not None else None
+    raw_val = int(round(float(b.attr(val_sl0, "AXValue") or 0)))
+    status = _fast_first_desc(b, col_map["status"]) if "status" in col_map else ""
+    info = _fast_first_desc(b, col_map["length/info"]) if "length/info" in col_map else ""
     labels = [x for x in (status, info) if x]
     if status.lower() == "fader":
         if num_val == 7 and not any("volume" in x.lower() for x in labels):
@@ -871,14 +950,14 @@ def _parse_logic_ael_row(b: Any, tbl: Any, row: Any, columns: list[str]) -> dict
         "_row": row,
         "_table": tbl,
         "_pos_sliders": pos_sl[:4],
-        "_num_slider": num_sl[0] if num_sl else None,
-        "_val_slider": val_sl[0],
-        "_value_el": val_sl[0],
-        "_pos_el": pos_sl[0],
+        "_num_slider": num_sl0,
+        "_val_slider": val_sl0,
+        "_value_el": val_sl0,
+        "_pos_el": pos_sl[0] if pos_sl else pos_cell,
     }
 
 
-def _event_rows(b: Any, win: Any) -> list[dict[str, Any]]:
+def _event_rows(b: Any, win: Any, *, read_only: bool = False, max_bar: int | None = None) -> list[dict[str, Any]]:
     tbl = next((n for n in ui.walk(b, win, depth=5, budget=120) if b.role(n) in ("AXTable", "AXOutline")), None)
     if tbl is None:
         tbl = next((n for n in ui.walk(b, win, depth=7) if b.role(n) in ("AXTable", "AXOutline")), None)
@@ -891,8 +970,10 @@ def _event_rows(b: Any, win: Any) -> list[dict[str, Any]]:
         rows = [r for r in b.children(tbl) if b.role(r) == "AXRow"]
     out = []
     for row in rows:
-        logic_e = _parse_logic_ael_row(b, tbl, row, columns)
+        logic_e = _parse_logic_ael_row(b, tbl, row, columns, read_only=read_only)
         if logic_e is not None:
+            if max_bar is not None and logic_e["bar"] > max_bar:
+                break
             out.append(logic_e)
             continue
         cells = b.children(row)
@@ -936,9 +1017,9 @@ def _lane_points(b: Any, track: str) -> list[dict[str, Any]]:
     return out
 
 
-def _read_all(b: Any, view: dict[str, Any]) -> list[dict[str, Any]]:
+def _read_all(b: Any, view: dict[str, Any], *, read_only: bool = False) -> list[dict[str, Any]]:
     if view["window"] is not None:
-        return _event_rows(b, view["window"])
+        return _event_rows(b, view["window"], read_only=read_only)
     return _lane_points(b, view["track"])
 
 
@@ -980,8 +1061,34 @@ def read_automation_points(track_name: str, parameter: str = "volume", plugin: s
     if start_bar is not None and end_bar is not None and end_bar < start_bar:
         raise ValueError("end_bar must be >= start_bar")
     b = ui.connect()
+    # Fast AEL-only path when not inside automation_scope: opening the Automation Event List
+    # does not require closing Mixer/Editors, toggling Automation View, or switching track lanes.
+    if _AUTO_SCOPE.get() is None:
+        from .preconditions import Preconditions, ensure_preconditions
+        with ensure_preconditions(
+            Preconditions(
+                transport_stopped=True,
+                focus_main_window=True,
+                selected_tracks=track_name,
+                preserve_windows=True,
+            )
+        ):
+            old_win = _automation_window(b)
+            win = old_win if old_win is not None else _open_event_list(b, track_name)
+            if win is not None:
+                try:
+                    everything = _event_rows(b, win, read_only=True, max_bar=end_bar)
+                finally:
+                    if old_win is None:
+                        ui.close_aux_window(b, win)
+                pts = [e for e in everything if point_matches(e, spec)]
+                pts = [e for e in pts if (start_bar is None or e["bar"] >= start_bar) and (end_bar is None or e["bar"] <= end_bar)]
+                return {"ok": True, "available": True, "track": track_name, "parameter": spec,
+                        "source": "automation_event_list", "count": len(pts), "points": [_pub(e) for e in pts],
+                        "other_parameter_points": [_pub(e) for e in everything if not point_matches(e, spec)],
+                        "note": None, "live_verified": False}
     with _automation_view(b, track_name, spec) as view:
-        everything = _read_all(b, view)
+        everything = _read_all(b, view, read_only=True)
         pts = [e for e in everything if point_matches(e, spec)]
         pts = [e for e in pts if (start_bar is None or e["bar"] >= start_bar) and (end_bar is None or e["bar"] <= end_bar)]
         available = view["window"] is not None or bool(everything)

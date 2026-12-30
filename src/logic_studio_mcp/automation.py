@@ -387,6 +387,10 @@ def write_fader_ride(
         mcu.transport("play")
         t0 = time.monotonic()
         mcu._send(bytes([0x90, touch_note, 0x7F]))
+        # Send the initial endpoint immediately on touch so the start level is captured cleanly.
+        raw0 = mcu.fader_table.db_to_raw(sorted_pts[0][1])
+        mcu._send(bytes([0xE0 | idx, raw0 & 0x7F, (raw0 >> 7) & 0x7F]))
+        updates_sent += 1
         while True:
             elapsed = time.monotonic() - t0
             if elapsed >= total_dur:
@@ -407,7 +411,12 @@ def write_fader_ride(
             raw = mcu.fader_table.db_to_raw(db)
             mcu._send(bytes([0xE0 | idx, raw & 0x7F, (raw >> 7) & 0x7F]))
             updates_sent += 1
-            time.sleep(0.033)
+            time.sleep(0.045)
+        # Ensure the final endpoint is written before releasing fader touch.
+        raw_end = mcu.fader_table.db_to_raw(sorted_pts[-1][1])
+        mcu._send(bytes([0xE0 | idx, raw_end & 0x7F, (raw_end >> 7) & 0x7F]))
+        updates_sent += 1
+        time.sleep(0.04)
     finally:
         try:
             mcu._send(bytes([0x90, touch_note, 0x00]))
@@ -612,20 +621,24 @@ def write_send_ride(
 
 
 def _send_open_ael_keystroke() -> None:
-    """Safe keystroke fallback (Ctrl+Cmd+E) for Logic's Track Automation Event List."""
+    """Shortcut (Ctrl+Cmd+E) for Logic's Track Automation Event List."""
     import AppKit
     import Quartz as _Q
-    for app in AppKit.NSWorkspace.sharedWorkspace().runningApplications():
-        if app.bundleIdentifier() == "com.apple.logic10":
-            app.activateWithOptions_(AppKit.NSApplicationActivateIgnoringOtherApps)
-            break
-    time.sleep(0.15)
+    ws = AppKit.NSWorkspace.sharedWorkspace()
+    front = ws.frontmostApplication()
+    already_front = front is not None and front.bundleIdentifier() == "com.apple.logic10"
+    if not already_front:
+        for app in ws.runningApplications():
+            if app.bundleIdentifier() == "com.apple.logic10":
+                app.activateWithOptions_(AppKit.NSApplicationActivateIgnoringOtherApps)
+                break
+        time.sleep(0.08)
     flags = _Q.kCGEventFlagMaskControl | _Q.kCGEventFlagMaskCommand
     for down in (True, False):
         ev = _Q.CGEventCreateKeyboardEvent(None, 14, down)  # 'e'
         _Q.CGEventSetFlags(ev, flags)
         _Q.CGEventPost(_Q.kCGHIDEventTap, ev)
-        time.sleep(0.04)
+        time.sleep(0.02)
 
 
 def _find_automation_event_list_window() -> dict[str, Any]:
@@ -653,11 +666,11 @@ def open_automation_event_list() -> dict[str, Any]:
     from .routes import RouteResult, dispatch_route
 
     def _verify_after() -> dict[str, Any]:
-        for _ in range(25):
+        for _ in range(40):
             st = _find_automation_event_list_window()
             if st.get("verified"):
                 return st
-            time.sleep(0.04)
+            time.sleep(0.02)
         return _find_automation_event_list_window()
 
     def _via_keycmd() -> RouteResult:

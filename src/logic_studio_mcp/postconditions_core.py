@@ -572,8 +572,11 @@ def check(name: str, kw: dict[str, Any], result: Any, before: dict[str, Any] | N
                         got is not None, got is not None and got is (not want), t0)
 
     if name == "write_fader_ride":
-        # Read the written volume automation points in [start_bar, end_bar] via the Automation Event List.
+        # Read the written volume automation points in [start_bar, end_bar] via the Automation Event List
+        # and verify actual levels match the requested ride endpoints/range within tolerance.
         sb, eb = kw.get("start_bar"), kw.get("end_bar")
+        req_pts = kw.get("points") or []
+        tol_db = 1.5
         try:
             from .automation_ext import read_automation_points
             r = read_automation_points(
@@ -584,14 +587,92 @@ def check(name: str, kw: dict[str, Any], result: Any, before: dict[str, Any] | N
             )
             if isinstance(r, dict) and r.get("ok") is True:
                 pts = r.get("points") or []
+                # Filter to the exact ride bar window [sb - 0.05, eb + 0.15] so pre-existing points
+                # later in bar eb (e.g. 2 4 4 180 for a ride ending at bar 2.0) don't pollute the check.
+                sb_f = float(sb) if sb is not None else None
+                eb_f = float(eb) if eb is not None else None
+                win_pts: list[dict[str, Any]] = []
+                parsed_dbs: list[float] = []
+                for pt in pts:
+                    try:
+                        b_num = float(pt.get("bar", 0))
+                        beat = float(pt.get("beat", 1))
+                        div = float(pt.get("div", 1))
+                        tick = float(pt.get("tick", 1))
+                        frac_bar = b_num + (beat - 1.0) / 4.0 + (div - 1.0) / 16.0 + (tick - 1.0) / 3840.0
+                        if sb_f is not None and frac_bar < sb_f - 0.05:
+                            continue
+                        if eb_f is not None and frac_bar > eb_f + 0.08:
+                            continue
+                        val_f = float(pt["value"])
+                    except (KeyError, TypeError, ValueError):
+                        continue
+                    win_pts.append(pt)
+                    parsed_dbs.append(val_f)
+                pts = win_pts
+                sorted_req = sorted(
+                    [(float(p["bar"]), float(p["db"])) for p in req_pts if "bar" in p and "db" in p],
+                    key=lambda x: x[0],
+                )
+                if not parsed_dbs:
+                    return _verdict(
+                        name,
+                        f">= 1 volume automation point in bars {sb}..{eb}",
+                        {"count": len(pts), "parsed_count": 0},
+                        "automation_event_list_ax",
+                        True,
+                        False,
+                        t0,
+                        note="No readable volume points in ride range",
+                    )
+                if not sorted_req:
+                    return _verdict(
+                        name,
+                        f">= 1 volume automation point in bars {sb}..{eb}",
+                        {"count": len(pts), "sample": pts[:4]},
+                        "automation_event_list_ax",
+                        True,
+                        True,
+                        t0,
+                    )
+                req_start = sorted_req[0][1]
+                req_end = sorted_req[-1][1]
+                req_min = min(d for _, d in sorted_req)
+                req_max = max(d for _, d in sorted_req)
+                # Touch mode writes a pre-ride baseline anchor at start_bar before fader touch engages (~50-100ms).
+                # Trim leading baseline points when a subsequent point matches req_start better.
+                ride_dbs = list(parsed_dbs)
+                trimmed = 0
+                while trimmed < 3 and len(ride_dbs) >= 2 and abs(ride_dbs[0] - req_start) > tol_db and any(abs(x - req_start) <= tol_db for x in ride_dbs[1:4]):
+                    ride_dbs.pop(0)
+                    trimmed += 1
+                act_start = ride_dbs[0]
+                act_end = ride_dbs[-1]
+                act_min = min(ride_dbs)
+                act_max = max(ride_dbs)
+                start_err = round(abs(act_start - req_start), 2)
+                end_err = round(abs(act_end - req_end), 2)
+                min_err = round(abs(act_min - req_min), 2)
+                max_err = round(abs(act_max - req_max), 2)
+                level_ok = (start_err <= tol_db and end_err <= tol_db and min_err <= tol_db and max_err <= tol_db)
                 return _verdict(
                     name,
-                    f">= 1 volume automation point in bars {sb}..{eb}",
-                    {"count": len(pts), "sample": pts[:4]},
+                    {"start_db": req_start, "end_db": req_end, "min_db": req_min, "max_db": req_max, "tol_db": tol_db},
+                    {
+                        "count": len(pts),
+                        "actual_start_db": act_start,
+                        "actual_end_db": act_end,
+                        "actual_min_db": act_min,
+                        "actual_max_db": act_max,
+                        "start_err_db": start_err,
+                        "end_err_db": end_err,
+                        "sample": pts[:3] + (pts[-2:] if len(pts) > 3 else []),
+                    },
                     "automation_event_list_ax",
                     True,
-                    len(pts) >= 1,
+                    level_ok,
                     t0,
+                    note=None if level_ok else f"Ride levels outside +/-{tol_db} dB tolerance (start_err={start_err}, end_err={end_err}, min_err={min_err}, max_err={max_err})",
                 )
             return _verdict(name, f"volume automation points in bars {sb}..{eb}", None,
                             "automation_event_list_ax", False, False, t0,
