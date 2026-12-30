@@ -96,6 +96,35 @@ def capture_windows_and_ax() -> tuple[list[dict[str, Any]], dict[str, Any]]:
         err_fw, fw = AS.AXUIElementCopyAttributeValue(app, "AXFocusedWindow", None)
         if err_fw == 0 and fw is not None:
             snapshot["focused_window"] = _ax_tree(fw, max_depth=2, max_children=20)
+            # Targeted subtrees: track headers + inspector strips (so ax_snapshot.json includes them)
+            def _gattr(e, k):
+                er, v = AS.AXUIElementCopyAttributeValue(e, k, None)
+                return v if er == 0 else None
+            _th, _in = [], []
+            _st, _vis = [(fw, 0)], 0
+            while _st and _vis < 2500:
+                _el, _d = _st.pop()
+                _vis += 1
+                _r = str(_gattr(_el, "AXRole") or "")
+                _desc = str(_gattr(_el, "AXDescription") or "")
+                if _r == "AXLayoutArea" and "track" in _desc.lower() and "header" in _desc.lower():
+                    for _it in (_gattr(_el, "AXChildren") or [])[:30]:
+                        _th.append({"name": str(_gattr(_it, "AXDescription") or _gattr(_it, "AXTitle") or ""), "selected": bool(_gattr(_it, "AXSelected")), "role": str(_gattr(_it, "AXRole") or "")})
+                    continue
+                if _r == "AXGroup" and _desc == "Inspector":
+                    _ist = [(_el, 0)]
+                    while _ist:
+                        _ie, _id = _ist.pop()
+                        if str(_gattr(_ie, "AXRole") or "") == "AXLayoutItem":
+                            _in.append({"name": str(_gattr(_ie, "AXDescription") or ""), "role": "AXLayoutItem"})
+                            continue
+                        if _id < 6:
+                            _ist.extend((_k, _id + 1) for _k in (_gattr(_ie, "AXChildren") or []))
+                    continue
+                if _d < 7:
+                    _st.extend((_k, _d + 1) for _k in (_gattr(_el, "AXChildren") or []))
+            snapshot["track_headers"] = _th
+            snapshot["inspector_strips"] = _in
         err_fe, fe = AS.AXUIElementCopyAttributeValue(app, "AXFocusedUIElement", None)
         if err_fe == 0 and fe is not None:
             snapshot["focused_element"] = _ax_tree(fe, max_depth=2, max_children=15)
