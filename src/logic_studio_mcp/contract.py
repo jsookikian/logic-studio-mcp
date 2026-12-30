@@ -30,5 +30,9 @@ def register_mcp_tools(mcp: Any) -> None:
             """Read a saved .logicx package from disk without opening Logic: tempo, sample rate, time signature, key, track count, audio files with durations, alternatives, backups and autosaves. Reports what is and is not parseable. Never writes."""
             return _offline(path=path, alternative=alternative)
 
+    from . import log
+
+    log.register_mcp_tools(mcp)
     register_resources(mcp)
     apply_outcome_contract(mcp)
+    log.apply_logging(mcp)

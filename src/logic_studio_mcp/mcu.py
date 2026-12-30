@@ -1,6 +1,8 @@
 """Clean Mackie Control Universal (MCU) MIDI engine for Logic Pro 11.2.2."""
 from __future__ import annotations
 
+from . import log as _log
+
 import json
 import math
 import threading
@@ -185,6 +187,7 @@ class LogicMcu:
                 self._midi_out = None
             self._connected = False
 
+    @_log.traced("mcu", "mcu.send", args=(0,), method=True)
     def _send(self, data: bytes) -> None:
         if self._midi_out is not None:
             self._midi_out.send_message(list(data))
@@ -194,6 +197,7 @@ class LogicMcu:
         time.sleep(hold_s)
         self._send(bytes([0x90, note, 0x00]))
 
+    @_log.traced("mcu", "mcu.feedback", args=(0,), method=True, feedback=True)
     def _on_midi(self, event: tuple[list[int], float], _data: Any = None) -> None:
         msg, _delta = event
         if not msg:

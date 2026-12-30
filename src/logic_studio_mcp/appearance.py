@@ -15,6 +15,8 @@ Findings on Logic Pro 11.2.2 (verified live):
 """
 from __future__ import annotations
 
+from . import log as _log
+
 from . import locale_strings as _locale
 
 from .locale_strings import ui as _L, read_ax as _locale_ax
@@ -213,7 +215,7 @@ class _Shot:
         tmp = tempfile.mkdtemp(prefix="logic-appearance-")
         for i in range(1, 4):
             paths.append(f"{tmp}/d{i}.png")
-        subprocess.run(["screencapture", "-x", *paths], capture_output=True, timeout=15)
+        _log.subprocess_run(["screencapture", "-x", *paths], capture_output=True, timeout=15)
         self.displays = []
         # Map screenshots to displays using NSScreen frames (points).
         from AppKit import NSScreen

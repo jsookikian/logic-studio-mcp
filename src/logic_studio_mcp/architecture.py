@@ -21,6 +21,8 @@ All operations use bounded PyObjC Accessibility (zero keystrokes) and reject Mas
 """
 from __future__ import annotations
 
+from . import log as _log
+
 from . import locale_strings as _locale
 
 from .locale_strings import ui as _L
@@ -263,6 +265,7 @@ def _select_headers(app: Any, track_names: list[str]) -> list[str]:
 
 
 
+@_log.traced("menu", "menu.press_app_item", args=(1, 2))
 def _press_app_menu_item(app: Any, menu_name: str, item_name: str, *, prefix: bool = False) -> str:
     """Open top-level app menu (triggering Cocoa menuNeedsUpdate:), verify enabled, and press item."""
     mb = _attr(app, "AXMenuBar")

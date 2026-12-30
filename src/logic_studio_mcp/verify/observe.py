@@ -6,6 +6,8 @@ imported and unit-tested offline on any platform.
 """
 from __future__ import annotations
 
+from .. import log as _log
+
 import plistlib
 import subprocess
 from pathlib import Path
@@ -218,7 +220,7 @@ def project_data_mtime(project: str | Path) -> float:
 
 def logic_version() -> str | None:
     try:
-        out = subprocess.run(
+        out = _log.subprocess_run(
             ["defaults", "read", "/Applications/Logic Pro.app/Contents/Info", "CFBundleShortVersionString"],
             capture_output=True, text=True, timeout=5,
         )

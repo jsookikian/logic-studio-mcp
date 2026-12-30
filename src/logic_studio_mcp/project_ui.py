@@ -1,6 +1,8 @@
 """Shared bounded Accessibility helpers for global, automation, mastering and recording tools."""
 from __future__ import annotations
 
+from . import log as _log
+
 import math
 import re
 import time
@@ -375,6 +377,7 @@ def menu_state(b: Any, paths: Sequence[Sequence[str]]) -> dict[str, Any] | None:
     return None
 
 
+@_log.traced("menu", "menu.press", args=(1,))
 def press_menu(b: Any, paths: Sequence[Sequence[str]]) -> str:
     for p in paths:
         with menu(b, p) as it:
@@ -415,6 +418,7 @@ def dialogs(b: Any) -> list[Any]:
     return out
 
 
+@_log.traced("ax", "ax.wait_for", none_timeout=True)
 def wait_for(b: Any, fn: Any, timeout: float = 3.0) -> Any:
     end = time.monotonic() + timeout
     while True:

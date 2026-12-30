@@ -19,6 +19,8 @@ Route order is configurable via ~/.config/logic-studio-mcp/config.toml
 """
 from __future__ import annotations
 
+from . import log as _log
+
 import json
 import os
 from dataclasses import dataclass, field
@@ -154,6 +156,7 @@ def dispatch_route(
         if fn is None:
             continue
         res = fn()
+        _log.route_attempt(operation, attempted, route_name, res)
         attempted.append(
             {
                 "route": route_name,
