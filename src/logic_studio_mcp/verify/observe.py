@@ -193,14 +193,7 @@ def mcu_channel_for(track: str) -> int | None:
     found = _match(st)
     if found is not None:
         return found
-    # Fast path: try 1 bank left, 1 bank right, then Audio Tracks view (0x40)
-    for fn in (lambda: m.bank_channels("left"), lambda: m.bank_channels("right"), lambda: m._send_button(0x40)):
-        fn()
-        _time.sleep(0.2)
-        st = mcu_state(0.1)
-        found = _match(st)
-        if found is not None:
-            return found
+    # Instant check only (do not spend 6s banking MCU when Inspector AX handles any track)
     return None
 
 
