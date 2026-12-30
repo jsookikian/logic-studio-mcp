@@ -361,6 +361,7 @@ class McuDaemonServer:
         self._started_at = time.monotonic()
         self._port: CoreMidiVirtualPort | None = None
         self._sock: socket.socket | None = None
+        self._osc: Any = None
 
     def _on_midi(self, raw: bytes) -> None:
         with self._lock:
@@ -369,6 +370,12 @@ class McuDaemonServer:
             self._port.send(reply)
 
     def _cleanup(self) -> None:
+        if self._osc is not None:
+            try:
+                self._osc.stop(stop_advert_if_logic_closed=True)
+            except Exception:
+                pass
+            self._osc = None
         if self._port is not None:
             try:
                 self._port.close()
@@ -391,6 +398,31 @@ class McuDaemonServer:
                 self.pid_path.unlink()
         except OSError:
             pass
+
+    def _ensure_osc(self, *, advertise: bool = True) -> Any:
+        if self._osc is None:
+            from .osc_surface import UDPOSCSurface, _osc_config
+            cfg = _osc_config()
+            self._osc = UDPOSCSurface(
+                port=cfg["port"],
+                logic_port=cfg["logic_port"],
+                service_name=cfg["service_name"],
+                proxy_host=cfg["proxy_host"],
+            )
+        if not self._osc.status_dict().get("running"):
+            self._osc.start(advertise=advertise)
+        return self._osc
+
+    @staticmethod
+    def _ser_echo(e: Any) -> dict[str, Any] | None:
+        if e is None:
+            return None
+        return {
+            "address": e.address,
+            "arguments": list(e.arguments),
+            "received_at": float(e.received_at),
+            "sequence": int(e.sequence),
+        }
 
     def _handle_request(self, req: dict[str, Any]) -> dict[str, Any]:
         cmd = str(req.get("cmd") or "")
@@ -425,6 +457,48 @@ class McuDaemonServer:
                 time.sleep(0.04)
             with self._lock:
                 return {"ok": True, "synced": bool(self.state.lcd_rows()[0].strip()), "state": self.state.to_dict()}
+        if cmd == "osc_start":
+            surf = self._ensure_osc(advertise=bool(req.get("advertise", True)))
+            return {"ok": True, "status": surf.status_dict()}
+        if cmd == "osc_status":
+            if self._osc is None:
+                return {"ok": True, "status": {"running": False, "connected": False, "hosted_in_daemon": True}}
+            st_o = self._osc.status_dict()
+            st_o["hosted_in_daemon"] = True
+            return {"ok": True, "status": st_o}
+        if cmd == "osc_send":
+            surf = self._ensure_osc(advertise=True)
+            sent = surf.send(str(req.get("address") or ""), list(req.get("arguments") or []))
+            return {"ok": True, "sent": bool(sent)}
+        if cmd == "osc_sequence":
+            if self._osc is None:
+                return {"ok": True, "sequence": 0}
+            return {"ok": True, "sequence": int(self._osc.sequence())}
+        if cmd == "osc_latest":
+            if self._osc is None:
+                return {"ok": True, "echo": None}
+            return {"ok": True, "echo": self._ser_echo(self._osc.latest(str(req.get("address") or "")))}
+        if cmd == "osc_wait_for_echo":
+            surf = self._ensure_osc(advertise=True)
+            e = surf.wait_for_echo(
+                str(req.get("address") or ""),
+                int(req.get("after_seq", 0)),
+                timeout_s=float(req.get("timeout_s", 1.5)),
+            )
+            return {"ok": True, "echo": self._ser_echo(e)}
+        if cmd == "osc_wait_quiet":
+            surf = self._ensure_osc(advertise=True)
+            seq = surf.wait_quiet(
+                int(req.get("after_seq", 0)),
+                quiet_s=float(req.get("quiet_s", 0.15)),
+                max_wait_s=float(req.get("max_wait_s", 1.0)),
+            )
+            return {"ok": True, "sequence": int(seq)}
+        if cmd == "osc_snapshot_cache":
+            if self._osc is None:
+                return {"ok": True, "cache": {}}
+            snap = self._osc.snapshot_cache()
+            return {"ok": True, "cache": {k: self._ser_echo(v) for k, v in snap.items()}}
         if cmd == "shutdown":
             self._stop.set()
             return {"ok": True, "stopping": True}
@@ -476,6 +550,12 @@ class McuDaemonServer:
             self._sock.listen(16)
             self._sock.settimeout(0.25)
             self.pid_path.write_text(str(os.getpid()), encoding="utf-8")
+            try:
+                from .osc_surface import _osc_config
+                if _osc_config().get("enabled"):
+                    self._ensure_osc(advertise=True)
+            except Exception:
+                pass
 
             while not self._stop.is_set():
                 try:
@@ -784,6 +864,7 @@ def recover_connections(auto_fix: bool = True) -> dict[str, Any]:
         surf_info = osc_info.get("surface") if isinstance(osc_info.get("surface"), dict) else {}
         osc_running = bool(surf_info.get("running") or osc_info.get("running") or osc_info.get("active"))
         if auto_fix and logic_running and not osc_running and osc_info.get("enabled"):
+            daemon_rpc({"cmd": "osc_start", "advertise": True})
             ctrl = osc_surface.get_live_controller(auto_start=True)
             osc_info = osc_surface.osc_surface_status()
             surf_info = osc_info.get("surface") if isinstance(osc_info.get("surface"), dict) else {}

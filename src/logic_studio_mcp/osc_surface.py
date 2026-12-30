@@ -1537,24 +1537,109 @@ class TouchOSCController:
 # Runtime singleton & Setup / Status / Teardown MCP tools
 # ---------------------------------------------------------------------------
 
+
+
+class DaemonOSCSurfaceProxy:
+    """IPC client proxy talking to the persistent UDPOSCSurface hosted in mcu_daemon."""
+
+    @staticmethod
+    def _deser_echo(d: dict[str, Any] | None) -> OSCEcho | None:
+        if not d:
+            return None
+        return OSCEcho(
+            address=str(d["address"]),
+            arguments=tuple(d.get("arguments") or ()),
+            received_at=float(d.get("received_at", 0.0)),
+            sequence=int(d.get("sequence", 0)),
+        )
+
+    def start(self, *, advertise: bool = True) -> dict[str, Any]:
+        from .mcu_daemon import daemon_rpc, ensure_daemon_running
+        ensure_daemon_running()
+        resp = daemon_rpc({"cmd": "osc_start", "advertise": advertise})
+        return dict(resp.get("status") or {})
+
+    def stop(self, *, stop_advert_if_logic_closed: bool = True) -> None:
+        # Client disconnect is a clean no-op: never drop Logic's side or withdraw Bonjour advert.
+        return None
+
+    def status_dict(self) -> dict[str, Any]:
+        from .mcu_daemon import daemon_rpc, daemon_status
+        if not daemon_status().get("running"):
+            return {"running": False, "connected": False, "hosted_in_daemon": True}
+        resp = daemon_rpc({"cmd": "osc_status"})
+        return dict(resp.get("status") or {"running": False, "connected": False})
+
+    def is_connected(self) -> bool:
+        st = self.status_dict()
+        return bool(st.get("connected") or st.get("running"))
+
+    def send(self, address: str, arguments: list[Any] | tuple[Any, ...] = ()) -> bool:
+        from .mcu_daemon import daemon_rpc
+        resp = daemon_rpc({"cmd": "osc_send", "address": address, "arguments": list(arguments)})
+        return bool(resp.get("sent"))
+
+    def sequence(self) -> int:
+        from .mcu_daemon import daemon_rpc
+        return int(daemon_rpc({"cmd": "osc_sequence"}).get("sequence", 0))
+
+    def latest(self, address: str) -> OSCEcho | None:
+        from .mcu_daemon import daemon_rpc
+        return self._deser_echo(daemon_rpc({"cmd": "osc_latest", "address": address}).get("echo"))
+
+    def wait_for_echo(self, address: str, after_seq: int, timeout_s: float = DEFAULT_ECHO_TIMEOUT_S) -> OSCEcho | None:
+        from .mcu_daemon import daemon_rpc
+        resp = daemon_rpc(
+            {"cmd": "osc_wait_for_echo", "address": address, "after_seq": int(after_seq), "timeout_s": float(timeout_s)},
+            timeout_s=max(4.0, float(timeout_s) + 2.5),
+        )
+        return self._deser_echo(resp.get("echo"))
+
+    def wait_quiet(self, after_seq: int, quiet_s: float = DEFAULT_QUIET_WINDOW_S, max_wait_s: float = DEFAULT_QUIET_MAX_S) -> int:
+        from .mcu_daemon import daemon_rpc
+        resp = daemon_rpc(
+            {"cmd": "osc_wait_quiet", "after_seq": int(after_seq), "quiet_s": float(quiet_s), "max_wait_s": float(max_wait_s)},
+            timeout_s=max(4.0, float(max_wait_s) + 2.5),
+        )
+        return int(resp.get("sequence", after_seq))
+
+    def snapshot_cache(self) -> dict[str, OSCEcho]:
+        from .mcu_daemon import daemon_rpc
+        raw = daemon_rpc({"cmd": "osc_snapshot_cache"}).get("cache") or {}
+        out: dict[str, OSCEcho] = {}
+        for k, v in raw.items():
+            e = self._deser_echo(v)
+            if e is not None:
+                out[k] = e
+        return out
+
+
 def get_live_controller(*, auto_start: bool = True) -> TouchOSCController | None:
-    """Return a TouchOSCController backed by the process-lifetime UDP surface if enabled."""
+    """Return a TouchOSCController backed by the persistent daemon-hosted UDP OSC surface."""
     cfg = _osc_config()
     if not cfg["enabled"]:
         return None
-    surf: UDPOSCSurface = _runtime.get_osc_surface(
-        lambda: UDPOSCSurface(
-            port=cfg["port"],
-            logic_port=cfg["logic_port"],
-            service_name=cfg["service_name"],
-            proxy_host=cfg["proxy_host"],
+    if os.environ.get("LOGIC_MCP_OSC_DIRECT", "").strip().lower() in ("1", "true", "yes"):
+        surf: UDPOSCSurface = _runtime.get_osc_surface(
+            lambda: UDPOSCSurface(
+                port=cfg["port"],
+                logic_port=cfg["logic_port"],
+                service_name=cfg["service_name"],
+                proxy_host=cfg["proxy_host"],
+            )
         )
-    )
-    if auto_start and not surf.status_dict()["running"]:
-        surf.start(advertise=True)
-    if not surf.status_dict()["running"]:
+        if auto_start and not surf.status_dict()["running"]:
+            surf.start(advertise=True)
+        if not surf.status_dict()["running"]:
+            return None
+        return TouchOSCController(surf)
+    proxy = DaemonOSCSurfaceProxy()
+    st = proxy.status_dict()
+    if auto_start and not st.get("running"):
+        st = proxy.start(advertise=True)
+    if not st.get("running"):
         return None
-    return TouchOSCController(surf)
+    return TouchOSCController(proxy)
 
 
 def osc_surface_status(*, config_dir: Path | None = None) -> dict[str, Any]:
