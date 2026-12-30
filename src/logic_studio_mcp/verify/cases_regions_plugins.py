@@ -208,7 +208,7 @@ def c_list_plugins(ctx: Ctx) -> None:
         _remove_named(ctx, a, PLUGIN)
 
 
-@case("remove_plugin", order=43, requires=("tracks",))
+@case("remove_plugin", order=43, requires=("tracks",), depends_on=("insert_plugin",))
 def c_remove(ctx: Ctx) -> None:
     a = ctx.track_a
     _ensure_plugin(ctx, a)
@@ -223,7 +223,7 @@ def c_remove(ctx: Ctx) -> None:
     check(len(after) == len(before) - 1, f"plugin count {len(before)} -> {len(after)}")
 
 
-@case("open_plugin", order=43, requires=("tracks",))
+@case("open_plugin", order=43, requires=("tracks",), depends_on=("insert_plugin",))
 def c_open_plugin(ctx: Ctx) -> None:
     a = ctx.track_a
     _ensure_plugin(ctx, a)
@@ -243,7 +243,7 @@ def c_open_plugin(ctx: Ctx) -> None:
         _remove_named(ctx, a, PLUGIN)
 
 
-@case("close_plugin_windows", order=44, requires=("tracks",))
+@case("close_plugin_windows", order=44, requires=("tracks",), depends_on=("insert_plugin",))
 def c_close_windows(ctx: Ctx) -> None:
     a = ctx.track_a
     _ensure_plugin(ctx, a)
@@ -267,7 +267,7 @@ def _params(ctx: Ctx, track: str) -> list[dict[str, Any]]:
     return [p for p in ps if isinstance(p, dict)]
 
 
-@case("get_plugin_params", order=44, requires=("tracks",))
+@case("get_plugin_params", order=44, requires=("tracks",), depends_on=("insert_plugin",))
 def c_get_params(ctx: Ctx) -> None:
     a = ctx.track_a
     _ensure_plugin(ctx, a)
@@ -295,7 +295,7 @@ def _param_value(ps: list[dict[str, Any]], name: str) -> Any:
     return None
 
 
-@case("set_plugin_param", order=45, requires=("tracks",))
+@case("set_plugin_param", order=45, requires=("tracks",), depends_on=("insert_plugin",))
 def c_set_param(ctx: Ctx) -> None:
     a = ctx.track_a
     _ensure_plugin(ctx, a)
@@ -329,7 +329,7 @@ def _bypass_states(track: str) -> list[Any]:
     return [p.get("bypassed") if isinstance(p, dict) else None for p in plugs]
 
 
-@case("toggle_plugin_bypass", order=45, requires=("tracks",))
+@case("toggle_plugin_bypass", order=45, requires=("tracks",), depends_on=("insert_plugin",))
 def c_bypass(ctx: Ctx) -> None:
     a = ctx.track_a
     _ensure_plugin(ctx, a)
@@ -349,7 +349,7 @@ def c_bypass(ctx: Ctx) -> None:
         _remove_named(ctx, a, PLUGIN)
 
 
-@case("reorder_plugin", order=46, requires=("tracks",))
+@case("reorder_plugin", order=46, requires=("tracks",), depends_on=("insert_plugin",))
 def c_reorder(ctx: Ctx) -> None:
     a = ctx.track_a
     _ensure_plugin(ctx, a, "Channel EQ")
@@ -368,7 +368,7 @@ def c_reorder(ctx: Ctx) -> None:
         _remove_named(ctx, a, "Compressor")
 
 
-@case("set_plugin_sidechain", order=46, requires=("tracks",))
+@case("set_plugin_sidechain", order=46, requires=("tracks",), depends_on=("insert_plugin",))
 def c_sidechain(ctx: Ctx) -> None:
     a, b = ctx.track_a, ctx.track_b
     _ensure_plugin(ctx, a, "Compressor")
@@ -453,7 +453,7 @@ def c_add_send(ctx: Ctx) -> None:
         _clear_sends(ctx, a)
 
 
-@case("list_track_sends", order=42, requires=("tracks",))
+@case("list_track_sends", order=42, requires=("tracks",), depends_on=("add_track_send",))
 def c_list_sends(ctx: Ctx) -> None:
     a = ctx.track_a
     _ensure_send(ctx, a)
@@ -468,7 +468,7 @@ def c_list_sends(ctx: Ctx) -> None:
         _clear_sends(ctx, a)
 
 
-@case("remove_track_send", order=43, requires=("tracks",))
+@case("remove_track_send", order=43, requires=("tracks",), depends_on=("add_track_send",))
 def c_remove_send(ctx: Ctx) -> None:
     a = ctx.track_a
     _ensure_send(ctx, a)
@@ -489,7 +489,7 @@ def _send_db(s: list[dict[str, Any]]) -> float | None:
     return None
 
 
-@case("set_send_level", order=44, requires=("tracks",))
+@case("set_send_level", order=44, requires=("tracks",), depends_on=("add_track_send",))
 def c_send_level(ctx: Ctx) -> None:
     a = ctx.track_a
     _ensure_send(ctx, a)
@@ -505,7 +505,7 @@ def c_send_level(ctx: Ctx) -> None:
         _clear_sends(ctx, a)
 
 
-@case("toggle_send_bypass", order=44, requires=("tracks",))
+@case("toggle_send_bypass", order=44, requires=("tracks",), depends_on=("add_track_send",))
 def c_send_bypass(ctx: Ctx) -> None:
     a = ctx.track_a
     _ensure_send(ctx, a)
@@ -521,7 +521,7 @@ def c_send_bypass(ctx: Ctx) -> None:
         _clear_sends(ctx, a)
 
 
-@case("set_send_destination", order=45, requires=("tracks",), destructive=True, changes_io=True)
+@case("set_send_destination", order=45, requires=("tracks",), destructive=True, changes_io=True, depends_on=("add_track_send",))
 def c_send_dest(ctx: Ctx) -> None:
     a = ctx.track_a
     _ensure_send(ctx, a, "Bus 4")
@@ -540,7 +540,7 @@ def c_send_dest(ctx: Ctx) -> None:
         _clear_sends(ctx, a)
 
 
-@case("set_send_position", order=45, requires=("tracks",))
+@case("set_send_position", order=45, requires=("tracks",), depends_on=("add_track_send",))
 def c_send_pos(ctx: Ctx) -> None:
     a = ctx.track_a
     _ensure_send(ctx, a)
@@ -560,7 +560,7 @@ def c_send_pos(ctx: Ctx) -> None:
         _clear_sends(ctx, a)
 
 
-@case("get_send_position", order=45, requires=("tracks",))
+@case("get_send_position", order=45, requires=("tracks",), depends_on=("add_track_send",))
 def c_get_send_pos(ctx: Ctx) -> None:
     a = ctx.track_a
     _ensure_send(ctx, a)

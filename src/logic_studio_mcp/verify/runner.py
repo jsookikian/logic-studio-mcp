@@ -26,7 +26,7 @@ from . import observe as obs
 from ._offline_worker import run_offline_worker as _offline_worker_fn
 from .fixtures import ensure_fixture
 from .model import BlockedCase, Ctx, SkipCase
-from .registry import coverage, load_cases, order_cases, registered_tools
+from .registry import coverage, expand_with_dependencies, load_cases, order_cases, registered_tools
 from .report import repo_root, update_status_registry, write_reports
 from .safety import SafetyError, ScratchGuard, is_scratch, scratch_path
 
@@ -231,7 +231,7 @@ class _LiveLogger:
         self.progress_path = run_dir / "progress.json"
         self.total = total
         self.done = 0
-        self.counts = {"pass": 0, "fail": 0, "skip": 0, "timeouts": 0}
+        self.counts = {"pass": 0, "fail": 0, "skip": 0, "blocked": 0, "timeouts": 0}
         self.started_at = started_at
         self.t0 = time.monotonic()
         self.last_failures: list[dict[str, Any]] = []
@@ -309,6 +309,10 @@ class _LiveLogger:
                 self.counts["pass"] += 1
                 status_word = "PASS"
                 detail = ""
+            elif st == "blocked":
+                self.counts["blocked"] += 1
+                status_word = "BLOCKED"
+                detail = str(result.get("reason") or "")[:160]
             elif st == "skip":
                 self.counts["skip"] += 1
                 status_word = "SKIP"
@@ -339,7 +343,7 @@ class _LiveLogger:
             "done": self.done,
             "pass": self.counts["pass"],
             "fail": self.counts["fail"],
-            "skip": self.counts["skip"],
+            "skip": self.counts["skip"], "blocked": self.counts["blocked"],
             "timeouts": self.counts["timeouts"],
             "current_case": self._current_case,
             "current_step": self._current_step,
@@ -366,11 +370,14 @@ class _LiveLogger:
             pass
 
 class _CaseTimeout(BaseException):
-    pass
+    def __init__(self, msg: str = "case timed out", stack: str = "") -> None:
+        super().__init__(msg)
+        self.stack = stack
 
 
-def _alarm_handler(_signum: int, _frame: Any) -> None:
-    raise _CaseTimeout("case timed out")
+def _alarm_handler(_signum: int, frame: Any) -> None:
+    st = "".join(traceback.format_stack(frame)) if frame is not None else ""
+    raise _CaseTimeout("case timed out", stack=st)
 
 
 @_log.verify_case("offline")
@@ -448,7 +455,7 @@ def run_case_inproc(
                 finally:
                     if case.changes_io and io_snap:
                         ctx.note("io_restore", _restore_io(ctx, io_snap))
-    except _CaseTimeout:
+    except _CaseTimeout as exc:
         result.update(status="fail", timed_out=True, error=f"timed out after {timeout_s}s")
     except SkipCase as exc:
         result.update(status="skip", reason=str(exc))
@@ -840,6 +847,7 @@ def run(options: Any) -> tuple[int, dict[str, Any]]:
             "pass": sum(r["status"] == "pass" for r in res),
             "fail": sum(r["status"] == "fail" for r in res),
             "skip": sum(r["status"] == "skip" for r in res),
+            "blocked": sum(r["status"] == "blocked" for r in res),
             "missing": len(cov["missing"]),
             "wall_time_s": report["wall_time_s"],
             "timeout_hits": len(report["timeout_hits"]),
@@ -870,7 +878,8 @@ def run(options: Any) -> tuple[int, dict[str, Any]]:
         print(f"note: cases for tools that are not registered (ignored): {cov['orphan_cases']}")
 
     selected = select_tools(sorted(tools), cases, options.only, options.module, options.since_failed, runs_dir)
-    ordered = [c.tool for c in order_cases([cases[t] for t in selected if t in cases])]
+    expanded = expand_with_dependencies(selected, cases)
+    ordered = [c.tool for c in order_cases([cases[t] for t in expanded if t in cases])]
     start_at = getattr(options, "start_at", None)
     if start_at:
         if start_at in ordered:
@@ -955,7 +964,17 @@ def run(options: Any) -> tuple[int, dict[str, Any]]:
     try:
         _cb_bucket: str | None = None
         _cb_streak = 0
+        _failed_root: dict[str, str] = {}
         for tool in logic_sel:
+            _cobj = cases.get(tool)
+            _blk_dep = next((d for d in (_cobj.depends_on if _cobj else ()) if d in _failed_root), None)
+            if _blk_dep is not None:
+                _root = _failed_root[_blk_dep]
+                _failed_root[tool] = _root
+                _br = {"tool": tool, "status": "blocked", "blocked_by": _root, "reason": f"blocked by {_root}", "duration_s": 0.0, "evidence": {}, "calls": []}
+                report["results"].append(_br)
+                live_log.record(tool, _br)
+                continue
             _per_case_hygiene()
             case = cases[tool]
             try:
@@ -1017,6 +1036,8 @@ def run(options: Any) -> tuple[int, dict[str, Any]]:
             except Exception:
                 pass
             results_by_tool[tool] = r
+            if r.get("status") in ("fail", "skip", "blocked"):
+                _failed_root[tool] = str(r.get("blocked_by") or tool)
             live_log.record(tool, r)
             _b = _failure_cause_bucket(r)
             if _b is not None:

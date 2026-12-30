@@ -50,5 +50,46 @@ def coverage(tools: dict[str, Any] | list[str], cases: dict[str, Case]) -> dict[
     }
 
 
+def expand_with_dependencies(selected: list[str], cases: dict[str, Case]) -> list[str]:
+    """Ensure every declared depends_on prerequisite is included at least once for subset runs."""
+    seen: set[str] = set()
+    out: list[str] = []
+    def _add(name: str) -> None:
+        if name in seen or name not in cases:
+            return
+        seen.add(name)
+        for dep in cases[name].depends_on:
+            _add(dep)
+        out.append(name)
+    for t in selected:
+        _add(t)
+    return out
+
+
 def order_cases(cases: list[Case]) -> list[Case]:
-    return sorted(cases, key=lambda c: (c.order, c.tool))
+    """Topological sort by depends_on (respecting (order, tool) priority); rejects cycles."""
+    import heapq
+    by_tool = {c.tool: c for c in cases}
+    indeg: dict[str, int] = {c.tool: 0 for c in cases}
+    dependents: dict[str, list[str]] = {c.tool: [] for c in cases}
+    for c in cases:
+        for dep in c.depends_on:
+            if dep in by_tool:
+                if dep == c.tool:
+                    raise ValueError(f"Dependency cycle detected: {c.tool} depends on itself")
+                indeg[c.tool] += 1
+                dependents[dep].append(c.tool)
+    heap: list[tuple[int, str]] = [(by_tool[t].order, t) for t, d in indeg.items() if d == 0]
+    heapq.heapify(heap)
+    ordered: list[Case] = []
+    while heap:
+        _, t = heapq.heappop(heap)
+        ordered.append(by_tool[t])
+        for nxt in dependents[t]:
+            indeg[nxt] -= 1
+            if indeg[nxt] == 0:
+                heapq.heappush(heap, (by_tool[nxt].order, nxt))
+    if len(ordered) != len(cases):
+        cyc = sorted(t for t, d in indeg.items() if d > 0)
+        raise ValueError(f"Dependency cycle detected involving: {cyc}")
+    return ordered

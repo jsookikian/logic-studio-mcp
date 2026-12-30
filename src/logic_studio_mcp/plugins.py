@@ -1476,39 +1476,38 @@ def _insert_plugin_via_ax(
     matched = track_name
     primary_strip = None
 
-    # Inspector-first: select the target track and use the fixed-location Inspector strip
+    # Mixer-first (fast ~1.4s path, always exposes Audio FX slots even when Inspector top is scrolled/hidden)
     try:
-        from .routing import _inspector_strip
-        _, insp_strip, insp_name = _inspector_strip(track_name)
-        if insp_strip is not None:
-            deadline = time.monotonic() + 2.0
-            while not _empty_insert_buttons(insp_strip) and not _get_strip_plugins(insp_strip) and time.monotonic() < deadline:
-                time.sleep(0.15)
-                try:
-                    _, insp_strip, insp_name = _inspector_strip(track_name)
-                except Exception:
-                    break
-            strip_sources.append(("ax_inspector_menu", insp_strip))
-            primary_strip = insp_strip
-            matched = insp_name
-    except Exception:
-        pass
-
-    # Mixer fallback (with AXScrollToVisible)
-    try:
-        mx_strip, mx_name = _find_channel_strip(app_el, matched, strict=True)
+        mx_strip, mx_name = _find_channel_strip(app_el, track_name, strict=True)
         if mx_strip is not None:
             try:
                 AS.AXUIElementPerformAction(mx_strip, "AXScrollToVisible")
             except Exception:
                 pass
-            strip_sources.append(("ax_mixer_menu", mx_strip))
-            if primary_strip is None:
+            if _empty_insert_buttons(mx_strip) or _get_strip_plugins(mx_strip):
+                strip_sources.append(("ax_mixer_menu", mx_strip))
                 primary_strip = mx_strip
                 matched = mx_name
     except Exception:
-        if primary_strip is None:
-            raise
+        pass
+
+    # Inspector fallback (ONLY if Inspector strip actually exposes visible Audio FX slots)
+    try:
+        from .routing import _inspector_strip
+        _, insp_strip, insp_name = _inspector_strip(matched)
+        if insp_strip is not None and (_empty_insert_buttons(insp_strip) or _get_strip_plugins(insp_strip)):
+            strip_sources.append(("ax_inspector_menu", insp_strip))
+            if primary_strip is None:
+                primary_strip = insp_strip
+                matched = insp_name
+    except Exception:
+        pass
+
+    if primary_strip is None:
+        mx_strip, mx_name = _find_channel_strip(app_el, track_name, strict=True)
+        strip_sources.append(("ax_mixer_menu", mx_strip))
+        primary_strip = mx_strip
+        matched = mx_name
 
     before_slots = _get_strip_plugins(primary_strip)
     before_count = len(before_slots)

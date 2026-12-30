@@ -40,6 +40,7 @@ class Case:
     run: Callable[["Ctx"], Any]
     module: str = ""
     requires: tuple[str, ...] = ()
+    depends_on: tuple[str, ...] = ()
     destructive: bool = False
     needs_apollo: bool = False
     changes_io: bool = False
