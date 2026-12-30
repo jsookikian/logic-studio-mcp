@@ -143,3 +143,30 @@ Logic often hides a control's value from accessibility. The mixer Input/Output s
 - `list_undo_history(close=True)` opens Edit > Undo History, reads the steps and closes the window.
 
 All of these reject Master where they change a track. None has been checked against a running Logic Pro yet.
+
+## Track management and project file tools (not yet live-verified)
+
+Implemented in `tracks_mgmt.py` and `project_files.py`. Every state-changing tool returns a dry-run plan unless `confirm=True`, reads the result back and reports `verified`. Master and Stereo Out are rejected, and no keystrokes are used. None of these has been checked against a running Logic Pro yet.
+
+Track management:
+
+- `select_tracks(tracks)` selects one or more arrange tracks by name and verifies the selection.
+- `duplicate_track(track, mode="settings", new_name=None, confirm=False)` duplicates a track directly below itself. `mode` is `"settings"` (an empty copy with the same settings, Track > Other > New Track with Duplicate Settings), `"settings_and_content"` (also copies the regions) or `"same_instrument"` (the same channel strip).
+- `delete_tracks(tracks, confirm=False, force=False)` is a confirm-gated delete for one or more tracks. Tracks that contain regions are refused unless `force=True`.
+- `move_track(track, to_index=None, before=None, after=None, confirm=False)` reorders a track by dragging its header. `to_index` is the 1-based position in the final order. The result is checked against the expected header order.
+- `set_track_hidden(tracks, hidden=True, confirm=False)` hides tracks with Track > Hide Selected Tracks. To unhide, it shows hidden tracks with Track > Toggle Hide View, turns off each track's Hide button, then restores the previous view. `list_hidden_tracks()` reports hidden tracks the same way and restores the view.
+- `set_record_enable(track, enabled, confirm=False)` and `set_input_monitoring(track, enabled, confirm=False)` click the header button if needed and read its state back. If the button is hidden, it is shown through Track > Configure Track Header.
+- `create_tracks(track_type, count=1, channel_format=None, input=None, output=None, names=None, bus=None, ascending_inputs=False, confirm=False)` creates `audio`, `software_instrument` or `external_midi` tracks through the New Tracks dialog (Track > New Tracks...), or `aux` / `bus` channel strips through the Mixer. `names` gives one name per new track.
+- `create_stack(tracks, stack_type="summing", name=None, confirm=False)` wraps `create_track_stack` with a dry run. `flatten_stack(stack_track, confirm=False)` wraps `flatten_track_stack` (Track > Flatten Stack) and checks that the menu item is enabled. `set_stack_collapsed(stack_track, collapsed=True, confirm=False)` uses the stack's disclosure triangle.
+- `get_track_group(track)` reads a track's Mixer group. `assign_tracks_to_group(tracks, group, confirm=False)` assigns several tracks to a group, or clears it with `None`.
+
+Project files (confirm-gated; the open project is never closed or replaced unless you allow it):
+
+- `new_empty_project(confirm=False, close_current_without_saving=False)` uses File > New and presses Create in the New Tracks dialog.
+- `new_from_template(template, destination_path=None, confirm=False, close_current_without_saving=False, overwrite=False)` takes a template name or path. With `destination_path`, the template is copied there and the copy is opened, so the template is never modified. Without it, File > New from Template (the Project Chooser) is used.
+- `save_project_as(path, confirm=False, overwrite=False)` uses File > Save As..., and `save_copy_as(path, confirm=False, overwrite=False)` uses File > Save a Copy As.... Paths get `.logicx` if they have no suffix. An existing destination is refused unless `overwrite=True`, and then it is backed up to `~/logic-mcp-backups/project-files/` first. The open project's own file is never a destination.
+- `list_recent_projects()` lists File > Open Recent. `open_recent_project(name_or_index, confirm=False, close_current_without_saving=False)` opens one of those entries.
+- `close_project(confirm=False, discard_unsaved=False)` is a confirm-gated wrapper around `close_project_without_saving`. If the project has unsaved changes, `discard_unsaved=True` is also required.
+- `get_project_settings()` reads the tempo and sample rate from the saved project metadata, and reads the sample rate and recording bit depth from File > Project Settings > Audio and Recording, closing those windows afterwards. `set_project_sample_rate(sample_rate, confirm=False)` uses the Sample Rate pop-up menu in File > Project Settings > Audio.
+
+New, New from Template and Open Recent refuse to replace an open project unless `close_current_without_saving=True`. When the open project has unsaved changes, that flag discards them, so save first if you want to keep them.

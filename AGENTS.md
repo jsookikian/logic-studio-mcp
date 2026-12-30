@@ -148,3 +148,23 @@ Added to the live-unverified list (see `docs/UI_PARITY.md`):
 - `list_undo_history`
 
 When verifying them live, on a scratch project only, check: that the Input/Output slot buttons open their menus with `AXPress`; that submenu children are exposed (or need `probe_submenus` hovering); that the open and save panels let a file or folder be chosen through a text field or browser row without keystrokes; and the exact menu titles for import, export and channel strip settings.
+
+## Track management and project file tools (not yet live-verified)
+
+Modules `tracks_mgmt.py` and `project_files.py`; registered in `server.py` in the block headed `# --- tracks & project-file tools ---`.
+
+- `select_tracks`, `duplicate_track`, `delete_tracks`, `move_track`, `set_track_hidden`, `list_hidden_tracks`
+- `set_record_enable`, `set_input_monitoring`, `create_tracks`, `create_stack`, `flatten_stack`, `set_stack_collapsed`
+- `get_track_group`, `assign_tracks_to_group`
+- `new_empty_project`, `new_from_template`, `save_project_as`, `save_copy_as`, `list_recent_projects`, `open_recent_project`, `close_project`
+- `get_project_settings`, `set_project_sample_rate`
+
+When verifying them live, on a scratch project only, check:
+- Duplicate: the exact titles under Track > Other ("New Track with Duplicate Settings", "... and Content", "New Track with Same Instrument").
+- New tracks: the menu path that opens the New Tracks dialog (Track > New Tracks...), and how its type buttons, Details disclosure, count field and format/input/output pop-ups are exposed.
+- Reorder: whether a Quartz drag on an empty part of the header moves the track, and where to drop it.
+- Hide: whether hidden tracks reappear after Track > Toggle Hide View, and whether the header Hide button is exposed.
+- Record Enable / Input Monitoring: the header button descriptions used to find them.
+- Stacks: the disclosure triangle's role and value on a stack header.
+- Project files: the menu titles File > New, File > New from Template, File > Save As..., File > Save a Copy As...; whether the save panel lets the destination folder be set through a path field or the Where pop-up without keystrokes; and the prompts shown when another project is open.
+- Project settings: the titles of the Project Settings windows and the Sample Rate and Bit Depth pop-ups.

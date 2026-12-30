@@ -25,19 +25,19 @@ Implementation routes:
 | --- | --- | --- | --- |
 | List tracks | Covered | `list_tracks_and_regions`, `get_mixer_state` | Mixer AX strips; MCU LCD |
 | Create audio track | Covered | `create_audio_track` | Menu bar Track > New Audio Track |
-| Create software instrument / external MIDI / drummer track | Missing | | Menu bar Track > New Software Instrument Track etc., or the New Tracks dialog (AXDialog: choose type radio, count field, Create button) |
-| Delete track | Covered | `delete_track` | Select header, menu bar Track > Delete Track; aux via Mixer Edit > Delete |
-| Duplicate track | Missing | | Menu bar Track > Other > New Track with Duplicate Settings, or Track > New Track with Same Channel Strip/Instrument; verify track list |
+| Create software instrument / external MIDI / drummer track | New (not yet live-verified) | `create_tracks` (software_instrument, external_midi; drummer/Session Player not yet) | Track > New Tracks... opens the New Tracks dialog (AX: choose type, count field, format/input/output pop-ups, Create button) |
+| Delete track | Covered | `delete_track`, `delete_tracks` (new, confirm-gated, not yet live-verified) | Select header, menu bar Track > Delete Track; aux via Mixer Edit > Delete |
+| Duplicate track | New (not yet live-verified) | `duplicate_track` | Menu bar Track > Other > New Track with Duplicate Settings, or Track > New Track with Same Channel Strip/Instrument; verify track list |
 | Rename track | Covered | `rename_track` | Track > Rename Track, `AXValue` + `AXConfirm` |
-| Reorder tracks | Missing | | Quartz drag of the track header to the target row; or select + Edit cut/paste of track. Verify header order |
+| Reorder tracks | New (not yet live-verified) | `move_track` | Quartz drag of the track header to the target row; or select + Edit cut/paste of track. Verify header order |
 | Track color | Covered | `list_track_colors`, `set_track_color`, `read_track_appearance` | Color palette window, Quartz click on swatch, screenshot verify |
 | Track icon | Covered | `list_track_icons`, `set_track_icon` | Icon popover, Quartz double click |
-| Hide track / Hide View | Missing | | Track header Hide button (enable via Track > Configure Track Header), or Track > Hide Track; verify header list |
+| Hide track / Hide View | New (not yet live-verified) | `set_track_hidden`, `list_hidden_tracks` | Track header Hide button (enable via Track > Configure Track Header), or Track > Hide Track; verify header list |
 | Freeze | Covered | `set_track_freeze` | Header Freeze button AX |
 | Track power (on/off) | Covered | `set_track_power` | Header On/Off button AX |
 | Mute / solo | Covered | `set_mute`, `set_solo` | MCU; AX readback |
-| Record enable (arm) | Missing | | Header Record Enable button AX (`AXPress`, read `AXValue`); MCU record-arm button |
-| Input monitoring | Missing | | Header Input Monitoring button AX; MCU |
+| Record enable (arm) | New (not yet live-verified) | `set_record_enable` | Header Record Enable button AX (`AXPress`, read `AXValue`); MCU record-arm button |
+| Input monitoring | New (not yet live-verified) | `set_input_monitoring` | Header Input Monitoring button AX; MCU |
 | Track Alternatives (new/duplicate/switch/rename/delete) | Missing | | Track header alternative popup (popup pattern) or Track > Track Alternatives submenu |
 
 ## Channel strip
@@ -66,16 +66,16 @@ Implementation routes:
 | Channel strip EQ thumbnail / open EQ | Partial | `insert_plugin` + plugin params | Insert Channel EQ, then plugin parameters |
 | Polarity | Covered | `set_polarity` | Gain plugin radio buttons |
 | VCA assignment / create VCA | Missing | | Output slot is not VCA; group/VCA via Mixer Options > Create New VCA, or track's Group slot popup; MCU VCA |
-| Groups (assign, settings) | Partial | `set_track_group` | Group slot popup. Group settings window (which parameters are linked) missing |
+| Groups (assign, settings) | Partial | `set_track_group`, `get_track_group` (new, not yet live-verified), `assign_tracks_to_group` (new, not yet live-verified) | Group slot popup. Group settings window (which parameters are linked) missing |
 | Stereo Out mono check | Covered | `toggle_mono_out` | Gain plugin |
 
 ## Track stacks, auxes and buses
 
 | Capability | Status | MCP tool(s) | Likely zero-keystroke route |
 | --- | --- | --- | --- |
-| Create summing / folder stack | Covered | `create_track_stack` | Multi-select headers via `AXSelectedChildren`, Track > Create Track Stack..., sheet |
-| Flatten stack | Covered | `flatten_track_stack` | Track > Flatten Stack |
-| Collapse / expand stack | Missing | | Stack disclosure triangle AX (`AXPress` or `AXDisclosing`) |
+| Create summing / folder stack | Covered | `create_track_stack`, `create_stack` (new, dry-run capable, not yet live-verified) | Multi-select headers via `AXSelectedChildren`, Track > Create Track Stack..., sheet |
+| Flatten stack | Covered | `flatten_track_stack`, `flatten_stack` (new, dry-run capable, not yet live-verified) | Track > Flatten Stack |
+| Collapse / expand stack | New (not yet live-verified) | `set_stack_collapsed` | Stack disclosure triangle AX (`AXPress` or `AXDisclosing`) |
 | Create aux track | Covered | `create_aux_track` | Mixer Options > Create New Auxiliary Channel Strip, input popup |
 | Create bus (implicit) | Partial | `add_track_send`, `create_aux_track` | Buses exist when assigned |
 
@@ -148,7 +148,7 @@ Implementation routes:
 
 | Capability | Status | MCP tool(s) | Likely zero-keystroke route |
 | --- | --- | --- | --- |
-| Sample rate | Missing | | File > Project Settings > Audio, popup |
+| Sample rate | New (not yet live-verified) | `get_project_settings`, `set_project_sample_rate` | File > Project Settings > Audio, popup |
 | Audio settings (buffer, device) | Missing | | Logic Pro > Settings > Audio, dialog AX |
 | Bounce settings (format, bit depth, sample rate, normalize) | Partial | `bounce_section` sets these in the Bounce dialog | Bounce dialog popups |
 | Recording settings (file type, bit depth) | Missing | | Project Settings > Recording |
@@ -157,12 +157,12 @@ Implementation routes:
 
 | Capability | Status | MCP tool(s) | Likely zero-keystroke route |
 | --- | --- | --- | --- |
-| New project (empty) | Missing | | File > New, template chooser dialog |
-| New from template | Missing | | File > New from Template / Project Chooser |
-| Open project | Covered | `open_project` | `open -a` |
-| Close without saving | Covered | `close_project_without_saving` | Menu bar + sheet |
+| New project (empty) | New (not yet live-verified) | `new_empty_project` | File > New, template chooser dialog |
+| New from template | New (not yet live-verified) | `new_from_template` | File > New from Template / Project Chooser |
+| Open project | Covered | `open_project`; Open Recent: `list_recent_projects`, `open_recent_project` (new, not yet live-verified) | `open -a` |
+| Close without saving | Covered | `close_project_without_saving`, `close_project` (new, confirm-gated, not yet live-verified) | Menu bar + sheet |
 | Save | Covered | `save_project` | File > Save |
-| Save as / save a copy as | Missing | | File > Save As..., save panel (set name/path fields) |
+| Save as / save a copy as | New (not yet live-verified) | `save_project_as`, `save_copy_as` | File > Save As..., save panel (set name/path fields) |
 | Save as template | Covered (not yet live-verified) | `create_template_from_project` | File > Save as Template... |
 | Import audio file onto a track at a position | New | `import_audio_file` | Select track, set playhead, File > Import > Audio File..., open panel |
 | Export all tracks as audio files (range) | New | `export_all_tracks` | File > Export > All Tracks as Audio Files..., cycle range only |
@@ -215,4 +215,9 @@ Implementation routes:
 7. Plugin presets, VCA, group settings, send pan.
 8. Mixer views, zoom, navigation commands, Smart Controls, Track and Project Alternatives, project sample rate and audio settings.
 
+## Track management and project file tools (not yet live-verified)
 
+Added on branch `parity-tracks-project`. State-changing tools return a dry-run plan unless `confirm=True`. The rows above marked "New (not yet live-verified)" were Missing before.
+
+- Tracks: `select_tracks`, `duplicate_track`, `delete_tracks`, `move_track`, `set_track_hidden`, `list_hidden_tracks`, `set_record_enable`, `set_input_monitoring`, `create_tracks`, `create_stack`, `flatten_stack`, `set_stack_collapsed`, `get_track_group`, `assign_tracks_to_group`.
+- Project files: `new_empty_project`, `new_from_template`, `save_project_as`, `save_copy_as`, `list_recent_projects`, `open_recent_project`, `close_project`, `get_project_settings`, `set_project_sample_rate`.
