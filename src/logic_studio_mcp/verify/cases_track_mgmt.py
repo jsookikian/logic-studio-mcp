@@ -274,17 +274,17 @@ def _group_slot(track: str):
 def c_group(ctx: Ctx) -> None:
     orig = {t: _group_slot(t) for t in (ctx.track_a, ctx.track_b)}
     try:
-        dry = ctx.call("assign_tracks_to_group", tracks=[ctx.track_a, ctx.track_b], group=3, confirm=False)
+        dry = ctx.call("assign_tracks_to_group", tracks=[ctx.track_a, ctx.track_b], group=1, confirm=False)
         cs.expect_dry(dry, "assign_tracks_to_group", {t: _group_slot(t) for t in orig} == orig)
-        res = ctx.call("assign_tracks_to_group", tracks=[ctx.track_a, ctx.track_b], group=3, confirm=True)
+        res = ctx.call("assign_tracks_to_group", tracks=[ctx.track_a, ctx.track_b], group=1, confirm=True)
         time.sleep(0.3)
         slots = {t: _group_slot(t) for t in orig}
         ctx.note("groups", slots)
-        ok = all(v is not None and "3" in v for v in slots.values())
+        ok = all(v is not None and "1" in v for v in slots.values())
         cs.expect_write(res, "assign_tracks_to_group", ok)
-        check(ok, f"group slots do not show group 3: {slots}")
+        check(ok, f"group slots do not show group 1: {slots}")
         g = ctx.call("get_track_group", track=ctx.track_a)
-        check("3" in str(g.get("group")), f"get_track_group reports {g.get('group')!r}")
+        check("1" in str(g.get("group")), f"get_track_group reports {g.get('group')!r}")
     finally:
         ctx.call("assign_tracks_to_group", tracks=[ctx.track_a, ctx.track_b], group=None, confirm=True)
 

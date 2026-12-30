@@ -483,7 +483,7 @@ def _parse_group_target(group: str | int | None) -> tuple[bool, int | None, str]
 def _read_group_from_menu(app: Any, grp_btn: Any) -> tuple[str | None, list[str]]:
     _close_open_menus(app)
     _ax_thread(lambda: AS.AXUIElementPerformAction(grp_btn, "AXPress"))
-    menu = _wait_open_menu(app, timeout=2.5)
+    menu = _wait_open_menu(app, timeout=2.5, anchor_el=grp_btn)
     if menu is None:
         return None, []
     checked: str | None = None
@@ -572,9 +572,11 @@ def set_track_group(track: str, group: str | int | None) -> dict[str, Any]:
         time.sleep(0.1)
 
     # Verify read-back via AXTitle ('group, Group' / 'group' when none; 'group, 1' when Group 1)
-    _, strip2, _ = _get_strip_for_track(resolved)
-    grp_btn2 = _find_strip_child(strip2, _L("group"), "AXPopUpButton")
-    after_title = str(_attr(grp_btn2, "AXTitle") or "") if grp_btn2 is not None else ""
+    after_title = str(_attr(grp_btn, "AXTitle") or "")
+    if not after_title:
+        _, strip2, _ = _get_strip_for_track(resolved)
+        grp_btn2 = _find_strip_child(strip2, _L("group"), "AXPopUpButton")
+        after_title = str(_attr(grp_btn2, "AXTitle") or "") if grp_btn2 is not None else ""
     ntitle = _norm(after_title)
 
     if is_none:

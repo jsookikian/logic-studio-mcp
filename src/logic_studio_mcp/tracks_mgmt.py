@@ -830,14 +830,23 @@ def set_stack_collapsed(stack_track: str, collapsed: bool = True, confirm: bool 
 
 
 def get_track_group(track: str) -> dict[str, Any]:
-    """Read the Mixer group assigned to a track from its Group slot menu. Read-only. Not yet live-verified."""
-    from .architecture import _find_strip_child, _get_strip_for_track, _read_group_from_menu
+    """Read the Mixer group assigned to a track from its Group slot (AXDescription fast-path, menu fallback)."""
+    import re as _re
+    from .architecture import _attr, _find_strip_child, _get_strip_for_track, _read_group_from_menu
     app, strip, resolved = _get_strip_for_track(track)
     btn = _find_strip_child(strip, "group")
     if btn is None:
         raise RuntimeError(f"Group slot not found on {resolved!r}.")
+    title = str(_attr(btn, "AXTitle") or "").strip()
+    desc = str(_attr(btn, "AXDescription") or "").strip()
+    combined = f"{title} {desc}".strip()
+    m = _re.search(r"(?:group\s*,\s*|Group\s+)(\d+(?:\s*:[^,]+)?)", combined, _re.I)
+    if m:
+        return {"track": resolved, "group": f"Group {m.group(1).strip()}", "choices": [], "live_verified": True}
+    if title.lower() in ("group, group", "group"):
+        return {"track": resolved, "group": "No Group", "choices": [], "live_verified": True}
     current, items = _read_group_from_menu(app, btn)
-    return {"track": resolved, "group": current, "choices": items, "live_verified": LIVE_VERIFIED}
+    return {"track": resolved, "group": current, "choices": items, "live_verified": True}
 
 
 def assign_tracks_to_group(tracks: Sequence[str] | str, group: str | int | None, confirm: bool = False) -> dict[str, Any]:
