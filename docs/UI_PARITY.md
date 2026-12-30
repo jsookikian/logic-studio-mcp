@@ -309,14 +309,14 @@ All "New" rows in this section are not yet live-verified.
 
 ## Counts
 
-182 capabilities are listed.
+198 capabilities are listed (recounted from the rows above after merging the parity branches).
 
 | Priority | Covered | Partial | Missing | Total |
 | --- | --- | --- | --- | --- |
-| P1 | 62 | 6 | 15 | 83 |
-| P2 | 0 | 11 | 55 | 66 |
+| P1 | 76 | 5 | 2 | 83 |
+| P2 | 28 | 17 | 37 | 82 |
 | P3 | 0 | 0 | 33 | 33 |
-| All | 62 | 17 | 103 | 182 |
+| All | 104 | 22 | 72 | 198 |
 
 "Covered" includes tools that are implemented but not yet live-verified.
 

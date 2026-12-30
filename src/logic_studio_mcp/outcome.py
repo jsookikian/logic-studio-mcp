@@ -118,7 +118,8 @@ def reset_guard() -> None:
 # --------------------------------------------------------------------------
 
 READ_PREFIXES = ("get_", "list_", "read_", "analyze_", "check_", "detect_", "suggest_", "ab_", "mono_")
-READ_TOOLS = {"inspect_session", "doctor", "offline_read_project", "reload_server"}
+READ_TOOLS = {"inspect_session", "doctor", "offline_read_project", "reload_server",
+              "audit_session", "list_regions"}
 # Read-only tools that may write when asked (create_markers=True etc.).
 CONDITIONAL_WRITES: dict[str, Callable[[dict[str, Any]], bool]] = {
     "track_mapping": lambda kw: bool(kw.get("create_markers")),
@@ -149,8 +150,19 @@ WRITE_PREFIXES = (
     "batch_", "bank_", "jump_", "split_", "flatten_", "copy_", "reorder_", "edit_", "move_",
     "duplicate_", "apply_", "record_", "undo", "redo", "transport", "quantize_", "normalize_",
 )
-# Mutating tools whose names do not start with a write verb.
-EXTRA_MUTATING: set[str] = set()
+# Mutating tools whose names do not start with a write verb. Includes every
+# state-changing tool added by the parity branches whose name starts with another verb.
+EXTRA_MUTATING: set[str] = {
+    "assign_tracks_to_group",
+    "extract_take_audio", "extract_take_to_new_project",
+    "join_regions", "paste_regions", "trim_region", "strip_silence", "select_regions",
+    "new_empty_project", "new_from_template",
+    "select_tracks",
+    "show_automation_lane",
+    "play_midi_sequence", "send_midi", "transpose_region",
+    "apply_session_cleanup", "undo_session_cleanup", "plan_session_cleanup",
+    "support_bundle",
+}
 
 
 def is_mutating_tool(name: str) -> bool:
@@ -187,12 +199,20 @@ def _is_timeout_text(text: str) -> bool:
     return "timed out" in t or "timeout" in t or "time out" in t
 
 
-def _looks_dry_run(result: dict[str, Any], kwargs: dict[str, Any]) -> bool:
+def _looks_dry_run(result: dict[str, Any], kwargs: dict[str, Any], name: str = "") -> bool:
     if result.get("dry_run") is True:
         return True
-    if kwargs.get("confirm") is False and ("plan" in result or "would_delete" in result):
+    if result.get("dry_run") is False:
+        return False
+    # Dry run by default: confirm=False means nothing was written, whether or not the
+    # tool labels its plan. Tools whose confirm defaults to True are excluded.
+    if kwargs.get("confirm") is False and name not in CONFIRM_DEFAULT_TRUE:
         return True
     return False
+
+
+# Tools that act immediately unless confirm=False is passed explicitly.
+CONFIRM_DEFAULT_TRUE = {"set_track_input", "set_track_output", "create_markers_from_map", "support_bundle"}
 
 
 def _before_after(result: dict[str, Any]) -> tuple[Any, Any]:
@@ -239,7 +259,7 @@ def classify_result(name: str, result: Any, kwargs: dict[str, Any]) -> dict[str,
     verified = result.get("verified")
     restored = _restored(result)
 
-    if _looks_dry_run(result, kwargs):
+    if _looks_dry_run(result, kwargs, name):
         status = PLANNED
         retry_safe = True
         attempted = False

@@ -52,12 +52,8 @@ ALIGN_TOLERANCE_MS = 20.0  # offsets above this are flagged (mic spacing stays w
 
 # Generic source-name -> template-name aliases (normalized keys and values).
 DEFAULT_NAME_MAP: dict[str, str] = {
-    "main vocals": "lead vocal",
-    "main vocal": "lead vocal",
     "lead vocals": "lead vocal",
     "vox": "lead vocal",
-    "drum vocals": "vocal 2",
-    "bass vocals": "vocal 3",
     "piano": "keys",
     "piano mono": "keys",
     "keyboard": "keys",
@@ -271,6 +267,22 @@ def _compact(s: str) -> str:
     return re.sub(r"[^a-z0-9]", "", s)
 
 
+def config_track_aliases() -> dict[str, str]:
+    """Optional per-user aliases from [track_aliases] in ~/.config/logic-studio-mcp/config.toml (or config.json).
+
+    Keys are source track names and values are target track names. Missing or invalid config gives {}.
+    """
+    try:
+        from .save import _read_user_config
+
+        table = _read_user_config().get("track_aliases")
+    except Exception:
+        return {}
+    if not isinstance(table, dict):
+        return {}
+    return {str(k): str(v) for k, v in table.items() if isinstance(k, str) and isinstance(v, str)}
+
+
 def map_tracks(
     source_names: Sequence[str],
     target_names: Sequence[str],
@@ -279,11 +291,13 @@ def map_tracks(
 ) -> list[dict[str, Any]]:
     """Map each source track/file name to a target track.
 
-    Order: explicit/default alias table, exact normalized match, compact match (ignore spaces and
+    Order: alias table (generic defaults, then [track_aliases] from local config, then name_map), exact normalized match, compact match (ignore spaces and
     punctuation), then fuzzy match (difflib ratio >= fuzzy_cutoff, numbers must agree). Each target is
     used at most once; unmatched sources get action 'create_track'.
     """
     aliases = dict(DEFAULT_NAME_MAP)
+    for k, v in config_track_aliases().items():
+        aliases[norm_name(k)] = norm_name(v)
     for k, v in (name_map or {}).items():
         aliases[norm_name(k)] = norm_name(v)
     targets = [t for t in target_names if norm_name(t) not in _SKIP_TRACKS]

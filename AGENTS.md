@@ -51,7 +51,7 @@ Control paths:
 
 ## Tool registration and direct calls
 
-Tools are functions in `server.py` decorated with `@mcp.tool()`. Each one usually delegates to a function in a feature module.
+Tools are functions in `server.py` decorated with ``mcp.tool()`. Each one usually delegates to a function in a feature module.
 
 To call a tool directly from Python without an MCP client:
 
@@ -121,7 +121,7 @@ Run the full suite before and after every change.
 ## Adding a new tool
 
 1. Put the implementation in the right feature module, or a new module, and keep pure logic (planning, validation, path handling) separate from UI code so it can be unit-tested.
-2. Register it in `server.py` with `@mcp.tool()` and a clear docstring, including its safety behavior.
+2. Register it in `server.py` with ``mcp.tool()` and a clear docstring, including its safety behavior.
 3. Add unit tests for the non-UI logic in `tests/`.
 4. Document it in `README.md`.
 5. Mark it **not yet live-verified** in the docstring and README until it has been checked against a running Logic Pro, then remove that note.
@@ -129,19 +129,23 @@ Run the full suite before and after every change.
 
 ## Live-unverified tools
 
-These tools are implemented and unit-tested offline, but have not been verified against a running Logic Pro:
+These tools are implemented and unit-tested offline, but have not been verified against a running Logic Pro. This is the single consolidated list; the per-branch sections below describe each group and its live checks. The same status is recorded in `tool_status.py` (`UNVERIFIED`), which `logic://tools/catalog` reports. `write_midi_file`, `read_midi_file`, `list_midi_ports`, `doctor` and `offline_read_project` do not drive Logic's UI, but they are listed until checked in a real setup.
 
-- `create_template_from_project`
-- `organize_session`
-- `mix_to_template`
-- `create_marker`, `rename_marker`, `edit_marker`, `delete_marker`, `delete_markers`, `create_markers_from_map`
-- `track_mapping` with `create_markers=True`, which now creates markers through `create_markers_from_map`
-- `extract_take_audio`, `extract_take_to_new_project`
+- Templates, organization and markers: `create_template_from_project`, `organize_session`, `mix_to_template`, `create_marker`, `rename_marker`, `edit_marker`, `delete_marker`, `delete_markers`, `create_markers_from_map`, `track_mapping` with `create_markers=True`
+- Popup-menu I/O, import/export, channel strip settings, undo history: `get_track_io`, `list_track_io_options`, `set_track_input`, `set_track_output`, `set_send_destination`, `import_audio_file`, `export_all_tracks`, `list_channel_strip_settings`, `load_channel_strip_setting`, `save_channel_strip_setting`, `list_undo_history`
+- Region editing: `list_regions`, `select_regions`, `move_region`, `trim_region`, `split_region_at_bar`, `join_regions`, `copy_regions`, `paste_regions`, `duplicate_regions`, `delete_regions`, `set_region_mute`, `set_region_loop`, `bounce_regions_in_place`, `normalize_region_gain`, `strip_silence`
+- Take extraction: `extract_take_audio`, `extract_take_to_new_project`
+- Track management and project files: `select_tracks`, `duplicate_track`, `delete_tracks`, `move_track`, `set_track_hidden`, `list_hidden_tracks`, `set_record_enable`, `set_input_monitoring`, `create_tracks`, `create_stack`, `flatten_stack`, `set_stack_collapsed`, `get_track_group`, `assign_tracks_to_group`, `new_empty_project`, `new_from_template`, `save_project_as`, `save_copy_as`, `list_recent_projects`, `open_recent_project`, `close_project`, `get_project_settings`, `set_project_sample_rate`
+- Tempo, signatures, global tracks, automation, mastering and recording: `get_tempo`, `get_time_signature`, `get_key_signature`, `set_tempo`, `add_tempo_change`, `set_time_signature`, `set_key_signature`, `delete_global_event`, `get_smart_tempo`, `set_smart_tempo`, `get_global_tracks`, `set_global_tracks`, `get_track_automation_mode`, `set_track_automation_mode`, `show_automation_lane`, `read_automation_points`, `add_automation_points`, `delete_automation_points`, `delete_all_track_automation`, `get_mastering_assistant`, `set_mastering_assistant_enabled`, `set_mastering_assistant`, `analyze_mastering_assistant`, `read_loudness_meter`, `insert_chromaglow`, `split_stems`, `get_recording_settings`, `set_count_in`, `get_metronome_settings`, `set_metronome`, `get_cycle_recording`, `set_cycle_recording`, `set_autopunch`, `get_monitoring_settings`, `set_monitoring_settings`, `set_low_latency_mode`
+- MIDI, instruments and Session Players: `write_midi_file`, `read_midi_file`, `import_midi_file`, `create_midi_region`, `export_selection_as_midi`, `read_region_notes`, `get_region_midi_params`, `set_region_midi_params`, `quantize_region`, `transpose_region`, `set_region_velocity`, `list_midi_ports`, `open_midi_play_port`, `close_midi_play_port`, `send_midi`, `play_midi_sequence`, `create_software_instrument_track`, `list_library_patches`, `load_library_patch`, `get_instrument_slot`, `insert_instrument_plugin`, `create_session_player_track`, `list_session_player_styles`, `get_session_player_params`, `set_session_player_params`
+- Session audit, cleanup, stem export and support: `audit_session`, `plan_session_cleanup`, `apply_session_cleanup`, `undo_session_cleanup`, `export_plan`, `export_run`, `export_resume`, `support_bundle`
+- Outcome contract, resources and offline reading: `inspect_session`, `doctor`, `offline_read_project`, and the `outcome` block added to every state-changing tool
 
 Things to check when verifying them live, on a scratch project only:
 - Template creation: whether Edit > Select > All selects regions in the Tracks area, whether Edit > Delete removes them, and the layout of the File > Save as Template dialog.
 - Markers: whether Marker List name, position and length cells accept `AXValue`, and whether Navigate > Other > Delete Marker or Edit > Delete removes the selected marker.
 - Organization: the exact palette swatches for brown/tan, navy, grey and slate, the icon names, and stack creation order.
+
 
 ## Localization
 
@@ -210,7 +214,7 @@ These tools are registered in `server.py` in the block between `# --- midi / ins
 
 Live checks needed, on a scratch project only: the exact File > Import > MIDI File and File > Export > Selection as MIDI File menu titles and dialogs (including any tempo prompt); whether an imported file lands on the selected track at the playhead; Region Inspector Quantize popup item titles and whether Transpose/Velocity accept `AXValue`; whether Logic receives from the second virtual port; the Library/Browser pane AX structure and whether selecting a patch row loads it; the Instrument slot's AX description; the New Tracks dialog's Session Player buttons, Details/Style controls; and which Session Player Editor controls are exposed to AX.
 
-Added audit, export and support tools (not yet live-verified):
+Audit, export and support tools (not yet live-verified; also in the consolidated list above):
 
 - `audit_session`, `plan_session_cleanup`, `apply_session_cleanup`, `undo_session_cleanup`
 - `export_plan`, `export_run`, `export_resume`
@@ -226,3 +230,22 @@ When verifying them live, on a scratch project only, check: the accessibility la
 - Resources are registered in `resources.register_resources`. `hot_reload.reload_all` re-applies `contract.register_mcp_tools` after extension hooks, so resources and wrapping survive reloads.
 - Tool verification status lives in `tool_status.py`. After checking a tool live, move it out of `UNVERIFIED` (or add an `OVERRIDES` entry with the date and Logic version). `logic://tools/catalog` shows the registry.
 - New modules in this area: `outcome.py`, `targets.py`, `resources.py`, `doctor.py`, `offline_project.py`, `tool_status.py`, `contract.py`, `__main__.py`.
+
+## Overlapping tools from the parity branches
+
+No two branches registered the same tool name. Some tools overlap in function with older tools or with each other. The older tool stays available unchanged; prefer the newer one for new work because it plans first and verifies afterwards:
+
+- `create_track_stack` (older, acts immediately) and `create_stack` (dry run unless `confirm=True`).
+- `flatten_track_stack` (older, acts immediately) and `flatten_stack` (dry run unless `confirm=True`).
+- `delete_track` (one track, acts immediately) and `delete_tracks` (one or more tracks, dry run unless `confirm=True`).
+- `close_project_without_saving` (older) and `close_project` (dry run unless `confirm=True`; needs `discard_unsaved=True` when there are unsaved changes). Both close without saving.
+- `set_track_group` (one track) and `assign_tracks_to_group` (several tracks, dry run unless `confirm=True`); `get_track_group` reads the assignment.
+- `get_automation_mode` / `set_automation_mode` (older) and `get_track_automation_mode` / `set_track_automation_mode` (channel strip popup, dry run unless `confirm=True`).
+- `create_tracks` (audio, software instrument, external MIDI, aux, bus via the New Tracks dialog) and `create_software_instrument_track` (software instrument or external MIDI, optionally with a name, Library patch or instrument plugin).
+- `select_tracks` (track headers) and `select_regions` (regions) select different things.
+- `export_all_tracks` and `export_plan` / `export_run` / `export_resume` (planned, verified, resumable stem export).
+- `get_tempo` / `set_tempo` are the only tempo tools; `transport` has no tempo action.
+
+## Track aliases for take extraction
+
+`extract_take.py` keeps only generic name aliases in code (for example plural to singular, `vox`, `gtr`, `oh`, piano/keyboard to keys). Session-specific aliases belong in the optional `[track_aliases]` table of `~/.config/logic-studio-mcp/config.toml` (or `config.json`), outside the repo. A `name_map` argument overrides both.

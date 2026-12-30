@@ -148,7 +148,7 @@ def _subseq(short: str, full: str) -> bool:
 def _name_match(lcd: str, track: str) -> bool:
     if lcd == track or track.startswith(lcd) or lcd.startswith(track):
         return True
-    # Logic abbreviates LCD names, e.g. Main Vocals -> MaiVoc, Guitar 2 -> Gtr2
+    # Logic abbreviates LCD names, e.g. a long vocal track name -> a shortened form, Guitar 2 -> Gtr2
     return len(lcd) >= 4 and lcd[0] == track[0] and _subseq(lcd, track)
 
 

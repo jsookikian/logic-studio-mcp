@@ -4,13 +4,16 @@ from __future__ import annotations
 import math
 import plistlib
 import struct
+import os
 import tempfile
+from unittest import mock
 import unittest
 from pathlib import Path
 
 import numpy as np
 
 from logic_studio_mcp import extract_take as et
+from logic_studio_mcp import save as save_mod
 
 
 def _tone(n: int, freq: float, sr: int = 48000, amp: float = 0.3) -> np.ndarray:
@@ -159,14 +162,26 @@ class WavTests(unittest.TestCase):
 class MappingTests(unittest.TestCase):
     targets = ["Kick", "Snare", "Overhead", "Bass", "Guitar 1", "Guitar 2", "Keys", "Lead Vocal", "Vocal 2", "Vocal 3"]
 
+    def setUp(self):
+        # Isolate from the machine's local config so [track_aliases] there cannot change results.
+        self._cfg = tempfile.TemporaryDirectory()
+        self._patch = mock.patch.object(save_mod, "CONFIG_DIR", Path(self._cfg.name))
+        self._patch.start()
+
+    def tearDown(self):
+        self._patch.stop()
+        self._cfg.cleanup()
+
+    def _write_config(self, text):
+        (Path(self._cfg.name) / "config.toml").write_text(text)
+
     def test_alias_exact_fuzzy(self):
-        m = et.map_tracks(["Kick", "Main Vocals", "Drum Vocals", "Bass Vocals", "Piano (Mono)", "Gtr 2", "Guitar 1"],
+        m = et.map_tracks(["Kick", "Lead Vocals", "Piano (Mono)", "Gtr 2", "Guitar 1"],
                           self.targets)
         got = {x["source"]: (x["target"], x["match"]) for x in m}
         self.assertEqual(got["Kick"], ("Kick", "exact"))
-        self.assertEqual(got["Main Vocals"][0], "Lead Vocal")
-        self.assertEqual(got["Drum Vocals"][0], "Vocal 2")
-        self.assertEqual(got["Bass Vocals"][0], "Vocal 3")
+        self.assertEqual(got["Lead Vocals"][0], "Lead Vocal")
+        self.assertEqual(et.map_tracks(["Vox"], self.targets)[0]["target"], "Lead Vocal")
         self.assertEqual(got["Piano (Mono)"][0], "Keys")
         self.assertEqual(got["Gtr 2"][0], "Guitar 2")
         self.assertEqual(got["Guitar 1"], ("Guitar 1", "exact"))
@@ -183,6 +198,24 @@ class MappingTests(unittest.TestCase):
         m = et.map_tracks(["Kick", "Kick"], ["Kick", "Snare"])
         self.assertEqual(m[0]["target"], "Kick")
         self.assertEqual(m[1]["action"], "create_track")
+
+    def test_config_track_aliases(self):
+        self._write_config('[track_aliases]\n"Source Name A" = "Vocal 2"\n"Source Name B" = "Vocal 3"\n')
+        self.assertEqual(et.config_track_aliases(), {"Source Name A": "Vocal 2", "Source Name B": "Vocal 3"})
+        m = et.map_tracks(["Source Name A", "Source Name B"], self.targets)
+        got = {x["source"]: (x["target"], x["match"]) for x in m}
+        self.assertEqual(got["Source Name A"], ("Vocal 2", "alias"))
+        self.assertEqual(got["Source Name B"], ("Vocal 3", "alias"))
+        # an explicit name_map overrides the config
+        m = et.map_tracks(["Source Name A"], self.targets, name_map={"Source Name A": "Lead Vocal"})
+        self.assertEqual(m[0]["target"], "Lead Vocal")
+
+    def test_config_track_aliases_missing_or_invalid(self):
+        self.assertEqual(et.config_track_aliases(), {})
+        self._write_config('[track_aliases\nbroken')
+        self.assertEqual(et.config_track_aliases(), {})
+        self._write_config('track_aliases = 3\n')
+        self.assertEqual(et.config_track_aliases(), {})
 
     def test_custom_name_map(self):
         m = et.map_tracks(["Vox Lead X"], ["Lead Vocal"], name_map={"Vox Lead X": "Lead Vocal"})
