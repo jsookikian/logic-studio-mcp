@@ -1348,7 +1348,7 @@ def set_send_position(track_name: str, slot: int, position: str) -> dict[str, An
         if not before.get(title):
             item = next(it for it in _children(menu) if _attr(it, "AXTitle") == title)
             _menu_press_item(item)
-        menu, row = _open_slot_menu(app, nm, slot, strip=strip)
+        menu, row = _open_slot_menu(app, nm, slot)
         after = _slot_position_marks(menu)
     except Exception as exc:
         error = str(exc)

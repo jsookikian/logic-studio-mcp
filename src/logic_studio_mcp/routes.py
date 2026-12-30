@@ -32,8 +32,8 @@ RouteStatus = Literal["confirmed", "unverified", "not_applicable", "failed"]
 CONFIG_DIR = Path("~/.config/logic-studio-mcp")
 
 DEFAULT_ROUTES: dict[str, list[str]] = {
-    "plugin.get_params": ["osc", "ax_window"],
-    "plugin.set_param": ["osc", "ax_window"],
+    "plugin.get_params": ["ax_window", "osc"],
+    "plugin.set_param": ["ax_window", "osc"],
     "plugin.toggle_bypass": ["osc", "ax_window"],
     "plugin.list": ["osc", "ax_mixer"],
     "eq.get_band": ["osc", "ax_window"],

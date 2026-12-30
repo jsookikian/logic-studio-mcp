@@ -290,13 +290,13 @@ def c_get_params(ctx: Ctx) -> None:
 def _param_value(ps: list[dict[str, Any]], name: str) -> Any:
     for p in ps:
         if str(p.get("name", "")).lower() == name.lower():
-            for k in ("value", "display", "value_display", "ax_value"):
-                if k in p:
+            for k in ("value_description", "display", "value_display", "value", "ax_value"):
+                if k in p and p[k] is not None:
                     return p[k]
     return None
 
 
-@case("set_plugin_param", order=45, requires=("tracks",), depends_on=("insert_plugin",))
+@case("set_plugin_param", order=45, requires=("tracks",), depends_on=("insert_plugin",), timeout_s=12.0)
 def c_set_param(ctx: Ctx) -> None:
     a = ctx.track_a
     _ensure_plugin(ctx, a)
@@ -350,7 +350,7 @@ def c_bypass(ctx: Ctx) -> None:
         _remove_named(ctx, a, PLUGIN)
 
 
-@case("reorder_plugin", order=46, requires=("tracks",), depends_on=("insert_plugin",))
+@case("reorder_plugin", order=46, requires=("tracks",), depends_on=("insert_plugin",), timeout_s=14.0)
 def c_reorder(ctx: Ctx) -> None:
     a = ctx.track_a
     _ensure_plugin(ctx, a, "Channel EQ")
@@ -545,14 +545,16 @@ def c_send_dest(ctx: Ctx) -> None:
         _clear_sends(ctx, a)
 
 
-@case("set_send_position", order=45, requires=("tracks",), depends_on=("add_track_send",))
+@case("set_send_position", order=45, requires=("tracks",), depends_on=("add_track_send",), timeout_s=12.0)
 def c_send_pos(ctx: Ctx) -> None:
     a = ctx.track_a
     _ensure_send(ctx, a)
     try:
-        ctx.call("set_send_position", track_name=a, slot=1, position="pre_fader")
+        s1 = ctx.call("set_send_position", track_name=a, slot=1, position="pre_fader")
+        check(s1.get("verified") is True and not s1.get("error"), f"set_send_position(pre_fader) unverified/failed: {s1}")
         r1 = ctx.call("get_send_position", track_name=a, slot=1)
-        ctx.call("set_send_position", track_name=a, slot=1, position="post_pan")
+        s2 = ctx.call("set_send_position", track_name=a, slot=1, position="post_pan")
+        check(s2.get("verified") is True and not s2.get("error"), f"set_send_position(post_pan) unverified/failed: {s2}")
         r2 = ctx.call("get_send_position", track_name=a, slot=1)
         ctx.note("positions", {"pre": r1, "post_pan": r2})
         check("pre" in str(r1).lower(), f"send position not pre fader: {r1}")

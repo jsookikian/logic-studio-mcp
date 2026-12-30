@@ -1136,8 +1136,14 @@ def create_aux_track(
         _set_attr(la3, "AXSelectedChildren", [new_strip])
         time.sleep(0.15)
 
-    # Set Input to bus_label
+    # Set Input to bus_label (on Aux strips, AXDescription may be 'input', 'No Input', or 'Bus N'; fall back to track_io.pick_slots)
     in_btn = _find_strip_child(new_strip, _L("input"), "AXButton")
+    if in_btn is None:
+        from . import popup_menu as _pm, track_io as _tio
+        _b = _pm.AXBackend(app)
+        _slots = _tio.pick_slots(_tio._strip_buttons(_b, new_strip))
+        if _slots.get("input"):
+            in_btn = _slots["input"]["el"]
     if in_btn is None:
         raise RuntimeError(f"'input' button not found on new Aux strip {new_name!r}.")
     assigned_input = _pick_bus_from_input_menu(app, in_btn, bus_label)
@@ -1148,6 +1154,12 @@ def create_aux_track(
         found_again = _find_mixer_strip(app, new_name)
         strip_ref = found_again[0] if found_again else new_strip
         out_btn = _find_strip_child(strip_ref, _L("output"), "AXButton")
+        if out_btn is None:
+            from . import popup_menu as _pm, track_io as _tio
+            _b = _pm.AXBackend(app)
+            _slots = _tio.pick_slots(_tio._strip_buttons(_b, strip_ref))
+            if _slots.get("output"):
+                out_btn = _slots["output"]["el"]
         if out_btn is None:
             raise RuntimeError(f"'output' button not found on Aux strip {new_name!r}.")
         assigned_output = _pick_output_from_menu(app, out_btn, output.strip())

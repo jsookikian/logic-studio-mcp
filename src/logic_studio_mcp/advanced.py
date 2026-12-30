@@ -211,7 +211,27 @@ def set_plugin_sidechain(
                 f"Side Chain source {source!r} not found. Available (first 25): {avail[:25]}"
             )
 
-        rc = int(AS.AXUIElementPerformAction(target_item, "AXPress"))
+        # If target_item is inside a submenu (e.g. 'Audio > LSMV B (Audio 5)'), expand its parent submenu & press the live child
+        press_el = target_item
+        if " > " in label:
+            parts = [p.strip() for p in label.split(" > ")]
+            parent_title = parts[0].lower()
+            leaf_title = parts[-1].lower()
+            for top_it in _children(menu):
+                if str(_attr(top_it, "AXTitle") or "").strip().lower() == parent_title:
+                    try:
+                        from . import popup_menu as _pm
+                        sub_menu = _pm.expand_submenu(_pm.AXBackend(app_el), top_it, timeout=0.4, allow_hover=True)
+                        if sub_menu is not None:
+                            for sub_it in _children(sub_menu):
+                                st = str(_attr(sub_it, "AXTitle") or "").strip().lower()
+                                if st == leaf_title or leaf_title in st:
+                                    press_el = sub_it
+                                    break
+                    except Exception:
+                        pass
+                    break
+        rc = int(AS.AXUIElementPerformAction(press_el, "AXPress"))
         want_token = _norm(source.split(">")[-1])
         deadline = time.monotonic() + 2.0
         after = str(_attr(sc_popup, "AXValue") or "")

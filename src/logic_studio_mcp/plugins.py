@@ -685,15 +685,26 @@ def _osc_controller_or_none():
 def _match_open_plugin_window(p_wins: list[Any], matched_track: str, target_plugin_name: str) -> Any | None:
     """Return an already-open floating plugin window matching track + plugin name, else None."""
     want_track = matched_track.strip().lower()
-    want_tok = target_plugin_name.strip().lower().split()[0] if target_plugin_name.strip() else ""
+    want_full = target_plugin_name.strip().lower()
+    want_tok = want_full.split()[0] if want_full else ""
+    track_matches: list[Any] = []
     for w in p_wins:
         meta = _plugin_window_meta(w)
         w_title = str(meta.get("window_title") or "").strip().lower()
+        if w_title != want_track and want_track not in w_title:
+            continue
+        track_matches.append(w)
         w_plug = str(meta.get("plugin_name") or "").strip().lower()
-        if w_title == want_track and want_tok and (
-            want_tok in w_plug or target_plugin_name.strip().lower() in w_plug
-        ):
+        if want_tok and (want_tok in w_plug or want_full in w_plug or want_tok in w_title):
             return w
+        # Also inspect all AXStaticText / AXMenuButton children (Editor view may list 'Side Chain:' before plugin name)
+        for ch in _children(w):
+            for a in ("AXValue", "AXTitle", "AXDescription"):
+                v = str(_attr(ch, a) or "").strip().lower()
+                if want_tok and (want_tok in v or want_full in v):
+                    return w
+    if len(track_matches) == 1:
+        return track_matches[0]
     return None
 
 
