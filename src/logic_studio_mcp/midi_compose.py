@@ -1303,6 +1303,28 @@ def set_region_midi_params(track_name: str, region_index: int = 0, quantize: str
                 b.sleep(0.3)
                 pm.close_menus(b)
                 change["method"] = "popup"
+            elif role == "AXSlider" and isinstance(want, (int, float)):
+                # Logic Pro 11.2.2 Region Inspector Transpose/Velocity/Dynamics/Gate are numeric AXSliders.
+                b.set_attr(el, "AXValue", int(want) if isinstance(want, int) else float(want))
+                b.sleep(0.15)
+                cur = b.attr(el, "AXValue")
+                try:
+                    cur_num = float(cur)
+                except Exception:
+                    cur_num = None
+                if cur_num is None or abs(cur_num - float(want)) > 0.5:
+                    # Step via AXIncrement / AXDecrement if direct AXValue is clamped/stepped
+                    for _ in range(min(48, int(abs(float(want) - (cur_num or 0.0))) + 4)):
+                        cur = b.attr(el, "AXValue")
+                        try:
+                            cur_num = float(cur)
+                        except Exception:
+                            break
+                        if abs(cur_num - float(want)) <= 0.5:
+                            break
+                        b.perform(el, "AXIncrement" if float(want) > cur_num else "AXDecrement")
+                        b.sleep(0.03)
+                change["method"] = "slider"
             else:
                 text = f"+{want}" if key in ("transpose", "velocity") and isinstance(want, int) and want > 0 else str(want)
                 b.set_attr(el, "AXValue", text)

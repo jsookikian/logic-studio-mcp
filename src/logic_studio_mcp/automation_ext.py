@@ -302,13 +302,36 @@ def _header(b: Any, track: str) -> tuple[Any, str]:
 
 def _lane(b: Any, track: str) -> Any | None:
     from .regions import _track_lanes
+    from .plugins import _rect
     lanes = _track_lanes(b.app)
     want = ui.norm(track)
     hits = [la for n, la in lanes if ui.norm(n) == want]
     if hits:
         return hits[0]
     sub = [la for n, la in lanes if want and want in ui.norm(n)]
-    return sub[0] if sub else None
+    if sub:
+        return sub[0]
+    # In Logic 11.2.2 Automation view, some AXLayoutArea lanes lose AXDescription; match by header Y-coordinate.
+    try:
+        h, _ = _header(b, track)
+        hr = _rect(h)
+        if hr is not None:
+            hy = hr[1] + hr[3] * 0.5
+            best = None
+            best_dy = 9999.0
+            for _, la in lanes:
+                lr = _rect(la)
+                if lr is None:
+                    continue
+                dy = abs((lr[1] + lr[3] * 0.5) - hy)
+                if dy < best_dy:
+                    best_dy = dy
+                    best = la
+            if best is not None and best_dy <= max(20.0, hr[3] * 0.6):
+                return best
+    except Exception:
+        pass
+    return None
 
 
 def _parameter_control(b: Any, header: Any) -> Any | None:
