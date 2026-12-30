@@ -493,11 +493,13 @@ def _find_keycmd_controls(win: Any) -> dict[str, Any]:
             search_field = el
         elif outline is None and role in ("AXOutline", "AXTable"):
             outline = el
-        elif role == "AXButton":
+        elif role in ("AXButton", "AXCheckBox"):
             tl = title.lower()
             dl = desc.lower()
             if "learn new assignment" in tl or "learn new assignment" in dl:
                 learn_btn = el
+            elif "delete assignment" in tl or "delete assignment" in dl:
+                delete_btn = el
             elif tl == "delete" and delete_btn is None:
                 delete_btn = el
 

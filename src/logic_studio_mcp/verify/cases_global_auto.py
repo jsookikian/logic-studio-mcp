@@ -620,7 +620,7 @@ def c_cycle_rec(ctx: Ctx) -> None:
         check(state() == orig, "Cycle state was not restored")
 
 
-@case("set_autopunch", order=82, destructive=True)
+@case("set_autopunch", order=82, destructive=True, timeout_s=15.0)
 def c_punch(ctx: Ctx) -> None:
     from .. import project_ui as ui
     from .. import recording as rec
