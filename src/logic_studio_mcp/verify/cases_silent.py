@@ -182,28 +182,54 @@ def c_bind_defaults(ctx: Ctx) -> None:
     check(now, "Pause binding missing from catalog after bind_default_key_commands")
 
 
+def _midi_bound(cmd_id: str) -> bool:
+    from .. import midi_keycmds as kc
+    b = _catalog().get(cmd_id)
+    if not isinstance(b, dict):
+        return False
+    return bool(b.get("verified")) and kc._is_midi_assignment(b.get("ax_assignment"))
+
+
+def _cycle_state() -> bool:
+    from .. import project_ui as ui
+    b = ui.connect()
+    mw = ui.main_window(b)
+    bar = next((c for c in b.children(mw) if ui.norm(b.attr(c, "AXDescription")) == "control bar"), None)
+    if bar is None:
+        raise RuntimeError("Control Bar not found for Cycle readback")
+    cb = next((c for c in b.children(bar) if b.role(c) == "AXCheckBox" and ui.norm(b.title(c) or b.attr(c, "AXDescription")) == "cycle"), None)
+    if cb is None:
+        raise RuntimeError("Cycle checkbox not found in Control Bar")
+    return bool(ui.bool_value(b.attr(cb, "AXValue")))
+
+
 @case("run_key_command", order=90, destructive=True)
 def c_run_kc(ctx: Ctx) -> None:
-    if not (_bound("open_automation_event_list") or _bound(BIND_CMD)):
-        ctx.call("bind_key_command", command=BIND_CMD, confirm=True)
+    cmd = "Cycle Mode"
+    if not _midi_bound("toggle_cycle"):
+        ctx.call("bind_key_command", command=cmd, confirm=True)
         cs.close_window("key commands")
-    if cs.window_with("automation event list"):
-        cs.close_window("automation event list")
-    dry = ctx.call("run_key_command", command=BIND_CMD, confirm=False)
-    cs.expect_dry(dry, "run_key_command", not cs.window_with("automation event list"))
+    before = _cycle_state()
+    dry = ctx.call("run_key_command", command=cmd, confirm=False)
+    cs.expect_dry(dry, "run_key_command", _cycle_state() == before)
     try:
-        res = ctx.call("run_key_command", command=BIND_CMD, confirm=True)
-        time.sleep(0.8)
-        opened = cs.window_with("automation event list")
-        ctx.note("run", {"result": res, "windows": cs.windows()})
-        cs.expect_write(res, "run_key_command", opened)
-        check(opened, "Automation Event List window did not open after run_key_command")
+        res = ctx.call("run_key_command", command=cmd, confirm=True)
+        time.sleep(0.5)
+        after = _cycle_state()
+        toggled = after != before
+        ctx.note("run", {"command": cmd, "before": before, "after": after, "result": res})
+        cs.expect_write(res, "run_key_command", toggled)
+        check(toggled, f"Cycle Mode did not toggle after run_key_command ({before} -> {after})")
     finally:
-        cs.close_window("automation event list")
+        if _cycle_state() != before:
+            ctx.call("run_key_command", command=cmd, confirm=True)
 
 
 @case("open_automation_event_list", order=90)
 def c_open_ael(ctx: Ctx) -> None:
+    if not _midi_bound("open_automation_event_list"):
+        ctx.call("bind_key_command", command=BIND_CMD, confirm=True)
+        cs.close_window("key commands")
     if cs.window_with("automation event list"):
         cs.close_window("automation event list")
     try:

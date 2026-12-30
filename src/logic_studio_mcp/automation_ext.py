@@ -545,6 +545,22 @@ def _open_event_list(b: Any, track: str) -> Any | None:
     win = _automation_window(b)
     if win is not None:
         return win
+    try:
+        from . import midi_keycmds as kc
+        cat = kc.KeyCommandCatalog()
+        binding = cat.get_binding("open_automation_event_list")
+        if binding is not None and (
+            binding.get("ax_assignment") is None or kc._is_midi_assignment(binding.get("ax_assignment"))
+        ):
+            def _ver() -> dict[str, Any]:
+                w = ui.wait_for(b, lambda: _automation_window(b), 1.5)
+                return {"verified": w is not None}
+            kc.try_run_key_command_route("open_automation_event_list", verifier=_ver)
+            win = _automation_window(b)
+            if win is not None:
+                return win
+    except Exception:
+        pass
     candidates: list[list[str]] = []
     mix = ui.submenu_items(b, ["Mix"])
     for i in mix:
@@ -889,6 +905,14 @@ def delete_all_track_automation(track_name: str, confirm: bool = False) -> dict[
     if not before["enabled"]:
         return ui.result("delete_all_track_automation", False, track=name,
                          error="The delete command is disabled; the track may have no automation. Nothing was changed.")
+    def _undo_title() -> str:
+        try:
+            from . import history
+            return str(history.get_undo_status().get("undo_title") or "")
+        except Exception:
+            return ""
+
+    undo_before = _undo_title()
     ds = ui.dialogs(b)
     ui.press_menu(b, [DELETE_ALL_PATH])
     fresh = [d for d in ui.dialogs(b) if not ui.contains(ds, d)]
@@ -900,11 +924,17 @@ def delete_all_track_automation(track_name: str, confirm: bool = False) -> dict[
     relevant = [i for i in remaining_items if ui.norm(i["title"]) in (
         "delete all automation on selected track", "delete visible automation on selected track")]
     lane = _lane_points(b, name)
-    # All relevant per-track commands becoming disabled is Logic's indication that no automation remains.
+    open_win = _automation_window(b)
+    open_rows = _event_rows(b, open_win) if open_win is not None else []
+    # Closed Cocoa menus often keep stale AXEnabled=True after AXPress; accept either disabled
+    # menu items OR Logic's Edit > Undo title confirming Delete Automation ran.
     commands_disabled = bool(relevant) and all(not i["enabled"] for i in relevant)
-    ok = commands_disabled and not lane
+    undo_after = _undo_title()
+    ua_low = undo_after.lower()
+    undo_confirmed = bool(undo_after) and undo_after != undo_before and "delete" in ua_low and "automation" in ua_low
+    ok = (commands_disabled or undo_confirmed) and not lane and not open_rows
     out = ui.result("delete_all_track_automation", ok, track=name,
-                    verification="per-track Delete Automation commands and exposed lane points")
+                    verification="per-track Delete Automation commands, Edit > Undo confirmation, and exposed lane/list points")
     if not ok:
         out["note"] = "Deletion could not be fully verified. Check the track's automation before retrying."
     return out
