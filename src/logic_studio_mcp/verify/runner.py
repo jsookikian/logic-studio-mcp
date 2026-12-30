@@ -1,12 +1,18 @@
 """Live verification runner.
 
-Each case runs in its own subprocess so a hung accessibility call can be killed at the per-case
-timeout. The parent owns the scratch-project guard, Master-fader monitoring, screenshots and reports.
+Default mode (batch): runs Logic-driving cases sequentially inside one long-lived process (shared
+MCU connection, shared fixtures, cached AX lookups, SIGALRM per-case timeout) while offline cases
+that do not touch Logic run in parallel worker processes alongside the Logic queue.
+
+Pass --isolate to run each case in its own spawned subprocess (slower, useful for debugging hangs).
+The parent owns the scratch-project guard, Master-fader monitoring, screenshots and reports.
 """
 from __future__ import annotations
 
+import concurrent.futures
 import json
 import multiprocessing as mp
+import signal
 import subprocess
 import time
 import traceback
@@ -22,6 +28,24 @@ from .report import repo_root, update_status_registry, write_reports
 from .safety import SafetyError, ScratchGuard, is_scratch, scratch_path
 
 RUNS_DIR = Path("~/lsm-verify-runs").expanduser()
+
+# Tools that never touch Logic Pro or Accessibility and can safely run in parallel workers.
+OFFLINE_TOOLS = frozenset({
+    "ab_reference",
+    "analyze_mix",
+    "check_phase_alignment",
+    "mono_check",
+    "list_uad_dsp_usage",
+    "suggest_native_swap",
+    "get_apollo_status",
+    "get_apollo_monitor_state",
+    "offline_read_project",
+    "doctor",
+    "write_midi_file",
+    "read_midi_file",
+    "get_routing_config",
+    "list_session_player_styles",
+})
 
 
 def _now() -> str:
@@ -72,9 +96,157 @@ def _restore_io(ctx: Ctx, snap: dict[str, dict[str, str]]) -> list[str]:
     return notes
 
 
+class _CaseTimeout(TimeoutError):
+    pass
+
+
+def _alarm_handler(_signum: int, _frame: Any) -> None:
+    raise _CaseTimeout("case timed out")
+
+
+def _run_offline_worker(tool: str, run_dir: str, scratch: str) -> dict[str, Any]:
+    """Run one Logic-free offline case inside a parallel worker process."""
+    result: dict[str, Any] = {"tool": tool, "status": "fail"}
+    t0 = time.monotonic()
+    ctx = Ctx(tools=registered_tools(), run_dir=Path(run_dir), scratch=Path(scratch), fixtures={})
+    try:
+        cases = load_cases()
+        case = cases.get(tool)
+        if case is None:
+            result.update(status="skip", reason="no verification case")
+        else:
+            case.run(ctx)
+            result["status"] = "pass"
+    except SkipCase as exc:
+        result.update(status="skip", reason=str(exc))
+    except BaseException as exc:
+        result.update(status="fail", error=f"{type(exc).__name__}: {exc}", traceback=traceback.format_exc(limit=12))
+    from .cases_support import audit_outcomes
+    problems = audit_outcomes(ctx.calls)
+    if problems:
+        result["outcome_problems"] = problems
+        if result["status"] == "pass":
+            result.update(status="fail", error="outcome block inconsistent: " + "; ".join(problems))
+    result["duration_s"] = round(time.monotonic() - t0, 2)
+    result["evidence"] = ctx.evidence
+    result["calls"] = ctx.calls
+    out = Path(run_dir) / "cases" / f"{tool}.json"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(result, indent=2, default=str))
+    return result
+
+
+def run_case_inproc(
+    tool: str,
+    case: Any,
+    tools: dict[str, Any],
+    run_dir: Path,
+    scratch: Path,
+    fixtures: dict[str, Any],
+    fixture_status: dict[str, Any],
+    timeout_s: float,
+) -> dict[str, Any]:
+    """Run one case in the shared long-lived process with a SIGALRM timeout."""
+    result: dict[str, Any] = {"tool": tool, "status": "fail"}
+    t0 = time.monotonic()
+    ctx = Ctx(tools=tools, run_dir=run_dir, scratch=scratch, fixtures=fixtures)
+    prev_handler = signal.getsignal(signal.SIGALRM)
+    try:
+        signal.signal(signal.SIGALRM, _alarm_handler)
+        signal.setitimer(signal.ITIMER_REAL, float(timeout_s))
+        if case is None:
+            result.update(status="skip", reason="no verification case")
+        else:
+            blocked = None
+            for fx in case.requires:
+                ok, why = ensure_fixture(ctx, fx, fixture_status)
+                if not ok:
+                    blocked = f"fixture {fx!r} unavailable: {why}"
+                    break
+            if blocked:
+                result.update(status="skip", reason=blocked)
+            else:
+                io_snap = _snapshot_io(ctx) if case.changes_io else {}
+                try:
+                    case.run(ctx)
+                    result["status"] = "pass"
+                finally:
+                    if case.changes_io and io_snap:
+                        ctx.note("io_restore", _restore_io(ctx, io_snap))
+    except _CaseTimeout:
+        result.update(status="fail", error=f"timed out after {timeout_s}s")
+    except SkipCase as exc:
+        result.update(status="skip", reason=str(exc))
+    except BaseException as exc:
+        result.update(status="fail", error=f"{type(exc).__name__}: {exc}", traceback=traceback.format_exc(limit=12))
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0.0)
+        signal.signal(signal.SIGALRM, prev_handler)
+    from .cases_support import audit_outcomes
+    problems = audit_outcomes(ctx.calls)
+    if problems:
+        result["outcome_problems"] = problems
+        if result["status"] == "pass":
+            result.update(status="fail", error="outcome block inconsistent: " + "; ".join(problems))
+    result["duration_s"] = round(time.monotonic() - t0, 2)
+    result["evidence"] = ctx.evidence
+    result["calls"] = ctx.calls
+    out = run_dir / "cases" / f"{tool}.json"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(result, indent=2, default=str))
+    return result
+
+
+def run_resource_inproc(
+    uri: str,
+    rc: dict[str, Any],
+    tools: dict[str, Any],
+    run_dir: Path,
+    scratch: Path,
+    fixtures: dict[str, Any],
+    fixture_status: dict[str, Any],
+    timeout_s: float,
+) -> dict[str, Any]:
+    result: dict[str, Any] = {"resource": uri, "status": "fail"}
+    t0 = time.monotonic()
+    ctx = Ctx(tools=tools, run_dir=run_dir, scratch=scratch, fixtures=fixtures)
+    prev_handler = signal.getsignal(signal.SIGALRM)
+    try:
+        signal.signal(signal.SIGALRM, _alarm_handler)
+        signal.setitimer(signal.ITIMER_REAL, float(timeout_s))
+        blocked = None
+        for fx in rc["requires"]:
+            ok, why = ensure_fixture(ctx, fx, fixture_status)
+            if not ok:
+                blocked = f"fixture {fx!r} unavailable: {why}"
+                break
+        if blocked:
+            result.update(status="skip", reason=blocked)
+        else:
+            rc["run"](ctx)
+            result["status"] = "pass"
+    except _CaseTimeout:
+        result.update(status="fail", error=f"timed out after {timeout_s}s")
+    except SkipCase as exc:
+        result.update(status="skip", reason=str(exc))
+    except BaseException as exc:
+        result.update(status="fail", error=f"{type(exc).__name__}: {exc}", traceback=traceback.format_exc(limit=12))
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0.0)
+        signal.signal(signal.SIGALRM, prev_handler)
+    result["duration_s"] = round(time.monotonic() - t0, 2)
+    result["evidence"] = ctx.evidence
+    result["calls"] = ctx.calls
+    safe = uri.replace("://", "_").replace("/", "_").replace("{", "").replace("}", "")
+    out = run_dir / "resources" / f"{safe}.json"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(result, indent=2, default=str))
+    return result
+
+
 def run_case_worker(tool: str, run_dir: str, scratch: str, fixtures: dict[str, Any], fixture_status: dict[str, Any],
                     out_path: str) -> None:
-    """Subprocess entry: run one case (fixtures first) and write a JSON result."""
+    """Subprocess entry (--isolate mode): run one case (fixtures first) and write a JSON result."""
     result: dict[str, Any] = {"tool": tool, "status": "fail"}
     t0 = time.monotonic()
     ctx = Ctx(tools=registered_tools(), run_dir=Path(run_dir), scratch=Path(scratch), fixtures=dict(fixtures))
@@ -105,8 +277,7 @@ def run_case_worker(tool: str, run_dir: str, scratch: str, fixtures: dict[str, A
     except SkipCase as exc:
         result.update(status="skip", reason=str(exc))
     except BaseException as exc:  # assertion failures and tool errors
-        result.update(status="fail", error=f"{type(exc).__name__}: {exc}",
-                      traceback=traceback.format_exc(limit=12))
+        result.update(status="fail", error=f"{type(exc).__name__}: {exc}", traceback=traceback.format_exc(limit=12))
     from .cases_support import audit_outcomes
     problems = audit_outcomes(ctx.calls)
     if problems:
@@ -212,9 +383,9 @@ def run_resource_worker(uri: str, run_dir: str, scratch: str, fixtures: dict[str
 
 
 def _run_resources(run_dir: Path, scratch: Path, fixtures: dict, fixture_status: dict, options: Any,
-                   guard: Any, master0: int | None) -> list[dict[str, Any]]:
+                   guard: Any, master0: int | None, tools: dict[str, Any] | None = None,
+                   isolate: bool = False) -> list[dict[str, Any]]:
     from .cases_resources import RESOURCE_CASES, registered_resources
-    from .safety import SafetyError
     out: list[dict[str, Any]] = []
     registered = registered_resources()
     for uri in registered:
@@ -227,13 +398,17 @@ def _run_resources(run_dir: Path, scratch: Path, fixtures: dict, fixture_status:
         except SafetyError as exc:
             out.append({"resource": uri, "status": "skip", "reason": str(exc)})
             break
-        safe = uri.replace("://", "_").replace("/", "_").replace("{", "").replace("}", "")
-        path = run_dir / "resources" / f"{safe}.json"
-        path.parent.mkdir(parents=True, exist_ok=True)
-        r = _run_with_timeout((uri, str(run_dir), str(scratch), fixtures, fixture_status, str(path)),
-                              options.timeout, worker=run_resource_worker)
-        fixtures.update(r.pop("fixtures", {}) or {})
-        fixture_status.update(r.pop("fixture_status", {}) or {})
+        if isolate or tools is None:
+            safe = uri.replace("://", "_").replace("/", "_").replace("{", "").replace("}", "")
+            path = run_dir / "resources" / f"{safe}.json"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            r = _run_with_timeout((uri, str(run_dir), str(scratch), fixtures, fixture_status, str(path)),
+                                  options.timeout, worker=run_resource_worker)
+            fixtures.update(r.pop("fixtures", {}) or {})
+            fixture_status.update(r.pop("fixture_status", {}) or {})
+        else:
+            r = run_resource_inproc(uri, RESOURCE_CASES[uri], tools, run_dir, scratch,
+                                    fixtures, fixture_status, options.timeout)
         r.setdefault("resource", uri)
         m = _master_raw()
         if master0 is not None and m is not None and m != master0:
@@ -245,6 +420,8 @@ def _run_resources(run_dir: Path, scratch: Path, fixtures: dict, fixture_status:
 
 
 def run(options: Any) -> tuple[int, dict[str, Any]]:
+    t_run0 = time.monotonic()
+    isolate = bool(getattr(options, "isolate", False))
     tools = registered_tools()
     cases = load_cases()
     cov = coverage(tools, cases)
@@ -257,6 +434,7 @@ def run(options: Any) -> tuple[int, dict[str, Any]]:
         "date": _now(),
         "logic_version": obs.logic_version(),
         "scratch": str(scratch),
+        "mode": "isolate" if isolate else "batch",
         "registered_tools": sorted(tools),
         "missing_cases": cov["missing"],
         "orphan_cases": cov["orphan_cases"],
@@ -265,12 +443,14 @@ def run(options: Any) -> tuple[int, dict[str, Any]]:
 
     def finish(code: int) -> tuple[int, dict[str, Any]]:
         res = report["results"]
+        report["wall_time_s"] = round(time.monotonic() - t_run0, 2)
         report["summary"] = {
             "registered": len(tools), "cases": len(cov["covered"]),
             "pass": sum(r["status"] == "pass" for r in res),
             "fail": sum(r["status"] == "fail" for r in res),
             "skip": sum(r["status"] == "skip" for r in res),
             "missing": len(cov["missing"]),
+            "wall_time_s": report["wall_time_s"],
         }
         report["reports"] = write_reports(run_dir, report)
         if not options.no_status and not options.list:
@@ -312,11 +492,30 @@ def run(options: Any) -> tuple[int, dict[str, Any]]:
             code = 2
         return finish(code)
 
+    # In batch mode, kick off Logic-free offline cases in parallel worker processes right away.
+    offline_futures: dict[str, concurrent.futures.Future] = {}
+    pool: concurrent.futures.ProcessPoolExecutor | None = None
+    if not isolate:
+        offline_sel = [t for t in ordered if t in OFFLINE_TOOLS and not cases[t].requires]
+        logic_sel = [t for t in ordered if t not in offline_sel]
+        if offline_sel:
+            pool = concurrent.futures.ProcessPoolExecutor(
+                max_workers=min(4, len(offline_sel)),
+                mp_context=mp.get_context("spawn"),
+            )
+            for t in offline_sel:
+                offline_futures[t] = pool.submit(_run_offline_worker, t, str(run_dir), str(scratch))
+    else:
+        offline_sel = []
+        logic_sel = list(ordered)
+
     guard = ScratchGuard(scratch, template=options.template)
     try:
         prep = guard.prepare()
         report["scratch_setup"] = prep
     except SafetyError as exc:
+        if pool is not None:
+            pool.shutdown(wait=False, cancel_futures=True)
         report["aborted"] = str(exc)
         print(f"SAFETY STOP: {exc}")
         return finish(3)
@@ -325,9 +524,10 @@ def run(options: Any) -> tuple[int, dict[str, Any]]:
     report["master_before"] = master0
     fixtures: dict[str, Any] = {}
     fixture_status: dict[str, Any] = {}
+    results_by_tool: dict[str, dict[str, Any]] = {}
     exit_code = 0
     try:
-        for tool in ordered:
+        for tool in logic_sel:
             case = cases[tool]
             try:
                 guard.reopen_scratch_if_closed()
@@ -336,12 +536,18 @@ def run(options: Any) -> tuple[int, dict[str, Any]]:
                 report["aborted"] = str(exc)
                 exit_code = 3
                 break
-            out = run_dir / "cases" / f"{tool}.json"
-            out.parent.mkdir(parents=True, exist_ok=True)
             timeout = case.timeout_s or options.timeout
-            r = _run_with_timeout((tool, str(run_dir), str(scratch), fixtures, fixture_status, str(out)), timeout)
-            fixtures.update(r.pop("fixtures", {}) or {})
-            fixture_status.update(r.pop("fixture_status", {}) or {})
+            if isolate:
+                out = run_dir / "cases" / f"{tool}.json"
+                out.parent.mkdir(parents=True, exist_ok=True)
+                r = _run_with_timeout((tool, str(run_dir), str(scratch), fixtures, fixture_status, str(out)), timeout)
+                fixtures.update(r.pop("fixtures", {}) or {})
+                fixture_status.update(r.pop("fixture_status", {}) or {})
+            else:
+                r = run_case_inproc(tool, case, tools, run_dir, scratch, fixtures, fixture_status, timeout)
+                if tool == "reload_server":
+                    tools.clear()
+                    tools.update(registered_tools())
             # Master fader must be unchanged after every case.
             m = _master_raw()
             if master0 is not None and m is not None and m != master0:
@@ -353,7 +559,7 @@ def run(options: Any) -> tuple[int, dict[str, Any]]:
             if st.get("open") and not is_scratch(st, scratch):
                 r["status"] = "fail"
                 r["error"] = (r.get("error") or "") + f" | a non-scratch project became frontmost: {st.get('title')!r}"
-                report["results"].append(r)
+                results_by_tool[tool] = r
                 report["aborted"] = "non-scratch project frontmost; stopping without touching it"
                 exit_code = 3
                 break
@@ -361,21 +567,41 @@ def run(options: Any) -> tuple[int, dict[str, Any]]:
                 shot = screenshot(run_dir / "screenshots" / f"{tool}.png")
                 if shot:
                     r["screenshot"] = shot
-            report["results"].append(r)
+            results_by_tool[tool] = r
             print(f"[{r['status'].upper():4s}] {tool} ({r.get('duration_s', '?')}s) {r.get('error') or r.get('reason') or ''}")
             if r["status"] == "fail":
                 exit_code = 1
                 if options.stop_on_fail:
                     report["aborted"] = f"stopped on failure of {tool}"
                     break
+
+        # Collect parallel offline results
+        for t, fut in offline_futures.items():
+            try:
+                r = fut.result(timeout=options.timeout)
+            except BaseException as exc:
+                r = {"tool": t, "status": "fail", "error": f"{type(exc).__name__}: {exc}", "duration_s": 0.0}
+            results_by_tool[t] = r
+            print(f"[{r['status'].upper():4s}] {t} ({r.get('duration_s', '?')}s) [offline] {r.get('error') or r.get('reason') or ''}")
+            if r["status"] == "fail" and exit_code == 0:
+                exit_code = 1
+
         for t in ordered:
-            if not any(r["tool"] == t for r in report["results"]):
+            if t in results_by_tool:
+                report["results"].append(results_by_tool[t])
+            else:
                 report["results"].append({"tool": t, "status": "not_run", "reason": "run stopped earlier"})
+
         if exit_code != 3 and not options.only and not options.module:
-            report["resources"] = _run_resources(run_dir, scratch, fixtures, fixture_status, options, guard, master0)
+            report["resources"] = _run_resources(
+                run_dir, scratch, fixtures, fixture_status, options, guard, master0,
+                tools=None if isolate else tools, isolate=isolate,
+            )
             if any(r["status"] == "fail" for r in report["resources"]) and exit_code == 0:
                 exit_code = 1
     finally:
+        if pool is not None:
+            pool.shutdown(wait=False)
         m = _master_raw()
         report["master_after"] = m
         if not options.keep_open:

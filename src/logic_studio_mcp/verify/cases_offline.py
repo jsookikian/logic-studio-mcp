@@ -77,11 +77,20 @@ def c_phase(ctx: Ctx) -> None:
     res = ctx.call("check_phase_alignment", file_a=a, file_b=b)
     ctx.note("phase", res)
     check(isinstance(res, dict) and res, "empty result")
+    zcorr = res.get("zero_lag_correlation")
+    if isinstance(zcorr, dict) and _num(zcorr.get("full_band")):
+        check(zcorr["full_band"] > 0.95, f"identical-timing files zero_lag_correlation={zcorr['full_band']}")
     delay = None
-    for k, v in res.items():
-        if "delay" in k.lower() and _num(v):
-            delay = v
+    for k in ("best_lag_ms", "lag_ms", "delay_ms"):
+        if _num(res.get(k)):
+            delay = res[k]
             break
+    if delay is None and isinstance(res.get("full_band"), dict):
+        fb = res["full_band"]
+        if _num(fb.get("best_lag_ms")):
+            delay = fb["best_lag_ms"]
+        elif _num(fb.get("same_polarity_lag_samples")):
+            delay = fb["same_polarity_lag_samples"] / 48.0
     if delay is not None:
         check(abs(delay) < 0.5, f"identical-timing files reported delay {delay}")
     pol = str(res).lower()

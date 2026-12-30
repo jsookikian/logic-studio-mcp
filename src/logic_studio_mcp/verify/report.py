@@ -38,8 +38,22 @@ def render_markdown(report: dict[str, Any]) -> str:
         f"- Scratch project: {report.get('scratch')}",
         f"- Registered tools: {s.get('registered')} | cases: {s.get('cases')} | "
         f"pass: {s.get('pass')} | fail: {s.get('fail')} | skip: {s.get('skip')} | missing case: {s.get('missing')}",
+        f"- Mode: {report.get('mode', 'batch')} | Wall time: {report.get('wall_time_s', s.get('wall_time_s', '?'))}s",
         "",
     ]
+    durs_ms = []
+    for r in report.get("results", []):
+        if r.get("status") != "not_run" and isinstance(r.get("duration_s"), (int, float)):
+            durs_ms.append((r["tool"], round(float(r["duration_s"]) * 1000.0, 1), r.get("status")))
+    if durs_ms:
+        vals = sorted(x[1] for x in durs_ms)
+        med = vals[len(vals) // 2]
+        lines.insert(-1, f"- Per-tool case latency: median {med:.1f} ms across {len(vals)} tools")
+        slowest = sorted(durs_ms, key=lambda x: x[1], reverse=True)[:15]
+        lines += ["## Slowest 15 tools", "", "| Rank | Tool | Duration (ms) | Status |", "| --- | --- | --- | --- |"]
+        for i, (tname, ms, st) in enumerate(slowest, 1):
+            lines.append(f"| {i} | {tname} | {ms:.1f} | {st} |")
+        lines.append("")
     if report.get("aborted"):
         lines += [f"**Run aborted:** {report['aborted']}", ""]
     if report.get("missing_cases"):

@@ -117,15 +117,31 @@ def _query_open_project_ax(timeout_s: float) -> dict[str, Any]:
     except Exception:
         pass
 
+    _UTILITY_TITLES = {
+        "control surface setup",
+        "key commands",
+        "settings",
+        "preferences",
+        "project information",
+        "plug-in manager",
+        "sound library manager",
+        "smart controls",
+        "environment",
+    }
     wins = list(_attr(app_el, "AXWindows") or [])
     std_win = None
+    # Prefer a window with AXDocument (an actual saved Logic project window).
     for w in wins:
-        if _attr(w, "AXSubrole") == "AXStandardWindow":
+        if _attr(w, "AXDocument"):
             std_win = w
             break
-    if std_win is None and wins:
+    # Fall back to an AXStandardWindow that is not a utility/setup window (e.g. unsaved Untitled project).
+    if std_win is None:
         for w in wins:
-            if _attr(w, "AXDocument"):
+            if _attr(w, "AXSubrole") == "AXStandardWindow":
+                t_low = str(_attr(w, "AXTitle") or "").strip().lower()
+                if t_low in _UTILITY_TITLES or t_low.startswith("control surface") or t_low.startswith("key commands"):
+                    continue
                 std_win = w
                 break
 

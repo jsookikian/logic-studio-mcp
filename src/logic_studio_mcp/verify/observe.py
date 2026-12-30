@@ -17,9 +17,24 @@ def _regions_mod():
     return regions
 
 
+_LOGIC_APP_CACHE: tuple[float, Any] = (0.0, None)
+
+
+def clear_cache() -> None:
+    global _LOGIC_APP_CACHE
+    _LOGIC_APP_CACHE = (0.0, None)
+
+
 def logic_app() -> Any:
+    global _LOGIC_APP_CACHE
+    import time
+    now = time.monotonic()
+    if _LOGIC_APP_CACHE[1] is not None and (now - _LOGIC_APP_CACHE[0]) < 2.0:
+        return _LOGIC_APP_CACHE[1]
     from ..plugins import _get_logic_app
-    return _get_logic_app(activate=False)[1]
+    el = _get_logic_app(activate=False)[1]
+    _LOGIC_APP_CACHE = (now, el)
+    return el
 
 
 def open_project_state() -> dict[str, Any]:
@@ -128,11 +143,12 @@ def mcu() -> Any:
     """Shared MCU connection for read-back (the server's own connection when it has one)."""
     global _MCU
     try:
-        from .. import _runtime
-        for attr in ("mcu", "_mcu", "MCU"):
-            obj = getattr(_runtime, attr, None)
-            if obj is not None and hasattr(obj, "get_mixer_state"):
-                return obj
+        from .. import server as _srv
+        obj = getattr(_srv, "_mcu", None)
+        if obj is not None and hasattr(obj, "get_mixer_state"):
+            if not getattr(obj, "_connected", False):
+                obj.connect()
+            return obj
     except Exception:
         pass
     if _MCU is None:
@@ -142,12 +158,20 @@ def mcu() -> Any:
     return _MCU
 
 
-def mcu_state(wait_s: float = 0.8) -> dict[str, Any]:
-    return mcu().get_mixer_state(wait_s=wait_s)
+def mcu_state(wait_s: float = 0.25) -> dict[str, Any]:
+    m = mcu()
+    if getattr(m, "state", None) is not None and getattr(m.state, "rx_count", 0) > 0:
+        return m.get_mixer_state(wait_s=min(wait_s, 0.05))
+    return m.get_mixer_state(wait_s=wait_s)
 
 
 def master_fader() -> dict[str, Any]:
-    return dict(mcu_state(0.5).get("master_readonly") or {})
+    m = mcu()
+    st = getattr(m, "state", None)
+    if st is not None and getattr(st, "rx_count", 0) > 0:
+        raw = int(st.faders[8])
+        return {"fader_raw": raw, "fader_db": m.fader_table.raw_to_db(raw)}
+    return dict(mcu_state(0.4).get("master_readonly") or {})
 
 
 def mcu_channel_for(track: str) -> int | None:
