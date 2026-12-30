@@ -109,9 +109,12 @@ def c_export_plan(ctx: Ctx) -> None:
     ctx.note("plan", {k: res.get(k) for k in ("plan_id", "folder", "manifest", "ok")})
     check(res.get("plan_id"), f"export_plan returned no plan_id: {res}")
     check(not _audio_files(d), "export_plan wrote audio although it only plans")
+    from .. import plan_store as _ps
+    stored = _ps.load(res["plan_id"], "export")
+    check(stored and stored.get("plan_id") == res["plan_id"], "export_plan did not persist plan in plan_store")
     manifest = res.get("manifest")
     if manifest:
-        check(Path(manifest).exists(), "manifest file missing after export_plan")
+        check(not Path(manifest).exists(), "export_plan wrote manifest file although it is a dry-run plan")
     ctx.fixtures["export_plan_id"] = res["plan_id"]
     cs.expect_write(res, "export_plan", True, noop_ok=True)
 

@@ -425,6 +425,8 @@ def save_project(
             time.sleep(0.15)
 
     res: dict[str, Any] = {
+        "ok": bool(saved_updated or not enabled),
+        "verified": bool(saved_updated or not enabled),
         "project_path": str(proj),
         "save_menu_was_enabled": enabled,
         "project_data_updated": saved_updated,

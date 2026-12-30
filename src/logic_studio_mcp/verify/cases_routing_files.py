@@ -93,9 +93,10 @@ def _io_case(ctx: Ctx, tool: str, which: str, mcu: bool = False) -> None:
     kw_name = "input_source" if which == "input" else "output"
     try:
         if not mcu:
+            before_btn = _io_text(_io(a), which)
             ctx.call(tool, track_name=a, path=target, confirm=False)
             mid = _io_text(_io(a), which)
-            check(mid == before, f"dry run changed {which}: {before!r} -> {mid!r}")
+            check(mid == before_btn, f"dry run changed {which}: {before_btn!r} -> {mid!r}")
             ctx.call(tool, track_name=a, path=target, confirm=True)
         else:
             ctx.call(tool, **{"track_name": a, kw_name: target})

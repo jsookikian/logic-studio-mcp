@@ -292,6 +292,10 @@ class LiveExporter:
             got = str(b.attr(field, "AXValue") or "")
             if current_is_dest() or (got.startswith("/") and Path(got).expanduser().resolve() == dest.resolve()):
                 return
+        nav = fo.navigate_save_panel_dir(b, dlg, dest)
+        if nav.get("navigated"):
+            time.sleep(0.25)
+            return
         # A visible browser row for this uniquely named staging folder.
         row = fo._find_named_row(b, dlg, dest.name)
         if row is not None:

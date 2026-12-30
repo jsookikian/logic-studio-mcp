@@ -1188,23 +1188,42 @@ def normalize_region_gain(
 
 
 def _context_menu_choose(app: Any, region: dict[str, Any], paths: Sequence[Sequence[str]]) -> dict[str, Any]:
-    """Open a region's shortcut menu with a right-click (Quartz, no keystrokes) and press an item path."""
+    """Open a region's shortcut menu (AXShowMenu first, then Quartz right-click fallback) and press an item path."""
     import Quartz
     from . import popup_menu as pm
+    from .regions import _focus_tracks_area
+    _focus_tracks_area(app)
     snap = _snapshot_regions(app)
     cur = next((r for r in snap if _key(r) == _key(region)), None)
     if cur is None or not cur["_rect"]:
         raise RuntimeError("Region not found for shortcut menu")
-    x, y, w, h = cur["_rect"]
-    cx, cy = x + min(w / 2.0, 40.0), y + h / 2.0
-    for t, btn in ((Quartz.kCGEventRightMouseDown, Quartz.kCGMouseButtonRight),
-                   (Quartz.kCGEventRightMouseUp, Quartz.kCGMouseButtonRight)):
-        ev = Quartz.CGEventCreateMouseEvent(None, t, (cx, cy), btn)
-        Quartz.CGEventPost(Quartz.kCGHIDEventTap, ev)
-        time.sleep(0.08)
-    time.sleep(0.5)
     b = pm.AXBackend(app)
-    menus = pm.find_open_menus(b)
+    el = cur.get("_el")
+    menus: list[Any] = []
+    if el is not None:
+        try:
+            b.perform(el, "AXScrollToVisible")
+            time.sleep(0.1)
+        except Exception:
+            pass
+        try:
+            if b.perform(el, "AXShowMenu") == 0:
+                time.sleep(0.35)
+                menus = pm.find_open_menus(b)
+        except Exception:
+            menus = []
+    if not menus:
+        snap = _snapshot_regions(app)
+        cur = next((r for r in snap if _key(r) == _key(region)), cur)
+        x, y, w, h = cur["_rect"]
+        cx, cy = x + min(w / 2.0, 40.0), y + h / 2.0
+        for t, btn in ((Quartz.kCGEventRightMouseDown, Quartz.kCGMouseButtonRight),
+                       (Quartz.kCGEventRightMouseUp, Quartz.kCGMouseButtonRight)):
+            ev = Quartz.CGEventCreateMouseEvent(None, t, (cx, cy), btn)
+            Quartz.CGEventPost(Quartz.kCGHIDEventTap, ev)
+            time.sleep(0.08)
+        time.sleep(0.5)
+        menus = pm.find_open_menus(b)
     if not menus:
         raise RuntimeError("Region shortcut menu did not open")
     items = pm.walk_menu(b, menus[0])

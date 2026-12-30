@@ -64,8 +64,10 @@ def parse_path(path: str | Sequence[str]) -> list[str]:
         s = str(path or "").strip()
         if not s:
             return []
-        if ">" in s or "\u2192" in s:
-            segs = [p.strip() for p in re.split(r">|\u2192", s)]
+        if ">" in s:
+            segs = [p.strip() for p in s.split(">")]
+        elif "→" in s and not re.match(r"^bus\s+\d+\s*→", s, re.I):
+            segs = [p.strip() for p in s.split("→")]
         elif "/" in s and not re.search(r"\d\s*/\s*\d", s):
             segs = [p.strip() for p in s.split("/")]
         else:

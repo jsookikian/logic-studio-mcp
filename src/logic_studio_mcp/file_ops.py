@@ -440,8 +440,10 @@ def _navigate_column_view(b: pm.AXBackend, dlg: Any, path: Path) -> bool:
                 except Exception:
                     continue
 
-    if not anchored or not rel_parts:
+    if not anchored or rel_parts is None:
         return False
+    if not rel_parts:
+        return True
 
     # Re-fetch browser after anchoring (sidebar/where-popup change can refresh AXBrowser children)
     browser = next((n for n in _walk(b, dlg, 9) if b.role(n) == "AXBrowser"), browser)
@@ -512,6 +514,52 @@ def _navigate_column_view(b: pm.AXBackend, dlg: Any, path: Path) -> bool:
                 _quartz_click(r[0] + min(30.0, r[2] * 0.4), r[1] + r[3] * 0.5)
         b.sleep(0.22 if idx < len(rel_parts) - 1 else 0.15)
     return True
+
+def _expand_save_panel_browser(b: pm.AXBackend, dlg: Any) -> Any | None:
+    """If an NSSavePanel is collapsed (no AXBrowser), press its disclosure button to reveal ColumnView."""
+    nodes = _walk(b, dlg, 9)
+    browser = next((n for n in nodes if b.role(n) == "AXBrowser"), None)
+    if browser is not None:
+        return browser
+    for n in nodes:
+        role = b.role(n)
+        sub = str(b.attr(n, "AXSubrole") or "")
+        desc = pm.norm(b.attr(n, "AXDescription") or b.title(n) or "")
+        ident = str(b.attr(n, "AXIdentifier") or "")
+        if (role == "AXDisclosureTriangle"
+                or (role == "AXCheckBox" and (sub == "AXDisclosureTriangle" or "disclos" in desc or "show" in desc or ident in ("expand", "disclosure")))):
+            if not bool(b.attr(n, "AXValue")):
+                b.perform(n, "AXPress")
+                b.sleep(0.35)
+                browser = next((x for x in _walk(b, dlg, 9) if b.role(x) == "AXBrowser"), None)
+                if browser is not None:
+                    return browser
+    return None
+
+
+def navigate_save_panel_dir(b: pm.AXBackend, dlg: Any, dest_dir: Path) -> dict[str, Any]:
+    """Navigate an NSSavePanel to dest_dir with zero keystrokes (PathTextField or ColumnView)."""
+    resolved = dest_dir.expanduser().resolve()
+    nodes = _walk(b, dlg, 12)
+    path_field = next((n for n in nodes if b.role(n) in ("AXTextField", "AXComboBox")
+                       and str(b.attr(n, "AXIdentifier") or "") == "PathTextField"), None)
+    if path_field is not None:
+        b.set_attr(path_field, "AXValue", str(resolved))
+        b.perform(path_field, "AXConfirm")
+        b.sleep(0.45)
+        return {"folder_method": "path_field", "navigated": True}
+    _expand_save_panel_browser(b, dlg)
+    if _navigate_column_view(b, dlg, resolved):
+        b.sleep(0.25)
+        return {"folder_method": "column_view", "navigated": True}
+    where = next((n for n in _walk(b, dlg, 10) if b.role(n) == "AXPopUpButton"
+                  and str(b.attr(n, "AXIdentifier") or "") in ("where popup", "WherePopup")), None)
+    return {
+        "folder_method": "where_popup" if where is not None else "panel_default",
+        "where_value": b.attr(where, "AXValue") if where is not None else None,
+        "navigated": False,
+    }
+
 
 def choose_file_in_panel(b: pm.AXBackend, dlg: Any, path: Path, accept: Sequence[str]) -> dict[str, Any]:
     """Select a file in an open panel without keystrokes.
@@ -592,13 +640,33 @@ def import_audio_file(path: str, track_name: str | None = None, bar: int | None 
         from .regions import set_playhead
         result["playhead"] = set_playhead(int(bar), int(beat))
     before = _regions_on_track(track_name)
-    menu = find_menu_bar_path(b, [[_L("File"), _L("Import"), _L("Audio File")], [_L("File"), _L("Import"), _L("Audio File...")]])
-    if menu is None:
-        raise RuntimeError("File > Import > Audio File... not found")
-    result["menu"] = press_menu_bar_path(b, menu)
-    dlg = _wait_dialog(b)
+    try:
+        from .mcu import get_mcu_state, transport as _mcu_transport
+        st = get_mcu_state()
+        if (st.get("transport") or {}).get("playing"):
+            _mcu_transport("stop")
+            b.sleep(0.25)
+    except Exception:
+        pass
+    from .regions import _focus_tracks_area
+    _focus_tracks_area(b.app)
+    menu_cands = [[_L("File"), _L("Import"), _L("Audio File")], [_L("File"), _L("Import"), _L("Audio File...")], [_L("File"), _L("Import"), _L("Audio File…")]]
+    dlg = None
+    last_menu = None
+    for attempt in range(2):
+        menu = find_menu_bar_path(b, menu_cands)
+        if menu is None:
+            raise RuntimeError("File > Import > Audio File... not found")
+        last_menu = press_menu_bar_path(b, menu)
+        if last_menu.get("pressed"):
+            dlg = _wait_dialog(b, timeout=4.0 if attempt == 0 else 6.0)
+            if dlg is not None:
+                break
+        _focus_tracks_area(b.app)
+        b.sleep(0.25)
+    result["menu"] = last_menu
     if dlg is None:
-        raise RuntimeError("Import open panel did not appear")
+        raise RuntimeError(f"Import open panel did not appear (menu={last_menu})")
     result["panel"] = choose_file_in_panel(b, dlg, Path(plan["file"]), [_L("Open"), _L("Import"), _L("Add"), _L("Choose")])
     # Handle follow-up dialogs (e.g. "Change Project Sample Rate?" -> "Convert File", tempo import -> "Don't Import")
     b.sleep(0.5)
