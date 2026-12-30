@@ -225,3 +225,33 @@ def assert_master_unchanged_cheap(
             "(Master is strictly read-only; not silently reverting)"
         )
     return after_raw
+
+
+def assert_time_group(grp: Any, context: str = "_set_time_group", *, attr_fn: Callable[[Any, str], Any] | None = None) -> list[Any]:
+    """Refuse unless grp is a Logic segmented time group (LCD locator / Go To / bounce Start-End).
+
+    Requires: AXGroup whose AXValue is a tab-separated 'bar beat div tick' string, with
+    exactly 4 AXSlider children, none of which (nor the group) is Master Volume or inside
+    the Master strip. Returns the 4 segment sliders.
+    """
+    get_attr = attr_fn or _default_ax_attr
+    assert_not_master_ax(grp, context, attr_fn=get_attr)
+    role = str(get_attr(grp, "AXRole") or "")
+    val = get_attr(grp, "AXValue")
+    if role != "AXGroup" or not isinstance(val, str) or not val.startswith("	"):
+        raise MasterWriteRefusedError(
+            f"Refused {context}: target is not a Logic time group (role={role!r}, value={val!r})"
+        )
+    parts = [p for p in val.strip().split("	") if p.strip().lstrip("-") .isdigit()]
+    kids = list(get_attr(grp, "AXChildren") or [])
+    segs = [k for k in kids if str(get_attr(k, "AXRole") or "") == "AXSlider"]
+    if len(parts) < 4 or len(segs) != 4 or len(kids) != 4:
+        raise MasterWriteRefusedError(
+            f"Refused {context}: expected 4 segment sliders in a time group, found {len(kids)} children"
+        )
+    for s in segs:
+        d = _norm(get_attr(s, "AXDescription"))
+        if d == "master volume":
+            raise MasterWriteRefusedError(f"Refused {context}: segment is the Master Volume slider")
+        assert_not_master_ax(s, context, attr_fn=get_attr)
+    return segs

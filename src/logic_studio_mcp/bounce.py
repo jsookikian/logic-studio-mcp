@@ -174,9 +174,8 @@ def _set_time_group(grp: Any, target_bar: int, target_beat: int = 1) -> tuple[in
       - AXIncrement / AXDecrement on seg0 = +/-10 bars per call (~0.3 ms each)
       - AXUIElementSetAttributeValue(segN, 'AXValue', cur +/- 1) = +/-1 unit per call
     """
-    sliders = _children(grp)
-    if len(sliders) < 4:
-        raise RuntimeError(f"Expected 4 segment sliders, found {len(sliders)}")
+    from .master_guard import assert_time_group, safe_ax_perform
+    sliders = assert_time_group(grp, "_set_time_group")
     seg0, seg1, seg2, seg3 = sliders[0], sliders[1], sliders[2], sliders[3]
 
     # 1. Coarse bar movement (+/-10 bars via AXIncrement / AXDecrement)
@@ -188,10 +187,8 @@ def _set_time_group(grp: Any, target_bar: int, target_beat: int = 1) -> tuple[in
         steps = abs(diff) // 10
         action = "AXIncrement" if diff > 0 else "AXDecrement"
         prev_bar = cur_bar
-        from .master_guard import assert_not_master_ax
-        assert_not_master_ax(seg0, f"AXUIElementPerformAction({action})")
         for _ in range(min(steps, 100)):
-            AS.AXUIElementPerformAction(seg0, action)
+            safe_ax_perform(seg0, action)
         new_bar, _, _, _ = _parse_time_group(grp)
         if new_bar == prev_bar:
             break  # clamped

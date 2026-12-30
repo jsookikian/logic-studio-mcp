@@ -175,14 +175,16 @@ def _set_lcd_locator(grp: Any, target_bar: int, target_beat: int = 1) -> tuple[i
     div_sl = sliders.get("division")
     tick_sl = sliders.get("tick")
 
-    from .master_guard import assert_not_master_ax
+    from .master_guard import assert_not_master_ax, safe_ax_perform, safe_ax_set_attr
     for _sl in (bar_sl, beat_sl, div_sl, tick_sl):
         if _sl is not None:
             assert_not_master_ax(_sl, "_set_lcd_locator")
+            if str(_attr(_sl, "AXRole") or "") != "AXSlider":
+                raise RuntimeError("_set_lcd_locator: locator segment is not an AXSlider")
     # Try direct AXValue first, then step cleanly by 1-bar/N-bar increments (never oscillating)
     cur = int(round(float(_attr(bar_sl, "AXValue"))))
     if cur != target_bar:
-        AS.AXUIElementSetAttributeValue(bar_sl, "AXValue", float(target_bar))
+        safe_ax_set_attr(bar_sl, "AXValue", float(target_bar))
         time.sleep(0.05)
 
     for _ in range(400):
@@ -192,7 +194,7 @@ def _set_lcd_locator(grp: Any, target_bar: int, target_beat: int = 1) -> tuple[i
             break
         action = "AXIncrement" if diff > 0 else "AXDecrement"
         # Measure single step size to avoid overshoot
-        AS.AXUIElementPerformAction(bar_sl, action)
+        safe_ax_perform(bar_sl, action)
         nxt = int(round(float(_attr(bar_sl, "AXValue"))))
         step = abs(nxt - cur)
         if step == 0:
@@ -205,11 +207,11 @@ def _set_lcd_locator(grp: Any, target_bar: int, target_beat: int = 1) -> tuple[i
                     c = int(round(float(_attr(bar_sl, "AXValue"))))
                     if c == target_bar:
                         break
-                    AS.AXUIElementSetAttributeValue(bar_sl, "AXValue", float(c + (1 if target_bar > c else -1)))
+                    safe_ax_set_attr(bar_sl, "AXValue", float(c + (1 if target_bar > c else -1)))
             break
         n_steps = abs(rem) // step
         for _ in range(min(n_steps, 40)):
-            AS.AXUIElementPerformAction(bar_sl, action)
+            safe_ax_perform(bar_sl, action)
 
     # Align beat, division, tick to (target_beat, 1, 1)
     for sl, want in ((beat_sl, target_beat), (div_sl, 1), (tick_sl, 1)):
@@ -220,10 +222,10 @@ def _set_lcd_locator(grp: Any, target_bar: int, target_beat: int = 1) -> tuple[i
             diff = want - cur
             if diff == 0:
                 break
-            AS.AXUIElementSetAttributeValue(sl, "AXValue", float(cur + (1 if diff > 0 else -1)))
+            safe_ax_set_attr(sl, "AXValue", float(cur + (1 if diff > 0 else -1)))
             nxt = int(round(float(_attr(sl, "AXValue"))))
             if nxt == cur:
-                AS.AXUIElementPerformAction(sl, "AXIncrement" if diff > 0 else "AXDecrement")
+                safe_ax_perform(sl, "AXIncrement" if diff > 0 else "AXDecrement")
                 if int(round(float(_attr(sl, "AXValue")))) == cur:
                     break
 

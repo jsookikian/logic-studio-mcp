@@ -396,7 +396,8 @@ def edit_marker(
                     diff = want - cur_i
                     if abs(diff) < 10:
                         break
-                    _AS.AXUIElementPerformAction(seg, "AXIncrement" if diff > 0 else "AXDecrement")
+                    from .master_guard import safe_ax_perform
+                    safe_ax_perform(seg, "AXIncrement" if diff > 0 else "AXDecrement")
                     time.sleep(0.02)
                 for _ in range(20):
                     cur = _attr(seg, "AXValue")
@@ -407,7 +408,8 @@ def edit_marker(
                     diff = want - cur_i
                     if diff == 0:
                         return True
-                    _AS.AXUIElementSetAttributeValue(seg, "AXValue", float(cur_i + (1 if diff > 0 else -1)))
+                    from .master_guard import safe_ax_set_attr
+                    safe_ax_set_attr(seg, "AXValue", float(cur_i + (1 if diff > 0 else -1)))
                     time.sleep(0.02)
                 try:
                     return int(round(float(_attr(seg, "AXValue")))) == want

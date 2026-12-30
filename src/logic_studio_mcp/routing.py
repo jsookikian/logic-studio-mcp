@@ -1405,6 +1405,7 @@ def set_inspector_fader_db(track_name: str, db: float) -> dict[str, Any]:
     """Set track volume fader in dB via Inspector AXSlider (AXIncrement/Decrement=10, AXValue=1)."""
     if track_name.strip().lower() == "master":
         raise ValueError("Master fader is strictly read-only")
+    from .master_guard import safe_ax_perform as _ax_perform_guarded
     target = max(-96.0, min(6.0, float(db)))
     _, insp, matched = _inspector_strip(track_name)
     if matched.strip().lower() == "master":
@@ -1423,7 +1424,7 @@ def set_inspector_fader_db(track_name: str, db: float) -> dict[str, Any]:
             v = float(_attr(fader, "AXValue") or 0.0)
             if v <= 0.5:
                 break
-            AS.AXUIElementPerformAction(fader, "AXDecrement")
+            _ax_perform_guarded(fader, "AXDecrement")
         time.sleep(0.05)
     else:
         # Coarse steps (+/-10 units ~= +/-1.0 dB) until within ~1.2 dB
@@ -1432,12 +1433,12 @@ def set_inspector_fader_db(track_name: str, db: float) -> dict[str, Any]:
             if cur is None:
                 break
             if cur == float("-inf"):
-                AS.AXUIElementPerformAction(fader, "AXIncrement")
+                _ax_perform_guarded(fader, "AXIncrement")
                 continue
             if abs(cur - target) <= 1.1:
                 break
             act = "AXIncrement" if cur < target else "AXDecrement"
-            AS.AXUIElementPerformAction(fader, act)
+            _ax_perform_guarded(fader, act)
             time.sleep(0.02)
         # Fine steps (+/-1 unit ~= +/-0.1 dB via AXValue toward direction)
         for _ in range(30):
@@ -1470,13 +1471,14 @@ def set_inspector_pan(track_name: str, pan: int) -> dict[str, Any]:
         diff = target - cur
         if abs(diff) < 10:
             break
-        AS.AXUIElementPerformAction(sl, "AXIncrement" if diff > 0 else "AXDecrement")
+        from .master_guard import safe_ax_perform
+        safe_ax_perform(sl, "AXIncrement" if diff > 0 else "AXDecrement")
     for _ in range(15):
         cur = int(round(float(_attr(sl, "AXValue") or 0.0)))
         diff = target - cur
         if diff == 0:
             break
-        AS.AXUIElementSetAttributeValue(sl, "AXValue", float(cur + (1 if diff > 0 else -1)))
+        _set_attr(sl, "AXValue", float(cur + (1 if diff > 0 else -1)))
     time.sleep(0.05)
     v = _attr(sl, "AXValue")
     got = int(round(float(v))) if v is not None else None

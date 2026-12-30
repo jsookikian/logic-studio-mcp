@@ -82,7 +82,8 @@ def _reject_master(track: str, *, also_stereo_out: bool = False) -> None:
 
 
 def _set_attr(el: Any, name: str, value: Any) -> int:
-    return int(AS.AXUIElementSetAttributeValue(el, name, value))
+    from .master_guard import safe_ax_set_attr
+    return safe_ax_set_attr(el, name, value)
 
 
 def _strip_name(strip: Any) -> str:

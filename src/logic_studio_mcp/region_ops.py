@@ -187,13 +187,13 @@ def _children(el: Any) -> list[Any]:
 
 
 def _press(el: Any) -> int:
-    import ApplicationServices as AS
-    return int(AS.AXUIElementPerformAction(el, "AXPress"))
+    from .master_guard import safe_ax_perform
+    return safe_ax_perform(el, "AXPress")
 
 
 def _set(el: Any, name: str, value: Any) -> int:
-    import ApplicationServices as AS
-    return int(AS.AXUIElementSetAttributeValue(el, name, value))
+    from .master_guard import safe_ax_set_attr
+    return safe_ax_set_attr(el, name, value)
 
 
 def _rect(el: Any) -> tuple[float, float, float, float] | None:

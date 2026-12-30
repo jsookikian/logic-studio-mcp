@@ -108,6 +108,27 @@ class TestMasterGuard(unittest.TestCase):
             with self.assertRaises(MasterFaderMovedError):
                 wrapped(track_name="LSMV A", pan=0)
 
+    def test_time_group_accepts_only_segmented_time_groups(self):
+        segs = [_FakeEl("AXSlider", desc=f"Segment {i}") for i in range(4)]
+        grp = _FakeEl("AXGroup", children=segs)
+        grp.attrs["AXValue"] = "\t1\t1\t1\t1"
+        self.assertEqual(len(mg.assert_time_group(grp, attr_fn=_fake_attr)), 4)
+
+        master = _FakeEl("AXSlider", desc="Master Volume")
+        with self.assertRaises(MasterWriteRefusedError):
+            mg.assert_time_group(master, attr_fn=_fake_attr)
+
+        strip = _FakeEl("AXLayoutItem", desc="Master")
+        bad = _FakeEl("AXGroup", children=[_FakeEl("AXSlider", parent=strip) for _ in range(4)], parent=strip)
+        bad.attrs["AXValue"] = "\t1\t1\t1\t1"
+        with self.assertRaises(MasterWriteRefusedError):
+            mg.assert_time_group(bad, attr_fn=_fake_attr)
+
+        three = _FakeEl("AXGroup", children=segs[:3])
+        three.attrs["AXValue"] = "\t1\t1\t1\t1"
+        with self.assertRaises(MasterWriteRefusedError):
+            mg.assert_time_group(three, attr_fn=_fake_attr)
+
 
 if __name__ == "__main__":
     unittest.main()
