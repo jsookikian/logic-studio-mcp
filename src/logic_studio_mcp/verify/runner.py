@@ -100,9 +100,14 @@ def _restore_io(ctx: Ctx, snap: dict[str, dict[str, str]]) -> list[str]:
 _HEAVY_PREFIXES = (
     "bounce_", "batch_bounce", "export_", "stem_splitter", "split_stems",
     "analyze_mastering", "extract_take", "mix_to_template", "create_template",
+    "import_audio", "import_midi",
+)
+_PROJECT_PREFIXES = (
+    "open_project", "open_recent", "close_project", "new_empty_project",
+    "new_from_template", "save_project",
 )
 _DIALOG_PREFIXES = (
-    "import_", "save_", "open_", "new_", "close_", "insert_", "load_",
+    "save_", "open_", "new_", "close_", "insert_", "load_",
     "set_project", "get_project", "set_smart_tempo", "get_smart_tempo",
     "get_monitoring", "set_monitoring", "get_metronome", "set_metronome",
     "get_recording", "set_recording", "get_cycle_recording", "set_cycle_recording",
@@ -121,16 +126,18 @@ _READ_PREFIXES = (
 
 
 def case_timeout_s(tool: str, case: Any, default_timeout: float) -> float:
-    """Size per-case timeout by operation class (reads ~15s, writes ~25s, dialogs ~45s, bounces/exports ~120s)."""
+    """Tight per-case ceilings: reads 5s, simple writes 8s, dialogs/menus 15s, project ops 30s, bounces/exports/import 60-120s."""
     if getattr(case, "timeout_s", None):
         return float(case.timeout_s)
     if any(tool.startswith(p) for p in _HEAVY_PREFIXES):
-        return min(180.0, max(120.0, float(default_timeout)))
+        return min(120.0, max(60.0, float(default_timeout)))
+    if any(tool.startswith(p) for p in _PROJECT_PREFIXES):
+        return min(float(default_timeout), 30.0)
     if any(tool.startswith(p) for p in _DIALOG_PREFIXES):
-        return min(float(default_timeout), 45.0)
-    if any(tool.startswith(p) for p in _READ_PREFIXES):
         return min(float(default_timeout), 15.0)
-    return min(float(default_timeout), 25.0)
+    if any(tool.startswith(p) for p in _READ_PREFIXES):
+        return min(float(default_timeout), 5.0)
+    return min(float(default_timeout), 8.0)
 
 
 def _recover_after_timeout() -> list[str]:
@@ -289,8 +296,9 @@ class _LiveLogger:
                 self.last_failures.append({"case": name, "error": detail, "timed_out": bool(result.get("timed_out"))})
                 self.last_failures = self.last_failures[-10:]
             suffix = f" {detail}" if detail else ""
+            slow = " SLOW" if ms > 3000 else ""
             extra = f" [{tag}]" if tag else ""
-            self._fp.write(f"[{self.done}/{self.total}] {name} {status_word} {ms}ms{extra}{suffix}\n")
+            self._fp.write(f"[{self.done}/{self.total}] {name} {status_word} {ms}ms{slow}{extra}{suffix}\n")
             self._fp.flush()
             self._current_case = None
             self._current_step = None
