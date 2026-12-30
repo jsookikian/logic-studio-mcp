@@ -314,7 +314,7 @@ def _get_logic_app(activate: bool = True) -> tuple[Any, Any]:
     if not apps:
         raise RuntimeError("Logic Pro is not running")
     app = apps[0]
-    if activate:
+    if activate and not app.isActive():
         app.activateWithOptions_(AppKit.NSApplicationActivateIgnoringOtherApps)
         time.sleep(0.15)
     el = AS.AXUIElementCreateApplication(app.processIdentifier())

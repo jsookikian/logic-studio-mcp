@@ -907,7 +907,7 @@ def _import_midi_live(p: Path, track_name: str | None, bar: int | None, beat: fl
             # Logic's File > Import > MIDI File... creates a new track with the imported region.
             # Locate the exact newly inserted track by index diff so duplicate names (e.g. 'Studio Grand')
             # never touch any pre-existing track.
-            from . import region_ops as _ro, project_ui as _pui, appearance as _ap, regions as _regs
+            from . import region_ops as _ro, project_ui as _pui, appearance as _ap, regions as _regs, tracks_mgmt as _tm
             src_track = created_tracks[-1]
             try:
                 # Find the exact index of the newly inserted track
@@ -919,7 +919,7 @@ def _import_midi_live(p: Path, track_name: str | None, bar: int | None, beat: fl
                 # Select that exact track header by index, select its region(s), copy, delete that exact track, paste onto track_name
                 headers = _ap._track_headers(b.app)
                 if 0 <= new_idx < len(headers):
-                    _ap._select_headers([headers[new_idx]])
+                    _tm._select_headers([headers[new_idx]])
                     b.sleep(0.15)
                 lanes = _regs._track_lanes(b.app)
                 if 0 <= new_idx < len(lanes):
@@ -934,7 +934,7 @@ def _import_midi_live(p: Path, track_name: str | None, bar: int | None, beat: fl
                 # Re-select the exact newly created track header before Track > Delete Track
                 headers = _ap._track_headers(b.app)
                 if 0 <= new_idx < len(headers):
-                    _ap._select_headers([headers[new_idx]])
+                    _tm._select_headers([headers[new_idx]])
                     b.sleep(0.12)
                 _pui.press_menu(b, [["Track", "Delete Track"]])
                 b.sleep(0.3)

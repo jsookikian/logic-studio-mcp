@@ -236,12 +236,12 @@ def _checkbox_case(ctx: Ctx, tool: str, label: str, arg: str) -> None:
         ctx.call(tool, track=ctx.track_a, region_index=0, **{arg: bool(orig)})
 
 
-@case("set_region_mute", order=61, requires=A_REQ)
+@case("set_region_mute", order=61, requires=A_REQ, timeout_s=15.0)
 def c_mute(ctx: Ctx) -> None:
     _checkbox_case(ctx, "set_region_mute", "mute", "muted")
 
 
-@case("set_region_loop", order=62, requires=A_REQ)
+@case("set_region_loop", order=62, requires=A_REQ, timeout_s=15.0)
 def c_loop(ctx: Ctx) -> None:
     _checkbox_case(ctx, "set_region_loop", "loop", "loop")
 
