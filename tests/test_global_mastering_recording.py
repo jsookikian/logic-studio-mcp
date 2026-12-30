@@ -371,3 +371,47 @@ class RegistrationTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_apply_rejects_wrong_position_and_noop(monkeypatch):
+    from logic_studio_mcp import global_tracks as gt
+    ev_bar1 = {"bar": 1, "beat": 1, "div": 1, "tick": 1, "position": "1 1 1 1", "kind": "time_signature", "value": "4/4"}
+    ev_bar9 = {"bar": 9, "beat": 1, "div": 1, "tick": 1, "position": "9 1 1 1", "kind": "time_signature", "value": "3/4"}
+
+    class FakeB:
+        def windows(self): return []
+
+    monkeypatch.setattr(gt, "_editor", lambda kind, confirm: type("S", (), {
+        "__enter__": lambda s: (FakeB(), object()),
+        "__exit__": lambda s, *a: False,
+    })())
+    monkeypatch.setattr(gt, "_edit_value", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("boom")))
+    monkeypatch.setattr(gt, "_stop_if_playing", lambda b: None)
+    monkeypatch.setattr(gt.ui, "move_playhead", lambda *a, **k: None)
+    monkeypatch.setattr(gt.ui, "restore_playhead", lambda *a, **k: None)
+    monkeypatch.setattr("logic_studio_mcp.regions.get_playhead", lambda: {"bar": 1, "beat": 1})
+
+    # 1) Wrong position: target is bar 5 = 3/4, after only has bar 9 = 3/4 -> MUST be ok=False
+    reads = iter([[ev_bar1], [ev_bar1, ev_bar9], [ev_bar1, ev_bar9]])
+    monkeypatch.setattr(gt, "read_events", lambda *a, **k: next(reads))
+    monkeypatch.setattr(gt, "_signature_selector", lambda *a, **k: None)
+    monkeypatch.setattr(gt, "_create_button", lambda *a, **k: object())
+    monkeypatch.setattr(gt, "_press_create", lambda *a, **k: None)
+    monkeypatch.setattr(gt.ui, "dialogs", lambda b: [])
+    monkeypatch.setattr(gt.ui, "new_dialog", lambda *a, **k: None)
+    res_wrong = gt._apply("set_time_signature", "time_signature", 5, 1, "3/4", True, True)
+    assert res_wrong["ok"] is False
+
+    # 2) No-op: bar 1 already 4/4 -> returns changed=False without editing
+    monkeypatch.setattr(gt, "read_events", lambda *a, **k: [ev_bar1])
+    res_noop = gt._apply("set_time_signature", "time_signature", 1, 1, "4/4", True, True)
+    assert res_noop["ok"] is True
+    assert res_noop["changed"] is False
+
+    # 3) Verified edit at exact bar 1: before=4/4, after=3/4 -> ok=True with warning
+    ev_bar1_34 = {**ev_bar1, "value": "3/4"}
+    reads3 = iter([[ev_bar1], [ev_bar1_34]])
+    monkeypatch.setattr(gt, "read_events", lambda *a, **k: next(reads3))
+    res_ok = gt._apply("set_time_signature", "time_signature", 1, 1, "3/4", True, True)
+    assert res_ok["ok"] is True
+    assert "warning" in res_ok
