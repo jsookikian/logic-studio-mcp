@@ -162,6 +162,10 @@ EXTRA_MUTATING: set[str] = {
     "play_midi_sequence", "send_midi", "transpose_region",
     "apply_session_cleanup", "undo_session_cleanup", "plan_session_cleanup",
     "support_bundle",
+    # Silent-control writes (TouchOSC surface, MIDI key commands, single-track selection).
+    "setup_osc_surface", "teardown_osc_surface",
+    "bind_key_command", "bind_default_key_commands", "run_key_command", "unbind_key_command",
+    "select_track",
 }
 
 

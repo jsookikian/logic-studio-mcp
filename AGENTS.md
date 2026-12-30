@@ -298,3 +298,11 @@ Added to the live-unverified list with verification case stubs for the live-veri
   - `open_plugin`: call twice in a row on the same track/slot; confirm the second call returns `already_open=True` and leaves the window open instead of toggling it closed.
   - `set_plugin_param` / `get_plugin_params` / `toggle_plugin_bypass`: verify `route="osc"` works silently with zero plugin windows opened, and `LOGIC_MCP_DISABLE_OSC=1` cleanly falls back to `route="ax_window"`.
   - `set_send_level` / `toggle_send_bypass` / `add_track_send`: verify `set_send_level` converges via OSC `/3/sendlevelN`, `toggle_send_bypass` reports real bus name (not `"send button"`) with `verified=True`, and `add_track_send` on an unselected track auto-selects it before opening the Inspector send menu.
+
+## Live verification cases for new tools
+
+Every registered tool needs a `@case(...)` in `src/logic_studio_mcp/verify/cases_*.py`, and every MCP resource needs an entry in `cases_resources.py`. `python -m logic_studio_mcp.verify --check-coverage` must report 100% for tools and resources. Each case reads Logic back independently and checks that `outcome.status` agrees with that read-back (a dry run is never `confirmed`; `confirmed` only when the state really changed).
+
+The `silent-control` branch (TouchOSC surface, MIDI key commands, route layer) is merged here, and its tools have cases. If a later revision of that branch adds or renames tools, add cases for them before merging, or the coverage test fails.
+
+Live-verification status has one source of truth: `verify/status.json`, written by the live verifier. `tool_status.py` reads it, so `logic://tools/catalog` and `docs/TOOL_STATUS.md` show the same results.

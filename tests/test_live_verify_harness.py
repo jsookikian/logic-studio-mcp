@@ -47,6 +47,27 @@ class CoverageTests(unittest.TestCase):
                 self.assertTrue(cases[name].destructive, f"{name} has a confirm flag but its case is not marked destructive")
 
 
+class ResourceCoverageTests(unittest.TestCase):
+    def test_every_registered_resource_has_a_verification_case(self):
+        from logic_studio_mcp.verify.cases_resources import RESOURCE_CASES, registered_resources
+        from logic_studio_mcp.verify.runner import resource_coverage
+        res = registered_resources()
+        self.assertGreaterEqual(len(res), 12)
+        self.assertEqual(resource_coverage(res, RESOURCE_CASES)["missing"], [])
+
+
+class OutcomeAuditTests(unittest.TestCase):
+    def test_audit_flags_confirmed_dry_run(self):
+        from logic_studio_mcp.verify.cases_support import audit_outcomes, expect_write
+        from logic_studio_mcp.verify.model import VerifyFailure
+        bad = [{"tool": "x", "result": {"dry_run": True, "outcome": {"status": "confirmed"}}}]
+        self.assertTrue(audit_outcomes(bad))
+        self.assertEqual(audit_outcomes([{"tool": "x", "result": {"dry_run": True, "outcome": {"status": "planned"}}}]), [])
+        with self.assertRaises(VerifyFailure):
+            expect_write({"outcome": {"status": "confirmed"}}, "x", changed=False)
+        expect_write({"outcome": {"status": "confirmed"}}, "x", changed=True)
+
+
 class SelectionTests(unittest.TestCase):
     def setUp(self):
         self.cases = registry.load_cases()

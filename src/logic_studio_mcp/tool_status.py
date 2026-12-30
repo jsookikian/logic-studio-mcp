@@ -6,6 +6,8 @@ for the baseline release unless they are offline-only.
 """
 from __future__ import annotations
 
+import json
+from pathlib import Path
 from typing import Any
 
 BASELINE_VERSION = "11.2.2"
@@ -155,7 +157,33 @@ OFFLINE_ONLY = {
 OVERRIDES: dict[str, dict[str, Any]] = {}
 
 
+LIVE_RESULTS = Path("verify") / "status.json"
+
+
+def live_results() -> dict[str, dict[str, Any]]:
+    """Per-tool results recorded by the live verifier (verify/status.json), if that file exists."""
+    root = Path(__file__).resolve().parents[2]
+    path = root / LIVE_RESULTS
+    if not path.is_file():
+        return {}
+    try:
+        data = json.loads(path.read_text())
+    except Exception:
+        return {}
+    tools = data.get("tools") if isinstance(data, dict) else None
+    return tools if isinstance(tools, dict) else {}
+
+
 def status_for(name: str) -> dict[str, Any]:
+    live = live_results().get(name)
+    if isinstance(live, dict) and live.get("status") in ("pass", "fail", "skip"):
+        return {
+            "live_verified": live.get("status") == "pass",
+            "last_verified": live.get("date") if live.get("status") == "pass" else None,
+            "logic_version": live.get("logic_version"),
+            "live_status": live.get("status"),
+            "note": live.get("reason") or f"Live verifier result: {live.get('status')}.",
+        }
     if name in OVERRIDES:
         e = dict(OVERRIDES[name])
         e.setdefault("last_verified", None)

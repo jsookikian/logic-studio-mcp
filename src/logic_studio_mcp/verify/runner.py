@@ -107,6 +107,12 @@ def run_case_worker(tool: str, run_dir: str, scratch: str, fixtures: dict[str, A
     except BaseException as exc:  # assertion failures and tool errors
         result.update(status="fail", error=f"{type(exc).__name__}: {exc}",
                       traceback=traceback.format_exc(limit=12))
+    from .cases_support import audit_outcomes
+    problems = audit_outcomes(ctx.calls)
+    if problems:
+        result["outcome_problems"] = problems
+        if result["status"] == "pass":
+            result.update(status="fail", error="outcome block inconsistent: " + "; ".join(problems))
     result["duration_s"] = round(time.monotonic() - t0, 2)
     result["evidence"] = ctx.evidence
     result["calls"] = ctx.calls
@@ -115,11 +121,11 @@ def run_case_worker(tool: str, run_dir: str, scratch: str, fixtures: dict[str, A
     Path(out_path).write_text(json.dumps(result, indent=2, default=str))
 
 
-def _run_with_timeout(args: tuple, timeout_s: float) -> dict[str, Any]:
+def _run_with_timeout(args: tuple, timeout_s: float, worker: Any = None) -> dict[str, Any]:
     out_path = Path(args[-1])
     if out_path.exists():
         out_path.unlink()
-    proc = mp.get_context("spawn").Process(target=run_case_worker, args=args)
+    proc = mp.get_context("spawn").Process(target=worker or run_case_worker, args=args)
     proc.start()
     proc.join(timeout_s)
     if proc.is_alive():
@@ -165,6 +171,77 @@ def previous_failures(runs_dir: Path) -> set[str]:
             continue
         return {r["tool"] for r in data.get("results", []) if r.get("status") in ("fail", "skip")} | set(data.get("missing_cases") or [])
     return set()
+
+
+def resource_coverage(resources: list[str], cases: dict) -> dict[str, list[str]]:
+    have = set(cases)
+    names = set(resources)
+    return {"covered": sorted(names & have), "missing": sorted(names - have), "orphan_cases": sorted(have - names)}
+
+
+def run_resource_worker(uri: str, run_dir: str, scratch: str, fixtures: dict[str, Any],
+                        fixture_status: dict[str, Any], out_path: str) -> None:
+    result: dict[str, Any] = {"resource": uri, "status": "fail"}
+    t0 = time.monotonic()
+    ctx = Ctx(tools=registered_tools(), run_dir=Path(run_dir), scratch=Path(scratch), fixtures=dict(fixtures))
+    try:
+        from .cases_resources import RESOURCE_CASES
+        ScratchGuard(scratch).assert_scratch_front()
+        rc = RESOURCE_CASES[uri]
+        blocked = None
+        for fx in rc["requires"]:
+            ok, why = ensure_fixture(ctx, fx, fixture_status)
+            if not ok:
+                blocked = f"fixture {fx!r} unavailable: {why}"
+                break
+        if blocked:
+            result.update(status="skip", reason=blocked)
+        else:
+            rc["run"](ctx)
+            result["status"] = "pass"
+    except SkipCase as exc:
+        result.update(status="skip", reason=str(exc))
+    except BaseException as exc:
+        result.update(status="fail", error=f"{type(exc).__name__}: {exc}", traceback=traceback.format_exc(limit=12))
+    result["duration_s"] = round(time.monotonic() - t0, 2)
+    result["evidence"] = ctx.evidence
+    result["calls"] = ctx.calls
+    result["fixtures"] = ctx.fixtures
+    result["fixture_status"] = fixture_status
+    Path(out_path).write_text(json.dumps(result, indent=2, default=str))
+
+
+def _run_resources(run_dir: Path, scratch: Path, fixtures: dict, fixture_status: dict, options: Any,
+                   guard: Any, master0: int | None) -> list[dict[str, Any]]:
+    from .cases_resources import RESOURCE_CASES, registered_resources
+    from .safety import SafetyError
+    out: list[dict[str, Any]] = []
+    registered = registered_resources()
+    for uri in registered:
+        if uri not in RESOURCE_CASES:
+            out.append({"resource": uri, "status": "skip", "reason": "no verification case"})
+            continue
+        try:
+            guard.reopen_scratch_if_closed()
+            guard.assert_scratch_front()
+        except SafetyError as exc:
+            out.append({"resource": uri, "status": "skip", "reason": str(exc)})
+            break
+        safe = uri.replace("://", "_").replace("/", "_").replace("{", "").replace("}", "")
+        path = run_dir / "resources" / f"{safe}.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        r = _run_with_timeout((uri, str(run_dir), str(scratch), fixtures, fixture_status, str(path)),
+                              options.timeout, worker=run_resource_worker)
+        fixtures.update(r.pop("fixtures", {}) or {})
+        fixture_status.update(r.pop("fixture_status", {}) or {})
+        r.setdefault("resource", uri)
+        m = _master_raw()
+        if master0 is not None and m is not None and m != master0:
+            r["status"] = "fail"
+            r["error"] = (r.get("error") or "") + f" | Master fader changed: raw {master0} -> {m}"
+        out.append(r)
+        print(f"[{r['status'].upper():4s}] {uri} ({r.get('duration_s', '?')}s) {r.get('error') or r.get('reason') or ''}")
+    return out
 
 
 def run(options: Any) -> tuple[int, dict[str, Any]]:
@@ -218,9 +295,22 @@ def run(options: Any) -> tuple[int, dict[str, Any]]:
         for t in ordered:
             c = cases[t]
             print(f"{c.order:3d}  {t:32s}  {c.module}  requires={','.join(c.requires) or '-'}")
+        from .cases_resources import RESOURCE_CASES, registered_resources
+        rcov = resource_coverage(registered_resources(), RESOURCE_CASES)
+        report["resources_registered"] = registered_resources()
+        report["resources_missing_cases"] = rcov["missing"]
+        for u in sorted(RESOURCE_CASES):
+            print(f"res  {u}")
+        if rcov["missing"]:
+            print("COVERAGE FAILURE: registered resources without a verification case:")
+            for u in rcov["missing"]:
+                print(f"  - {u}")
         report["dry_listing"] = True
         report["results"] = [{"tool": t, "status": "not_run"} for t in ordered]
-        return finish(0)
+        code = 0 if not rcov["missing"] else 2
+        if cov["missing"]:
+            code = 2
+        return finish(code)
 
     guard = ScratchGuard(scratch, template=options.template)
     try:
@@ -281,6 +371,10 @@ def run(options: Any) -> tuple[int, dict[str, Any]]:
         for t in ordered:
             if not any(r["tool"] == t for r in report["results"]):
                 report["results"].append({"tool": t, "status": "not_run", "reason": "run stopped earlier"})
+        if exit_code != 3 and not options.only and not options.module:
+            report["resources"] = _run_resources(run_dir, scratch, fixtures, fixture_status, options, guard, master0)
+            if any(r["status"] == "fail" for r in report["resources"]) and exit_code == 0:
+                exit_code = 1
     finally:
         m = _master_raw()
         report["master_after"] = m
