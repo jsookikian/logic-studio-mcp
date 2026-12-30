@@ -529,7 +529,7 @@ def read_popup(b: Any, control: Any, expand: bool = True, probe_submenus: bool =
 
 @_log.traced("menu", "menu.select_popup_path", args=(1,))
 def select_popup_path(b: Any, control: Any, path: str | Sequence[str], verify: bool = True,
-                      probe_submenus: bool = False) -> dict[str, Any]:
+                      probe_submenus: bool = False, force: bool = False) -> dict[str, Any]:
     """Open a control's menu, press the item at path, close leftovers, and verify the checked path."""
     segs = parse_path(path)
     menu, method = open_popup(b, control)
@@ -552,7 +552,7 @@ def select_popup_path(b: Any, control: Any, path: str | Sequence[str], verify: b
             raise ValueError(f"{path_str(target['path'])!r} is a submenu, not a selectable item")
         if not target.get("enabled", True):
             raise ValueError(f"Menu item {path_str(target['path'])!r} is disabled")
-        already = any(paths_equal(c, target["path"]) for c in before)
+        already = (not force) and any(paths_equal(c, target["path"]) for c in before)
         if already:
             close_menus(b, [menu])
         else:

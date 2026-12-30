@@ -207,8 +207,15 @@ def appearance(track: str) -> dict[str, Any]:
 
 
 def track_plugins(track: str) -> list[str]:
-    from ..plugins import list_track_plugins
-    res = list_track_plugins(track)
+    from .. import plugins as P
+    try:
+        _, app_el = P._get_logic_app(activate=False)
+        strip, _ = P._find_channel_strip(app_el, track)
+        slots = P._get_strip_plugins(strip)
+        return [str(s["name"]) for s in slots]
+    except Exception:
+        pass
+    res = P.list_track_plugins(track)
     plugs = res.get("plugins") or res.get("inserts") or []
     names = []
     for p in plugs:

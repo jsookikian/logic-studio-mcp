@@ -204,8 +204,14 @@ def c_load_css(ctx: Ctx) -> None:
         dry = ctx.call("load_channel_strip_setting", track_name=b, setting=path, confirm=False)
         check(dry.get("dry_run") is True and _plugins(b) == before, "dry run changed the insert chain")
         ctx.call("load_channel_strip_setting", track_name=b, setting=path, confirm=True)
-        time.sleep(0.6)
         after = _plugins(b)
+        if not any("channel eq" in p.lower() for p in after):
+            deadline = time.monotonic() + 1.0
+            while time.monotonic() < deadline:
+                time.sleep(0.08)
+                after = _plugins(b)
+                if any("channel eq" in p.lower() for p in after):
+                    break
         ctx.note("load", {"path": path, "before": before, "after": after})
         check(any("channel eq" in p.lower() for p in after), f"loaded setting's Channel EQ not on {b!r}: {after}")
     finally:
@@ -225,8 +231,14 @@ def c_copy_css(ctx: Ctx) -> None:
     try:
         before = _plugins(b)
         res = ctx.call("copy_channel_strip_setting", from_track=a, to_track=b)
-        time.sleep(0.6)
         after = _plugins(b)
+        if not any("compressor" in p.lower() for p in after):
+            deadline = time.monotonic() + 1.0
+            while time.monotonic() < deadline:
+                time.sleep(0.08)
+                after = _plugins(b)
+                if any("compressor" in p.lower() for p in after):
+                    break
         ctx.note("copy", {"result": res, "before": before, "after": after})
         check(any("compressor" in p.lower() for p in after), f"Compressor not copied to {b!r}: {after}")
     finally:
