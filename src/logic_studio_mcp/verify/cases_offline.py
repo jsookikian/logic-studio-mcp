@@ -166,3 +166,43 @@ def c_explain_last_failure(ctx: Ctx) -> None:
     check(res.get("found") is True, f"bundle not found: {res}")
     check(res.get("case") == "dummy_case", f"unexpected case: {res.get('case')}")
     check("dummy_case" in str(res.get("summary_md") or ""), "summary_md missing case name")
+
+
+@case("audit_session_audio", order=3)
+def c_audit_session_audio(ctx: Ctx) -> None:
+    import math
+    import struct
+    import wave
+    from pathlib import Path
+
+    d = Path(ctx.path("fixtures", "lsmv_audit"))
+    d.mkdir(parents=True, exist_ok=True)
+    sr = 48000
+
+    def write(name: str, samples: list[float]) -> None:
+        with wave.open(str(d / f"{name}.wav"), "wb") as w:
+            w.setnchannels(1)
+            w.setsampwidth(2)
+            w.setframerate(sr)
+            w.writeframes(b"".join(struct.pack("<h", int(max(-1.0, min(1.0, v)) * 32767)) for v in samples))
+
+    n = sr * 20
+    kick = [0.0] * n
+    for k in range(4, 20, 2):
+        for i in range(int(0.08 * sr)):
+            kick[k * sr + i] = 0.8 * math.sin(2 * math.pi * 60 * i / sr) * math.exp(-i / (0.02 * sr))
+    shift = 96  # second mic is 2 ms early
+    sub = [0.5 * kick[i + shift] if i + shift < n else 0.0 for i in range(n)]
+    write("Kick", kick)
+    write("Sub-Kick", sub)
+    write("Lead Vocal", [0.2 * math.sin(2 * math.pi * 440 * i / sr) for i in range(n)])
+    write("Rack Tom", [0.0] * n)
+    res = ctx.call("audit_session_audio", audio_dir=str(d), project=None, use_logic=False, bpm=120)
+    ctx.note("audit", {k: res.get(k) for k in ("clipped", "pairs", "recommended_end_bar", "summary")})
+    silent = [f["name"] for f in res.get("files", []) if f.get("silent")]
+    check("Rack Tom" in silent, f"silent file not flagged: {silent}")
+    pair = next((p for p in res.get("pairs", []) if {p["a"], p["b"]} == {"Kick", "Sub-Kick"}), None)
+    check(pair is not None, "Kick/Sub-Kick pair not detected")
+    if pair:
+        check(abs(pair["offset_samples"]) >= 60, f"offset too small: {pair}")
+    check(isinstance(res.get("recommended_end_bar"), int), "no recommended_end_bar")
