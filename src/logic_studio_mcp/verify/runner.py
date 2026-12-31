@@ -889,6 +889,12 @@ def _per_case_hygiene() -> None:
             return
         if ws.frontmostApplication() is None or ws.frontmostApplication().localizedName() != "Logic Pro":
             logic.activateWithOptions_(AppKit.NSApplicationActivateIgnoringOtherApps)
+        # Close any lingering popup menus first (zero keystrokes)
+        try:
+            from .. import popup_menu as _pm
+            _pm.close_menus(_pm.AXBackend(app))
+        except Exception:
+            pass
         # Dismiss scratch-only dialogs/sheets (never Don't Save during a case)
         handle_scratch_dialogs(app, allow_dont_save=False)
         # Close leftover non-Tracks auxiliary/list/settings/plugin windows (scratch-only; gated by only_scratch_open above)
@@ -1257,7 +1263,7 @@ def run(options: Any) -> tuple[int, dict[str, Any]]:
                     r["failure_summary"] = bundle_info["summary_md"]
                 except Exception:
                     bundle_info = None
-            if r.get("timed_out"):
+            if r.get("timed_out") or r.get("status") == "fail":
                 r["timeout_recovery"] = _recover_after_timeout()
             try:
                 ledger.record(tool, r, bundle_info=bundle_info)

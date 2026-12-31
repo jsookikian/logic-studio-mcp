@@ -341,15 +341,31 @@ def _get_logic_app(activate: bool = True) -> tuple[Any, Any]:
 
 def ensure_tracks_window_main(app_el: Any, *, raise_if_needed: bool = True) -> Any | None:
     """Find the Logic Pro Tracks window and switch focus to it via AX (zero mouse, never closes user windows)."""
-    std = [w for w in list(_attr(app_el, "AXWindows") or []) if _attr(w, "AXSubrole") == "AXStandardWindow"]
+    std: list[Any] = []
     tracks_win = None
-    for w in std:
-        title = str(_attr(w, "AXTitle") or "")
-        if _L(" - Tracks") in title or any(_attr(c, "AXDescription") == _L("Control Bar") for c in _children(w)):
-            tracks_win = w
+    for attempt in range(4):
+        wins = list(_attr(app_el, "AXWindows") or [])
+        if not wins:
+            for attr_name in ("AXMainWindow", "AXFocusedWindow"):
+                cand = _attr(app_el, attr_name)
+                if cand is not None:
+                    wins.append(cand)
+        std = [w for w in wins if _attr(w, "AXSubrole") == "AXStandardWindow"]
+        if not std and wins:
+            std = [w for w in wins if _L(" - Tracks") in str(_attr(w, "AXTitle") or "")]
+        for w in std:
+            title = str(_attr(w, "AXTitle") or "")
+            if _L(" - Tracks") in title or any(_attr(c, "AXDescription") == _L("Control Bar") for c in _children(w)):
+                tracks_win = w
+                break
+        if tracks_win is not None or std:
             break
+        if attempt < 3:
+            time.sleep(0.15)
     if tracks_win is None:
-        return std[0] if std else None
+        tracks_win = std[0] if std else None
+    if tracks_win is None:
+        return None
     if raise_if_needed:
         cur_main = _attr(app_el, "AXMainWindow")
         cur_title = str(_attr(cur_main, "AXTitle") or "") if cur_main is not None else ""

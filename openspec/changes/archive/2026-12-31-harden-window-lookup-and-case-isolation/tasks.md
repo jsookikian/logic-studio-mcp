@@ -1,0 +1,4 @@
+- [x] Retry transient empty `AXWindows` in `plugins.ensure_tracks_window_main`
+- [x] Harden `verify/runner.py` between-case recovery after failures
+- [x] Fix `remove_plugin` keyword argument in `cases_global_auto.py`
+- [ ] Live-verify `set_tempo`, `insert_chromaglow`, and `export_resume` on scratch

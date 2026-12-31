@@ -368,9 +368,9 @@
     "export_resume": {
       "status": "fail",
       "live_verified": false,
-      "date": "2026-12-31T01:16:21-05:00",
+      "date": "2026-12-31T02:41:43-05:00",
       "logic_version": "11.2.2",
-      "reason": "VerifyFailure: export_resume produced no audio files"
+      "reason": "VerifyFailure: export_resume: independent read-back shows the change landed but outcome.status=failed"
     },
     "export_run": {
       "status": "fail",
@@ -648,9 +648,9 @@
     "insert_chromaglow": {
       "status": "fail",
       "live_verified": false,
-      "date": "2026-12-31T01:16:21-05:00",
+      "date": "2026-12-31T02:41:43-05:00",
       "logic_version": "11.2.2",
-      "reason": "RuntimeError: Logic Pro main window not found"
+      "reason": "timed out after 40.0s"
     },
     "insert_instrument_plugin": {
       "status": "fail",
@@ -1404,7 +1404,7 @@
     "set_tempo": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T02:24:55-05:00",
+      "date": "2026-12-31T02:41:43-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
@@ -1662,5 +1662,5 @@
     }
   },
   "logic_version": "11.2.2",
-  "updated": "2026-12-31T02:25:48-05:00"
+  "updated": "2026-12-31T02:41:43-05:00"
 }

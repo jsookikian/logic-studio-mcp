@@ -530,7 +530,7 @@ def c_chroma(ctx: Ctx) -> None:
     finally:
         if any("chromaglow" in p.lower().replace(" ", "") for p in obs.track_plugins(ctx.track_a)):
             try:
-                ctx.call("remove_plugin", track_name=ctx.track_a, plugin_name="ChromaGlow")
+                ctx.call("remove_plugin", track_name=ctx.track_a, slot_or_name="ChromaGlow")
             except Exception:
                 cs.undo(ctx)
 
