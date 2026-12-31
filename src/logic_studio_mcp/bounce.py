@@ -235,6 +235,58 @@ def _snapshot_files(dirs: list[Path]) -> dict[Path, tuple[float, int]]:
     return snap
 
 
+def _wav_render_complete(path: Path) -> bool | None:
+    """True when a WAV bounce has its final size, False while Logic is still writing it.
+
+    Logic writes the header up front, appends audio, optionally extends the data for
+    Include Audio Tail, and finally appends metadata chunks (LGWV, bext, ...).
+    Before that last append the file size equals the RIFF size + 8 and also equals the
+    end of the data chunk. After it, the file size still equals the RIFF size + 8 but is
+    larger than the end of the data chunk. Returns None when the header cannot be read.
+    """
+    import struct
+    try:
+        with open(path, "rb") as f:
+            head = f.read(4096)
+        size = path.stat().st_size
+    except OSError:
+        return None
+    if len(head) < 12 or head[:4] != b"RIFF" or head[8:12] != b"WAVE":
+        return None
+    riff_size = struct.unpack("<I", head[4:8])[0]
+    if size != riff_size + 8 or size <= 1024:
+        return False
+    i = 12
+    data_end = None
+    while i + 8 <= len(head):
+        cid = head[i:i + 4]
+        sz = struct.unpack("<I", head[i + 4:i + 8])[0]
+        if cid == b"data":
+            data_end = i + 8 + sz
+            break
+        i += 8 + sz + (sz & 1)
+    if data_end is None:
+        return None
+    return size > data_end
+
+
+def _logic_dialog_windows() -> list[str] | None:
+    """On-screen Logic Pro dialog window names via CoreGraphics (fast while Logic renders), or None."""
+    try:
+        import Quartz
+    except Exception:
+        return None
+    try:
+        info = Quartz.CGWindowListCopyWindowInfo(Quartz.kCGWindowListOptionOnScreenOnly, Quartz.kCGNullWindowID) or []
+    except Exception:
+        return None
+    names = []
+    for w in info:
+        if w.get("kCGWindowOwnerName") == "Logic Pro" and int(w.get("kCGWindowLayer") or 0) != 0:
+            names.append(str(w.get("kCGWindowName") or ""))
+    return names
+
+
 def _wait_for_new_bounce(
     dirs: list[Path],
     before: dict[Path, tuple[float, int]],
@@ -271,13 +323,16 @@ def _wait_for_new_bounce(
 
         if candidate is not None and candidate.is_file():
             size = candidate.stat().st_size
-            if size > 0 and size == last_size:
+            complete = _wav_render_complete(candidate) if ext.lower() == ".wav" else None
+            if complete:
+                return candidate
+            if complete is None and size > 0 and size == last_size:
                 if time.time() - stable_since >= 0.5:
                     return candidate
-            else:
+            elif size != last_size:
                 last_size = size
                 stable_since = time.time()
-        time.sleep(0.2)
+        time.sleep(0.05 if ext.lower() == ".wav" else 0.2)
 
     raise TimeoutError(f"Timed out waiting for bounced {ext} file in {[str(d) for d in dirs]}")
 
@@ -507,11 +562,25 @@ def bounce_section(
         # progress dialog has closed.
         deadline = time.time() + timeout_s
         bounced_file = _wait_for_new_bounce(watch_dirs, before_snap, filename_stem, ext, timeout_s=max(10.0, deadline - time.time()))
-        time.sleep(0.1)
-        while time.time() < deadline:
-            if _find_save_panel(app_el) is None and _find_progress_window(app_el) is None:
+        header_complete = ext.lower() == ".wav" and _wav_render_complete(bounced_file) is True
+        time.sleep(0.05)
+        # Confirm the progress dialog has closed. CoreGraphics window listing stays fast while
+        # Logic renders; Accessibility queries stall for about 1 s each during rendering.
+        cg_deadline = min(deadline, time.time() + 10.0)
+        used_cg = header_complete
+        while not header_complete and time.time() < cg_deadline:
+            dialogs = _logic_dialog_windows()
+            if dialogs is None:
                 break
-            time.sleep(0.2)
+            used_cg = True
+            if not dialogs:
+                break
+            time.sleep(0.05)
+        if not used_cg:
+            while time.time() < deadline:
+                if _find_save_panel(app_el) is None and _find_progress_window(app_el) is None:
+                    break
+                time.sleep(0.2)
 
         final_path = bounced_file
         if dest_path is not None and dest_path.resolve() != bounced_file.resolve():
