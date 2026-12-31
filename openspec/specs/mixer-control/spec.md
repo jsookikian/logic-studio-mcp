@@ -319,3 +319,10 @@ The set_mastering_assistant live verification case SHALL allow 50 seconds to com
 #### Scenario: Running set_mastering_assistant verification case
 - **WHEN** set_mastering_assistant runs on the scratch project
 - **THEN** all read, dry-run, write, and restore calls complete within the case timeout and pass
+
+### Requirement: Source Project Integrity Guard on Save As
+save_project_as and save_copy_as SHALL snapshot the open source project's ProjectData files before saving and SHALL fail verification if any source ProjectData file changes size or mtime.
+
+#### Scenario: Saving a project under a new path
+- **WHEN** save_project_as saves an open project to a new destination path
+- **THEN** the destination .logicx exists, Logic switches to the destination, and the source project's ProjectData files are verified unchanged

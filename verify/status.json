@@ -1089,7 +1089,7 @@
     "save_copy_as": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T02:58:00-05:00",
+      "date": "2026-12-31T03:08:03-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
@@ -1101,11 +1101,11 @@
       "reason": ""
     },
     "save_project_as": {
-      "status": "fail",
-      "live_verified": false,
-      "date": "2026-12-31T02:58:00-05:00",
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T03:08:03-05:00",
       "logic_version": "11.2.2",
-      "reason": "VerifyFailure: Save As modified the original scratch package"
+      "reason": ""
     },
     "select_regions": {
       "status": "pass",
@@ -1662,5 +1662,5 @@
     }
   },
   "logic_version": "11.2.2",
-  "updated": "2026-12-31T02:58:00-05:00"
+  "updated": "2026-12-31T03:08:03-05:00"
 }

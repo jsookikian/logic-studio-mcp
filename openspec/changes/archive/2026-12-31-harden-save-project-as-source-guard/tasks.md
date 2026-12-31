@@ -1,0 +1,3 @@
+- [x] Add source ProjectData unchanged check to project_files._save_as
+- [x] Exclude transient Autosave/*.nosync files in verify/cases_support.package_fingerprint
+- [x] Live-verify save_project_as and save_copy_as on _lsm_verify_scratch.logicx

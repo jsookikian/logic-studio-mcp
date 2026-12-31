@@ -286,8 +286,11 @@ def package_fingerprint(p: Path) -> dict[str, tuple[int, float]]:
         return out
     for f in sorted(p.rglob("*")):
         if f.is_file():
+            rel = f.relative_to(p)
+            if any(part == "Autosave" or part.endswith(".nosync") for part in rel.parts):
+                continue
             s = f.stat()
-            out[str(f.relative_to(p))] = (s.st_size, s.st_mtime)
+            out[str(rel)] = (s.st_size, s.st_mtime)
     return out
 
 

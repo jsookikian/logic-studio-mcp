@@ -461,6 +461,20 @@ def _save_panel_to(b: Any, dlg: Any, dest: Path, overwrite: bool) -> dict[str, A
     return out
 
 
+def _source_project_data_stamp(project_path: str | None) -> list[tuple[str, int, int]] | None:
+    if not project_path:
+        return None
+    root = Path(project_path)
+    if not root.is_dir():
+        return None
+    out: list[tuple[str, int, int]] = []
+    for f in sorted(root.rglob("ProjectData")):
+        if f.is_file() and "Autosave" not in f.parts:
+            st = f.stat()
+            out.append((str(f.relative_to(root)), st.st_size, st.st_mtime_ns))
+    return out
+
+
 def _save_as(path: str, confirm: bool, overwrite: bool, copy: bool) -> dict[str, Any]:
     from . import file_ops as fo
     info = _open_info()
@@ -480,6 +494,7 @@ def _save_as(path: str, confirm: bool, overwrite: bool, copy: bool) -> dict[str,
     if g["blockers"]:
         return _blocked(plan)
     dest = Path(g["path"])
+    src_stamp_before = _source_project_data_stamp(info.get("project_path"))
     result: dict[str, Any] = {"dry_run": False, "plan": plan, "live_verified": LIVE_VERIFIED}
     if dest.exists():
         result["backup"] = backup_package(dest, plan["action"])
@@ -496,11 +511,13 @@ def _save_as(path: str, confirm: bool, overwrite: bool, copy: bool) -> dict[str,
         raise
     after = _open_info()
     exists = dest.exists()
+    src_stamp_after = _source_project_data_stamp(info.get("project_path"))
+    source_unchanged = (src_stamp_before == src_stamp_after) if src_stamp_before is not None else True
     if copy:
-        ok = exists and (same_path(after.get("project_path"), info.get("project_path")) or not after.get("project_path"))
+        ok = exists and source_unchanged and (same_path(after.get("project_path"), info.get("project_path")) or not after.get("project_path"))
     else:
-        ok = exists and (same_path(after.get("project_path"), dest) or norm(dest.stem) in norm(after.get("title")))
-    result.update({"after": after, "destination_exists": exists, "verified": bool(ok), "ok": bool(ok)})
+        ok = exists and source_unchanged and (same_path(after.get("project_path"), dest) or norm(dest.stem) in norm(after.get("title")))
+    result.update({"after": after, "destination_exists": exists, "source_unchanged": source_unchanged, "verified": bool(ok), "ok": bool(ok)})
     return result
 
 
