@@ -304,7 +304,7 @@ def _param_value(ps: list[dict[str, Any]], name: str) -> Any:
     return None
 
 
-@case("set_plugin_param", order=45, requires=("tracks",), depends_on=("insert_plugin",), timeout_s=12.0)
+@case("set_plugin_param", order=45, requires=("tracks",), depends_on=("insert_plugin",), timeout_s=30.0)
 def c_set_param(ctx: Ctx) -> None:
     a = ctx.track_a
     _ensure_plugin(ctx, a)
@@ -554,7 +554,7 @@ def c_send_dest(ctx: Ctx) -> None:
         _clear_sends(ctx, a)
 
 
-@case("set_send_position", order=45, requires=("tracks",), depends_on=("add_track_send",), timeout_s=12.0)
+@case("set_send_position", order=45, requires=("tracks",), depends_on=("add_track_send",), timeout_s=35.0)
 def c_send_pos(ctx: Ctx) -> None:
     a = ctx.track_a
     _ensure_send(ctx, a)

@@ -1156,8 +1156,15 @@ def _inspector_strip(track_name: str, *, _select_fn=None) -> tuple[Any, Any, str
         hit = _scan_inspector_for_track(insp, track_name)
         if hit is not None:
             return app, hit[0], hit[1]
-    # Fallback: scan the Mixer pane (always contains every channel strip regardless of Inspector selection)
+    # Fallback: scan the Mixer pane (always contains every channel strip, including Aux strips, regardless of Inspector selection)
     mixer = next((c for c in _children(win) if _attr(c, "AXDescription") == _L("Mixer")), None)
+    if mixer is None:
+        try:
+            from .plugins import _find_channel_strip
+            strip, matched = _find_channel_strip(app, track_name)
+            return app, strip, matched
+        except Exception:
+            pass
     if mixer is not None:
         hit = _scan_inspector_for_track(mixer, track_name)
         if hit is not None:

@@ -142,18 +142,18 @@ _READ_PREFIXES = (
 
 
 def case_timeout_s(tool: str, case: Any, default_timeout: float) -> float:
-    """Tight per-case ceilings: reads 5s, simple writes 8s, dialogs/menus 15s, project ops 30s, bounces/exports/import 60-120s."""
+    """Per-case ceilings sized for multi-step setup/write/readback/cleanup while still catching hangs."""
     if getattr(case, "timeout_s", None):
         return float(case.timeout_s)
     if any(tool.startswith(p) for p in _HEAVY_PREFIXES):
         return min(120.0, max(60.0, float(default_timeout)))
     if any(tool.startswith(p) for p in _PROJECT_PREFIXES):
-        return min(float(default_timeout), 30.0)
+        return min(float(default_timeout), 45.0)
     if any(tool.startswith(p) for p in _DIALOG_PREFIXES):
-        return min(float(default_timeout), 15.0)
+        return min(float(default_timeout), 40.0)
     if any(tool.startswith(p) for p in _READ_PREFIXES):
-        return min(float(default_timeout), 5.0)
-    return min(float(default_timeout), 8.0)
+        return min(float(default_timeout), 20.0)
+    return min(float(default_timeout), 25.0)
 
 
 

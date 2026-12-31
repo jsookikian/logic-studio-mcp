@@ -460,7 +460,9 @@ def _header_mode_value(b: Any, track: str) -> tuple[str, str | None]:
     ui.reject_master(name)
     c = _header_mode_control(b, h)
     if c is None:
-        raise RuntimeError(f"Automation Mode control not found in track header {name!r}")
+        from .automation import get_automation_mode
+        res = get_automation_mode(name)
+        return name, parse_mode(res.get("mode"))
     return name, parse_mode(b.attr(c, "AXValue"))
 
 

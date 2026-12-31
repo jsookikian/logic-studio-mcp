@@ -971,7 +971,14 @@ def _plugin_window_meta(win: Any) -> dict[str, Any]:
             v = str(_attr(ch, "AXValue") or "").strip()
             if v:
                 texts.append(v)
-    plugin_name = next((t for t in texts if t != title), texts[0] if texts else title)
+    _CHROME_LABELS = {"side chain", "side chain:", "view", "view:", "compare", "settings", "editor", "controls", "link"}
+    clean_texts = [
+        t for t in texts
+        if t != title
+        and not t.endswith(":")
+        and t.strip().lower() not in _CHROME_LABELS
+    ]
+    plugin_name = clean_texts[0] if clean_texts else ""
     # Plugin window header bypass checkbox is the blue power button: val=1 means ACTIVE (not bypassed)
     bypassed = (not bool(_attr(bypass_cb, "AXValue"))) if bypass_cb is not None else None
     view_mode = str(_attr(view_btn, "AXTitle") or "") if view_btn is not None else ""
@@ -1197,7 +1204,7 @@ def open_plugin(track_name: str, slot_or_name: str | int, controls_view: bool = 
         return {
             "track": matched,
             "slot": target["slot"],
-            "plugin_name": meta["plugin_name"],
+            "plugin_name": meta["plugin_name"] or target["name"],
             "window_title": meta["window_title"],
             "view": meta["view"],
             "bypassed": meta["bypassed"],
@@ -1234,7 +1241,7 @@ def open_plugin(track_name: str, slot_or_name: str | int, controls_view: bool = 
     return {
         "track": matched,
         "slot": target["slot"],
-        "plugin_name": meta["plugin_name"],
+        "plugin_name": meta["plugin_name"] or target["name"],
         "window_title": meta["window_title"],
         "view": meta["view"],
         "bypassed": meta["bypassed"],
@@ -1256,15 +1263,17 @@ def get_plugin_params(track_name: str | None = None, slot_or_name: str | int | N
         return ctrl.get_plugin_params(track_name, slot_or_name)
 
     def _via_ax() -> RouteResult:
+        _target_plugin_name: str | None = None
+        _reuse = None
         if track_name is not None and slot_or_name is not None:
             # Reuse the requested plugin window when it is already open instead of closing and reopening it.
             _, _app0 = _get_logic_app(activate=False)
             _wins0 = _get_plugin_windows(_app0)
-            _reuse = None
             if _wins0:
                 try:
                     _strip0, _matched0 = _find_channel_strip(_app0, track_name)
                     _tgt0 = _match_plugin_slot(_strip_slots_for_lookup(_strip0, _matched0, slot_or_name), slot_or_name, track_name=_matched0)
+                    _target_plugin_name = _tgt0.get("name")
                     _reuse = _match_open_plugin_window(_wins0, _matched0, _tgt0["name"])
                 except Exception:
                     _reuse = None
@@ -1272,23 +1281,26 @@ def get_plugin_params(track_name: str | None = None, slot_or_name: str | int | N
                 closed = close_plugin_windows()
                 if closed.get("closed_count"):
                     time.sleep(0.25)
-                open_plugin(track_name, slot_or_name, controls_view=True)
+                opened = open_plugin(track_name, slot_or_name, controls_view=True)
+                if isinstance(opened, dict) and opened.get("plugin_name"):
+                    _target_plugin_name = str(opened["plugin_name"])
 
         _, app_el = _get_logic_app(activate=False)
         p_wins = _get_plugin_windows(app_el)
         if not p_wins:
             raise RuntimeError("No open plugin window found. Pass track_name and slot_or_name to open one.")
-        win = p_wins[0]
+        win = _reuse if (_reuse is not None and _reuse in p_wins) else p_wins[0]
         _switch_to_controls_view(win)
         meta = _plugin_window_meta(win)
         raw_params = _parse_controls_rows(win)
+        resolved_plugin_name = meta["plugin_name"] or _target_plugin_name or meta["window_title"]
         return RouteResult(
             route="ax_window",
             status="confirmed",
             sent=False,
             data={
                 "track": meta["window_title"],
-                "plugin_name": meta["plugin_name"],
+                "plugin_name": resolved_plugin_name,
                 "view": meta["view"],
                 "bypassed": meta["bypassed"],
                 "param_count": len(raw_params),
