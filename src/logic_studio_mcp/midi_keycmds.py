@@ -607,6 +607,10 @@ def _learn_binding_in_logic(
 
     row, before_assign = _find_command_row_in_outline(ctrls["outline"], logic_name)
     if row is None:
+        try:
+            _close_window(win)
+        except Exception:
+            pass
         raise RuntimeError(f"Command {logic_name!r} not found in Key Commands window")
 
     _set_attr(row, "AXSelected", True)

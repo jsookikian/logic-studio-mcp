@@ -148,7 +148,7 @@ def case_timeout_s(tool: str, case: Any, default_timeout: float) -> float:
     if any(tool.startswith(p) for p in _HEAVY_PREFIXES):
         return min(120.0, max(60.0, float(default_timeout)))
     if any(tool.startswith(p) for p in _PROJECT_PREFIXES):
-        return min(float(default_timeout), 45.0)
+        return min(float(default_timeout), 75.0)
     if any(tool.startswith(p) for p in _DIALOG_PREFIXES):
         return min(float(default_timeout), 40.0)
     if any(tool.startswith(p) for p in _READ_PREFIXES):

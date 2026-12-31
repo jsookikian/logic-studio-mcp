@@ -44,25 +44,25 @@
       "reason": "not run yet"
     },
     "apply_session_cleanup": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T01:02:56-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "assign_tracks_to_group": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:56:39-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "audit_session": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T01:02:56-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "audit_session_audio": {
       "status": "not_run",
@@ -86,25 +86,25 @@
       "reason": "not run yet"
     },
     "bind_default_key_commands": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T01:07:58-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "bind_key_command": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T01:07:58-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "bounce_regions_in_place": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:56:39-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "bounce_section": {
       "status": "not_run",
@@ -128,11 +128,11 @@
       "reason": "not run yet"
     },
     "close_midi_play_port": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T01:07:58-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "close_plugin_windows": {
       "status": "pass",
@@ -142,11 +142,11 @@
       "reason": ""
     },
     "close_project": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T01:02:56-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "close_project_without_saving": {
       "status": "not_run",
@@ -163,11 +163,11 @@
       "reason": "not run yet"
     },
     "copy_regions": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:56:39-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "create_audio_track": {
       "status": "pass",
@@ -205,32 +205,32 @@
       "reason": "not run yet"
     },
     "create_midi_region": {
-      "status": "not_run",
+      "status": "fail",
       "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "date": "2026-12-31T01:14:01-05:00",
+      "logic_version": "11.2.2",
+      "reason": "RuntimeError: Logic Pro main window not found"
     },
     "create_session_player_track": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T01:07:58-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "create_software_instrument_track": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T01:07:58-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "create_stack": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:56:39-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "create_template_from_project": {
       "status": "not_run",
@@ -247,11 +247,11 @@
       "reason": "not run yet"
     },
     "create_tracks": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:56:39-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "delete_all_track_automation": {
       "status": "not_run",
@@ -289,11 +289,11 @@
       "reason": ""
     },
     "delete_regions": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:56:39-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "delete_track": {
       "status": "not_run",
@@ -303,11 +303,11 @@
       "reason": "not run yet"
     },
     "delete_tracks": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:56:39-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "detect_tunes": {
       "status": "not_run",
@@ -317,25 +317,25 @@
       "reason": "not run yet"
     },
     "doctor": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T01:02:56-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "duplicate_regions": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:56:39-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "duplicate_track": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:56:39-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "edit_marker": {
       "status": "pass",
@@ -359,53 +359,53 @@
       "reason": "not run yet"
     },
     "export_plan": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T01:02:56-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "export_resume": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T01:02:56-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "export_run": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T01:02:56-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "export_selection_as_midi": {
-      "status": "not_run",
+      "status": "skip",
       "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "date": "2026-12-31T01:07:58-05:00",
+      "logic_version": "11.2.2",
+      "reason": "fixture 'midi_region' unavailable: RuntimeError: no MIDI region on 'LSMV Inst' after create_midi_region"
     },
     "extract_take_audio": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:56:39-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "extract_take_to_new_project": {
-      "status": "not_run",
+      "status": "fail",
       "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "date": "2026-12-31T00:56:39-05:00",
+      "logic_version": "11.2.2",
+      "reason": "VerifyFailure: extract_take_to_new_project: independent read-back shows the change landed but outcome.status=failed"
     },
     "flatten_stack": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:56:39-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "flatten_track_stack": {
       "status": "not_run",
@@ -436,11 +436,11 @@
       "reason": ""
     },
     "get_channel_eq_band": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T01:07:58-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "get_cycle_recording": {
       "status": "pass",
@@ -457,11 +457,11 @@
       "reason": ""
     },
     "get_instrument_slot": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T01:07:58-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "get_key_signature": {
       "status": "pass",
@@ -520,11 +520,11 @@
       "reason": ""
     },
     "get_project_settings": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T01:02:56-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "get_recent_logs": {
       "status": "not_run",
@@ -548,18 +548,18 @@
       "reason": ""
     },
     "get_region_midi_params": {
-      "status": "not_run",
+      "status": "skip",
       "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "date": "2026-12-31T01:07:58-05:00",
+      "logic_version": "11.2.2",
+      "reason": "fixture 'midi_region' unavailable: RuntimeError: no MIDI region on 'LSMV Inst' after create_midi_region"
     },
     "get_routing_config": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T01:07:58-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "get_send_position": {
       "status": "pass",
@@ -569,11 +569,11 @@
       "reason": ""
     },
     "get_session_player_params": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T01:07:58-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "get_smart_tempo": {
       "status": "pass",
@@ -604,11 +604,11 @@
       "reason": ""
     },
     "get_track_group": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:56:39-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "get_track_io": {
       "status": "pass",
@@ -639,11 +639,11 @@
       "reason": ""
     },
     "import_midi_file": {
-      "status": "not_run",
+      "status": "fail",
       "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "date": "2026-12-31T01:14:01-05:00",
+      "logic_version": "11.2.2",
+      "reason": "PopupMenuError: None of the buttons ['Import', 'Open', 'Choose'] found in the panel"
     },
     "insert_chromaglow": {
       "status": "not_run",
@@ -653,11 +653,11 @@
       "reason": "not run yet"
     },
     "insert_instrument_plugin": {
-      "status": "not_run",
+      "status": "fail",
       "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "date": "2026-12-31T01:07:58-05:00",
+      "logic_version": "11.2.2",
+      "reason": "VerifyFailure: Retro Synth not visible in instrument slot:    "
     },
     "insert_plugin": {
       "status": "pass",
@@ -667,18 +667,18 @@
       "reason": ""
     },
     "inspect_session": {
-      "status": "not_run",
+      "status": "fail",
       "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "date": "2026-12-31T01:02:56-05:00",
+      "logic_version": "11.2.2",
+      "reason": "VerifyFailure: inspect_session tracks ['SoCal', 'LSMV A', 'Audio 5', 'Natural Strum', 'Tracking Vocal', 'Hi-Fi DI', 'Studio Grand', 'Small Plate/1.3s Nice Plate', 'Ambience/0.2s Long Ambience', 'Small Hall/1.6s Short Vocal Hall', 'Output', 'Master'] miss AX headers ['SoCal', 'LSMV A', 'LSMV B', 'Natural Strum', 'Tracking Vocal', 'Hi-Fi DI', 'Studio Grand']"
     },
     "join_regions": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:56:39-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "jump_to_marker": {
       "status": "not_run",
@@ -695,25 +695,25 @@
       "reason": "not run yet"
     },
     "list_hidden_tracks": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:56:39-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "list_key_command_bindings": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T01:07:58-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "list_library_patches": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T01:07:58-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "list_markers": {
       "status": "pass",
@@ -723,32 +723,32 @@
       "reason": ""
     },
     "list_midi_ports": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T01:07:58-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "list_recent_projects": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T01:02:56-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "list_regions": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:56:39-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "list_session_player_styles": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T01:07:58-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "list_track_colors": {
       "status": "pass",
@@ -814,11 +814,11 @@
       "reason": "not run yet"
     },
     "load_library_patch": {
-      "status": "not_run",
+      "status": "skip",
       "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "date": "2026-12-31T01:07:58-05:00",
+      "logic_version": "11.2.2",
+      "reason": "Library shows no patches to load"
     },
     "mix_to_template": {
       "status": "not_run",
@@ -835,60 +835,60 @@
       "reason": "not run yet"
     },
     "move_region": {
-      "status": "not_run",
+      "status": "fail",
       "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "date": "2026-12-31T00:56:39-05:00",
+      "logic_version": "11.2.2",
+      "reason": "RuntimeError: Region Inspector Position field not found. Logic Pro 11.2.2 may not expose Position in the Region Inspector (it was added in a later version); this route is not yet live-verified."
     },
     "move_track": {
-      "status": "not_run",
+      "status": "fail",
       "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "date": "2026-12-31T01:14:01-05:00",
+      "logic_version": "11.2.2",
+      "reason": "VerifyFailure: 'LSMV A' is not directly after 'LSMV B': ['SoCal', 'Classic Electric Piano', 'LSMV A', 'LSMV B', 'Natural Strum', 'Tracking Vocal', 'Hi-Fi DI', 'Studio Grand']"
     },
     "new_empty_project": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T01:02:56-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "new_from_template": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T01:02:56-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "normalize_region_gain": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:56:39-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "offline_read_project": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T01:02:56-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "open_automation_event_list": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T01:07:58-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "open_midi_play_port": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T01:07:58-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "open_plugin": {
       "status": "pass",
@@ -905,11 +905,11 @@
       "reason": "not run yet"
     },
     "open_recent_project": {
-      "status": "not_run",
+      "status": "skip",
       "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "date": "2026-12-31T01:02:56-05:00",
+      "logic_version": "11.2.2",
+      "reason": "'LSMV Recent' did not appear in File > Open Recent: ['_lsm_verify_scratch.logicx', 'LSMV From Template.logicx', 'LSMV SaveAs', 'LSMV Extracted.logicx', 'F Minor Tune 12-30-26.logicx', '_lsm_auto_scratch.logicx', '_lsm_skip.logicx', '_lsm_round3.logicx', '_lsm_eq_dialog2.logicx', '_lsm_eq_dialog.logicx']"
     },
     "organize_session": {
       "status": "not_run",
@@ -919,32 +919,32 @@
       "reason": "not run yet"
     },
     "osc_surface_status": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T01:07:58-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "paste_regions": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:56:39-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "plan_session_cleanup": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T01:02:56-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "play_midi_sequence": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T01:07:58-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "prepare_ui_state": {
       "status": "pass",
@@ -954,11 +954,11 @@
       "reason": ""
     },
     "quantize_region": {
-      "status": "not_run",
+      "status": "skip",
       "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "date": "2026-12-31T01:14:01-05:00",
+      "logic_version": "11.2.2",
+      "reason": "fixture 'midi_region' unavailable: PopupMenuError: None of the buttons ['Import', 'Open', 'Choose'] found in the panel"
     },
     "read_automation_points": {
       "status": "pass",
@@ -975,18 +975,18 @@
       "reason": ""
     },
     "read_midi_file": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T01:07:58-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "read_region_notes": {
-      "status": "not_run",
+      "status": "skip",
       "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "date": "2026-12-31T01:14:01-05:00",
+      "logic_version": "11.2.2",
+      "reason": "fixture 'midi_region' unavailable: PopupMenuError: None of the buttons ['Import', 'Open', 'Choose'] found in the panel"
     },
     "read_track_appearance": {
       "status": "pass",
@@ -1073,11 +1073,11 @@
       "reason": ""
     },
     "run_key_command": {
-      "status": "not_run",
+      "status": "fail",
       "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "date": "2026-12-31T01:07:58-05:00",
+      "logic_version": "11.2.2",
+      "reason": "RuntimeError: Command 'Cycle Mode' not found in Key Commands window"
     },
     "save_channel_strip_setting": {
       "status": "not_run",
@@ -1087,11 +1087,11 @@
       "reason": "not run yet"
     },
     "save_copy_as": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T01:02:56-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "save_project": {
       "status": "not_run",
@@ -1101,39 +1101,39 @@
       "reason": "not run yet"
     },
     "save_project_as": {
-      "status": "not_run",
+      "status": "fail",
       "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "date": "2026-12-31T01:14:01-05:00",
+      "logic_version": "11.2.2",
+      "reason": "VerifyFailure: Save As modified the original scratch package"
     },
     "select_regions": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:56:39-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "select_track": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T01:07:58-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "select_tracks": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:56:39-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "send_midi": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T01:07:58-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "set_automation_mode": {
       "status": "pass",
@@ -1150,11 +1150,11 @@
       "reason": "not run yet"
     },
     "set_channel_eq_band": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T01:07:58-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "set_channel_format": {
       "status": "pass",
@@ -1199,11 +1199,11 @@
       "reason": "not run yet"
     },
     "set_input_monitoring": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:56:39-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "set_key_signature": {
       "status": "not_run",
@@ -1290,18 +1290,18 @@
       "reason": ""
     },
     "set_project_sample_rate": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T01:02:56-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "set_record_enable": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:56:39-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "set_region_delay": {
       "status": "pass",
@@ -1325,32 +1325,32 @@
       "reason": ""
     },
     "set_region_loop": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:56:39-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "set_region_midi_params": {
-      "status": "not_run",
+      "status": "skip",
       "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "date": "2026-12-31T01:07:58-05:00",
+      "logic_version": "11.2.2",
+      "reason": "fixture 'midi_region' unavailable: RuntimeError: no MIDI region on 'LSMV Inst' after create_midi_region"
     },
     "set_region_mute": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:56:39-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "set_region_velocity": {
-      "status": "not_run",
+      "status": "skip",
       "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "date": "2026-12-31T01:07:58-05:00",
+      "logic_version": "11.2.2",
+      "reason": "fixture 'midi_region' unavailable: RuntimeError: no MIDI region on 'LSMV Inst' after create_midi_region"
     },
     "set_send_destination": {
       "status": "pass",
@@ -1374,11 +1374,11 @@
       "reason": ""
     },
     "set_session_player_params": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T01:07:58-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "set_smart_tempo": {
       "status": "not_run",
@@ -1395,11 +1395,11 @@
       "reason": ""
     },
     "set_stack_collapsed": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:56:39-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "set_tempo": {
       "status": "not_run",
@@ -1444,11 +1444,11 @@
       "reason": ""
     },
     "set_track_hidden": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:56:39-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "set_track_icon": {
       "status": "pass",
@@ -1493,11 +1493,11 @@
       "reason": ""
     },
     "setup_osc_surface": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T01:07:58-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "show_automation_lane": {
       "status": "not_run",
@@ -1514,11 +1514,11 @@
       "reason": "not run yet"
     },
     "split_region_at_bar": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:56:39-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "split_stems": {
       "status": "not_run",
@@ -1528,11 +1528,11 @@
       "reason": "not run yet"
     },
     "strip_silence": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:56:39-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "suggest_native_swap": {
       "status": "not_run",
@@ -1542,18 +1542,18 @@
       "reason": "not run yet"
     },
     "support_bundle": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T01:02:56-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "teardown_osc_surface": {
-      "status": "not_run",
+      "status": "fail",
       "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "date": "2026-12-31T01:07:58-05:00",
+      "logic_version": "11.2.2",
+      "reason": "RuntimeError: Could not stop the persistent TouchOSC surface: Unknown command: 'osc_stop'. The daemon and its Bonjour advertisement were left running."
     },
     "toggle_mono_out": {
       "status": "not_run",
@@ -1598,25 +1598,25 @@
       "reason": ""
     },
     "transpose_region": {
-      "status": "not_run",
+      "status": "skip",
       "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "date": "2026-12-31T01:14:01-05:00",
+      "logic_version": "11.2.2",
+      "reason": "fixture 'midi_region' unavailable: PopupMenuError: None of the buttons ['Import', 'Open', 'Choose'] found in the panel"
     },
     "trim_region": {
-      "status": "not_run",
+      "status": "fail",
       "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "date": "2026-12-31T00:56:39-05:00",
+      "logic_version": "11.2.2",
+      "reason": "RuntimeError: Region Inspector Length field not found (not yet live-verified)."
     },
     "unbind_key_command": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T01:07:58-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "undo": {
       "status": "not_run",
@@ -1626,11 +1626,11 @@
       "reason": "not run yet"
     },
     "undo_session_cleanup": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T01:02:56-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "write_fader_ride": {
       "status": "pass",
@@ -1640,11 +1640,11 @@
       "reason": ""
     },
     "write_midi_file": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T01:07:58-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "write_plugin_param_ride": {
       "status": "not_run",
@@ -1662,5 +1662,5 @@
     }
   },
   "logic_version": "11.2.2",
-  "updated": "2026-12-31T00:51:16-05:00"
+  "updated": "2026-12-31T01:14:01-05:00"
 }
