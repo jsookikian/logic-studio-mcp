@@ -51,11 +51,11 @@
       "reason": ""
     },
     "assign_tracks_to_group": {
-      "status": "fail",
-      "live_verified": false,
-      "date": "2026-12-31T01:16:21-05:00",
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T02:12:34-05:00",
       "logic_version": "11.2.2",
-      "reason": "VerifyFailure: assign_tracks_to_group: independent read-back shows the change landed but outcome.status=failed"
+      "reason": ""
     },
     "audit_session": {
       "status": "pass",
@@ -1465,11 +1465,11 @@
       "reason": ""
     },
     "set_track_input_mcu": {
-      "status": "fail",
-      "live_verified": false,
-      "date": "2026-12-31T01:16:21-05:00",
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T02:21:32-05:00",
       "logic_version": "11.2.2",
-      "reason": "timed out after 60.0s"
+      "reason": ""
     },
     "set_track_output": {
       "status": "pass",
@@ -1479,11 +1479,11 @@
       "reason": ""
     },
     "set_track_output_mcu": {
-      "status": "fail",
-      "live_verified": false,
-      "date": "2026-12-31T01:16:21-05:00",
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T02:19:10-05:00",
       "logic_version": "11.2.2",
-      "reason": "timed out after 60.0s"
+      "reason": ""
     },
     "set_track_power": {
       "status": "pass",
@@ -1654,13 +1654,13 @@
       "reason": ""
     },
     "write_send_ride": {
-      "status": "fail",
-      "live_verified": false,
-      "date": "2026-12-31T01:16:21-05:00",
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T02:17:03-05:00",
       "logic_version": "11.2.2",
-      "reason": "VerifyFailure: send ride not verified: {'track': 'LSMV A', 'slot': 1, 'start_bar': 1.0, 'end_bar': 3.0, 'bpm': 96.0, 'points': [{'bar': 1.0, 'db': -20.0}, {'bar': 3.0, 'db': -8.0}], 'updates_sent': 135, 'send_level_before': '-\u221e', 'send_level_after': '-\u221e', 'touch_mode': 'Touch', 'restored_mode': 'Read', 'mcu_restore': {'flip_engaged': False, 'send_mode': False, 'lcd_row1': 'SoCal  NatStr LSMV A TrcVoc Pan/Surround parameter: Pan ', 'lcd_row2': '0      0      0      0      0      0      0      0      '}, 'undo_before': {'undo_title': 'Undo Change Send in Channel Strip', 'can_undo': True, 'redo_title': 'Can\u2019t Redo', 'can_redo': False}, 'undo_after': {'undo_title': 'Undo Automation Write \u201cSend 1 \u2192 Aux 4\u201d', 'can_undo': True, 'redo_title': 'Can\u2019t Redo', 'can_redo': False}, 'method': 'mcu_send_flip_fader_touch_during_playback', 'verified': None, 'postcondition': {'status': 'unverified', 'verified': None, 'name': 'write_send_ride', 'source': 'automation_points_not_read', 'expected': 'written automation points in lane', 'actual': None, 'elapsed_ms': 0, 'fresh_read': True, 'note': 'Marked unverified instead of relying on Edit > Undo title'}, 'postcondition_unverified': True, 'outcome': {'status': 'unverified', 'retry_safe': False, 'write_attempted': True, 'before': '-\u221e', 'after': '-\u221e', 'restored': {'restored_mode': 'Read', 'mcu_restore': {'flip_engaged': False, 'send_mode': False, 'lcd_row1': 'SoCal  NatStr LSMV A TrcVoc Pan/Surround parameter: Pan ', 'lcd_row2': '0      0      0      0      0      0      0      0      '}, 'proven': None}, 'warnings': ['The tool did not report an independent readback.'], 'tool': 'write_send_ride', 'target': None, 'refusal': None}}"
+      "reason": ""
     }
   },
   "logic_version": "11.2.2",
-  "updated": "2026-12-31T02:08:45-05:00"
+  "updated": "2026-12-31T02:21:32-05:00"
 }

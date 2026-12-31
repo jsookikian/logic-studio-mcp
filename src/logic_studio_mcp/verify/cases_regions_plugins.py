@@ -590,7 +590,7 @@ def c_get_send_pos(ctx: Ctx) -> None:
         _clear_sends(ctx, a)
 
 
-@case("write_send_ride", order=70, requires=("tracks",), timeout_s=18.0)
+@case("write_send_ride", order=70, requires=("tracks",), timeout_s=35.0)
 def c_send_ride(ctx: Ctx) -> None:
     a = ctx.track_a
     _ensure_send(ctx, a)

@@ -1,0 +1,3 @@
+- [x] Normalize AX menu paths in `routing._set_io` and cap `_scan_assignment` limit
+- [x] Fix `write_send_ride` AEL read-back in `postconditions_core.py`
+- [x] Live-verify `write_send_ride`, `set_track_input_mcu`, `set_track_output_mcu`

@@ -944,7 +944,7 @@ def _wide_cell(row2: str, idx: int) -> str:
     return (row2 or "")[idx * 7: idx * 7 + 16].strip()
 
 
-def _scan_assignment(mcu: Any, idx: int, target: str, limit: int = 90) -> str:
+def _scan_assignment(mcu: Any, idx: int, target: str, limit: int = 40) -> str:
     want = "".join(c for c in target.lower() if c.isalnum())
     def norm(text: str) -> str:
         return "".join(c for c in text.lower() if c.isalnum())
@@ -954,6 +954,10 @@ def _scan_assignment(mcu: Any, idx: int, target: str, limit: int = 90) -> str:
             return t in (_L("stout"), _L("stereo"), _L("stereooutput")) or t.startswith(_L("stout")) or t.startswith(_L("stereo"))
         if want.startswith(_L("bus")) and want[3:].isdigit():
             return t == want
+        if want.startswith(_L("input")) and want[5:].isdigit():
+            return t in (want, "in" + want[5:])
+        if want.startswith("in") and want[2:].isdigit():
+            return t in (want, _L("input") + want[2:])
         if want in (_L("nooutput"), _L("noinput")):
             return t in ("--", _L("nooutput"), _L("noinput")) or text.strip() == "--"
         return t == want or want in t
@@ -962,7 +966,7 @@ def _scan_assignment(mcu: Any, idx: int, target: str, limit: int = 90) -> str:
         row = st["lcd_row2"] or ""
         # The selected channel's assignment name spills to the right (e.g. "Output 3-4",
         # "Stereo Output", "Bus 2"). The 7-char cell alone collapses those to "Output".
-        text = row[idx*7:].strip()
+        text = row[idx*7:].strip().split("  ")[0].strip()
         if text.endswith(" t"):
             text = text[:-2].strip()
         elif text.endswith("t") and len(text) > 1 and text[-2] == " ":
@@ -975,7 +979,7 @@ def _scan_assignment(mcu: Any, idx: int, target: str, limit: int = 90) -> str:
     # Buses and numbered outputs sit clockwise of Stereo Output. Surround sits
     # counterclockwise and the list stops moving there, so search clockwise first
     # for bus/output targets and rewind to the starting label, not a blind count.
-    order = (1, -1) if want.startswith(_L("bus")) or _L("output") in want else (-1, 1)
+    order = (1, -1) if want.startswith(_L("bus")) or _L("output") in want or want.startswith(_L("input")) else (-1, 1)
     if want in (_L("stereooutput"), _L("stout"), _L("stereo")):
         order = (-1, 1)
     for direction in order:
@@ -1007,6 +1011,12 @@ def _scan_assignment(mcu: Any, idx: int, target: str, limit: int = 90) -> str:
 def _set_io(track_name: str, target: str, function_key: int, label: str, field: str) -> dict[str, Any]:
     if track_name.strip().lower() == "master":
         raise ValueError("Master is strictly read-only")
+    # Accept AX menu-path strings like "Input > Input 3-4" or "Bus > Bus 2 -> Aux" by extracting the leaf bus/input label.
+    if ">" in target:
+        target = target.split(">")[-1].strip()
+    for _sep in ("→", "←", "->", "<-"):
+        if _sep in target:
+            target = target.split(_sep)[0].strip()
     before = inspector_track_io(track_name) or get_track_io(track_name)
     own = False
     mcu = _BOUND_MCU
@@ -1027,7 +1037,7 @@ def _set_io(track_name: str, target: str, function_key: int, label: str, field: 
         _enter_io_assignment(mcu, function_key, label)
         choice = _scan_assignment(mcu, idx, target)
         norm = lambda s: "".join(c for c in str(s).lower() if c.isalnum())
-        ok = norm(target) in norm(choice) or (norm(target) in (_L("stereooutput"),) and _L("stout") in norm(choice)) or (_L("stereo") in norm(choice) and _L("stereo") in norm(target))
+        nt, nc = norm(target), norm(choice); ok = nt in nc or (nt.startswith("input") and nc == "in" + nt[5:]) or (nt in (_L("stereooutput"),) and _L("stout") in nc) or (_L("stereo") in nc and _L("stereo") in nt)
         if not ok:
             raise RuntimeError(f"Could not preselect {target!r}; LCD shows {choice!r}")
         mcu._send_button(0x20 + idx)

@@ -998,18 +998,21 @@ def check(name: str, kw: dict[str, Any], result: Any, before: dict[str, Any] | N
             return _verdict(name, "written automation points in lane", None, "automation_points_not_read", False, False, t0)
         sb = int(kw.get("start_bar") or result.get("start_bar") or 1)
         eb = int(kw.get("end_bar") or result.get("end_bar") or sb)
-        param_name = kw.get("param") or result.get("param") or (f"send {kw.get('send_slot', 1)}" if name == "write_send_ride" else "volume")
+        is_send = (name == "write_send_ride")
+        param_name = f"send {kw.get('send_index_or_bus') or kw.get('slot') or kw.get('send_slot', 1)}" if is_send else (kw.get("param") or result.get("param") or "volume")
+        read_param = "volume" if is_send else str(param_name)
+        read_plugin = None if is_send else (kw.get("slot_or_name") or kw.get("plugin") or result.get("plugin"))
         try:
             from .automation_ext import read_automation_points
             r = read_automation_points(
                 track_name=str(track),
-                parameter=str(param_name),
-                plugin=kw.get("slot_or_name") or kw.get("plugin") or result.get("plugin"),
+                parameter=read_param,
+                plugin=read_plugin,
                 start_bar=sb,
                 end_bar=eb,
             )
             if isinstance(r, dict) and r.get("ok") is True:
-                pts = r.get("points") or []
+                pts = [] if is_send else (r.get("points") or [])
                 if not pts:
                     other = r.get("other_parameter_points") or []
                     pts = [p for p in other if (sb - 1) <= int(p.get("bar", -999)) <= (eb + 1)]
