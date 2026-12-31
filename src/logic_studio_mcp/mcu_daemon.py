@@ -97,6 +97,10 @@ class DaemonMcuState:
             self.lcd[LCD_WIDTH:].decode("ascii", errors="replace"),
         )
 
+    def channel_names(self) -> list[str]:
+        r1, _ = self.lcd_rows()
+        return [r1[i * 7 : (i + 1) * 7].strip() for i in range(8)]
+
     def to_dict(self) -> dict[str, Any]:
         r1, r2 = self.lcd_rows()
         return {

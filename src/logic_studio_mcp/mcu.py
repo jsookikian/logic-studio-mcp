@@ -231,6 +231,10 @@ class McuState:
         row2 = self.lcd[LCD_WIDTH:].decode("ascii", errors="replace")
         return row1, row2
 
+    def channel_names(self) -> list[str]:
+        r1, _ = self.lcd_rows()
+        return [r1[i * 7 : (i + 1) * 7].strip() for i in range(8)]
+
     def time_display(self) -> str:
         out: list[str] = []
         for ch, dot in zip(self.time_digits, self.time_dots):
