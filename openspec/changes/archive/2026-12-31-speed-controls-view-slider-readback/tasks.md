@@ -1,0 +1,4 @@
+- [x] Record _desc_control in _parse_controls_rows
+- [x] Use _desc_control in _set_plugin_param_ax readback
+- [x] Benchmark the real quick-mix round on the F Minor bench copy
+- [x] Resolve generic slot names in open_plugin before matching open windows; reopen if the press closed the window

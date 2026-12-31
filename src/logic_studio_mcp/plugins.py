@@ -1081,6 +1081,7 @@ def _parse_controls_rows(win: Any) -> list[dict[str, Any]]:
                     "min": _attr(primary, "AXMinValue"),
                     "max": _attr(primary, "AXMaxValue"),
                     "_control": sliders[-1],
+                    "_desc_control": primary,
                 }
             )
         elif found.get("AXPopUpButton"):
@@ -1207,7 +1208,26 @@ def open_plugin(track_name: str, slot_or_name: str | int, controls_view: bool = 
     slots = _strip_slots_for_lookup(strip, matched, slot_or_name)
     target = _match_plugin_slot(slots, slot_or_name, track_name=matched)
 
-    existing = _match_open_plugin_window(_get_plugin_windows(app_el), matched, target["name"])
+    open_before = _get_plugin_windows(app_el)
+    if open_before and _generic_plugin_label(target.get("name")):
+        # Numeric slots keep the generic Mixer label "audio plug-in"; resolve the real insert
+        # name so an already-open window is recognized instead of being toggled closed.
+        real = None
+        hit = _OSC_NAME_CACHE.get(str(matched).lower())
+        if hit is not None and len(hit[2]) == len(slots):
+            real = hit[2]
+        else:
+            try:
+                real = _osc_insert_names(matched, len(slots))
+            except Exception:
+                real = None
+            if real is not None:
+                _OSC_NAME_CACHE[str(matched).lower()] = (time.monotonic(), _slot_signature(slots), list(real))
+        idx = int(target.get("slot") or 0) - 1
+        if real is not None and 0 <= idx < len(real) and real[idx]:
+            target = dict(target, name=real[idx])
+
+    existing = _match_open_plugin_window(open_before, matched, target["name"])
     if existing is not None:
         try:
             AS.AXUIElementPerformAction(existing, "AXRaise")
@@ -1245,6 +1265,16 @@ def open_plugin(track_name: str, slot_or_name: str | int, controls_view: bool = 
             win = p_wins[0]
             break
         time.sleep(0.12)
+
+    if win is None and open_before and not _get_plugin_windows(app_el):
+        # The press closed the target window (it was open but not recognized); press again to reopen.
+        _press(target["_open_btn"])
+        for _ in range(25):
+            p_wins = _get_plugin_windows(app_el)
+            if p_wins:
+                win = p_wins[0]
+                break
+            time.sleep(0.12)
 
     if win is None:
         raise RuntimeError(f"Plugin window for {target['name']!r} on {matched!r} did not open")
@@ -1486,6 +1516,11 @@ def _set_plugin_param_ax(
                 vd = _attr(ctrl, "AXValueDescription")
                 if vd is not None:
                     return str(vd)
+                desc_ctrl = target.get("_desc_control")
+                if desc_ctrl is not None and desc_ctrl != ctrl:
+                    vd = _attr(desc_ctrl, "AXValueDescription")
+                    if vd is not None:
+                        return str(vd)
                 for rp in _parse_controls_rows(win):
                     if rp["name"] == target["name"]:
                         return rp["value_description"]
