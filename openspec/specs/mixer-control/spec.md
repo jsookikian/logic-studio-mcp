@@ -382,3 +382,10 @@ midi_compose._import_midi_live SHALL detect when Logic Pro places an imported MI
 #### Scenario: Importing or creating a MIDI region on a software instrument track when GM Device tracks exist
 - **WHEN** import_midi_file or create_midi_region is called with track_name and confirm=True
 - **THEN** the imported region ends up on track_name at the requested position with no net region count change on any other track
+
+### Requirement: Automatic Unbypass Before Mastering Assistant Analysis
+mastering.analyze_mastering_assistant SHALL detect when Mastering Assistant is bypassed (Plug-in On/Off AXCheckBox value 0) and enable it via AXPress before attempting to press Reanalyze when confirm=True.
+
+#### Scenario: Running analyze_mastering_assistant while Mastering Assistant is bypassed
+- **WHEN** analyze_mastering_assistant(confirm=True) is called while Mastering Assistant is bypassed on Output
+- **THEN** the tool enables the plugin via its header Plug-in On/Off AXCheckBox, Reanalyze becomes enabled, analysis runs to completion, and updated parameters are read back

@@ -1,0 +1,2 @@
+- [x] Unbypass Mastering Assistant via its header Plug-in On/Off AXCheckBox when Reanalyze is disabled in mastering.analyze_mastering_assistant
+- [x] Live-verify analyze_mastering_assistant on _lsm_verify_scratch.logicx

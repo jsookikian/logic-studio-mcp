@@ -484,6 +484,15 @@ def analyze_mastering_assistant(timeout_seconds: float = 120, confirm: bool = Fa
     if st["analyzing"]:
         raise RuntimeError("Mastering Assistant is already analyzing")
     if st["button"] is None or not st["button_enabled"]:
+        # If Mastering Assistant is bypassed, Logic disables Reanalyze; enable the plugin first.
+        for n in ui.walk(b, w, depth=6, budget=200):
+            if b.role(n) == "AXCheckBox" and "plug-in on/off" in str(b.attr(n, "AXHelp") or "").lower():
+                if b.attr(n, "AXValue") == 0:
+                    ui.press(b, n)
+                    b.sleep(0.5)
+                    st = _analysis_state(b, w)
+                break
+    if st["button"] is None or not st["button_enabled"]:
         raise RuntimeError("Mastering Assistant analysis button is unavailable")
     ui.press(b, st["button"])
     start = time.monotonic()

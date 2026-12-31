@@ -30,11 +30,11 @@
       "reason": ""
     },
     "analyze_mastering_assistant": {
-      "status": "fail",
-      "live_verified": false,
-      "date": "2026-12-31T02:51:16-05:00",
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T04:16:33-05:00",
       "logic_version": "11.2.2",
-      "reason": "RuntimeError: Mastering Assistant analysis button is unavailable"
+      "reason": ""
     },
     "analyze_mix": {
       "status": "pass",
@@ -1549,11 +1549,11 @@
       "reason": ""
     },
     "teardown_osc_surface": {
-      "status": "fail",
-      "live_verified": false,
-      "date": "2026-12-31T01:16:21-05:00",
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T04:12:27-05:00",
       "logic_version": "11.2.2",
-      "reason": "RuntimeError: Could not stop the persistent TouchOSC surface: Unknown command: 'osc_stop'. The daemon and its Bonjour advertisement were left running."
+      "reason": ""
     },
     "toggle_mono_out": {
       "status": "pass",
@@ -1662,5 +1662,5 @@
     }
   },
   "logic_version": "11.2.2",
-  "updated": "2026-12-31T04:10:17-05:00"
+  "updated": "2026-12-31T04:16:33-05:00"
 }
