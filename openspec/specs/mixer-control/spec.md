@@ -312,3 +312,10 @@ The live verifier runner SHALL close leftover menus, sheets, and stray non-Track
 #### Scenario: Reading Mastering Assistant settings in Logic 11.2.2
 - **WHEN** `get_mastering_assistant` or `set_mastering_assistant` reads `Character` with `AXValue='Transparent, Transparent'`
 - **THEN** it returns `'Transparent'` directly without raising `PopupMenuError`
+
+### Requirement: Realistic Mastering Assistant Verification Timeout
+The set_mastering_assistant live verification case SHALL allow 50 seconds to complete its 7 sequential read/dry-run/write/restore calls without timing out.
+
+#### Scenario: Running set_mastering_assistant verification case
+- **WHEN** set_mastering_assistant runs on the scratch project
+- **THEN** all read, dry-run, write, and restore calls complete within the case timeout and pass

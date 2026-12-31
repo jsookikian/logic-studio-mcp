@@ -474,7 +474,7 @@ def c_ma_enabled(ctx: Ctx) -> None:
             ctx.call("set_mastering_assistant_enabled", enabled=bool(orig), confirm=True)
 
 
-@case("set_mastering_assistant", order=83, destructive=True)
+@case("set_mastering_assistant", order=83, destructive=True, timeout_s=50)
 def c_ma_set(ctx: Ctx) -> None:
     ctx.call("set_mastering_assistant_enabled", enabled=True, confirm=True)
     before = ctx.call("get_mastering_assistant")

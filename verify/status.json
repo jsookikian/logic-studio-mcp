@@ -144,16 +144,16 @@
     "close_project": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T01:02:56-05:00",
+      "date": "2026-12-31T02:58:00-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "close_project_without_saving": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T02:58:00-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "copy_channel_strip_setting": {
       "status": "pass",
@@ -732,7 +732,7 @@
     "list_recent_projects": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T01:02:56-05:00",
+      "date": "2026-12-31T02:58:00-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
@@ -851,14 +851,14 @@
     "new_empty_project": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T01:02:56-05:00",
+      "date": "2026-12-31T02:58:00-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "new_from_template": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T01:02:56-05:00",
+      "date": "2026-12-31T02:58:00-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
@@ -898,18 +898,18 @@
       "reason": ""
     },
     "open_project": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T02:58:00-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "open_recent_project": {
       "status": "skip",
       "live_verified": false,
-      "date": "2026-12-31T01:02:56-05:00",
+      "date": "2026-12-31T02:58:00-05:00",
       "logic_version": "11.2.2",
-      "reason": "'LSMV Recent' did not appear in File > Open Recent: ['_lsm_verify_scratch.logicx', 'LSMV From Template.logicx', 'LSMV SaveAs', 'LSMV Extracted.logicx', 'F Minor Tune 12-30-26.logicx', '_lsm_auto_scratch.logicx', '_lsm_skip.logicx', '_lsm_round3.logicx', '_lsm_eq_dialog2.logicx', '_lsm_eq_dialog.logicx']"
+      "reason": "'LSMV Recent' did not appear in File > Open Recent: ['_lsm_verify_scratch.logicx \u2014  Logic', 'LSMV From Template.logicx', 'LSMV SaveAs', '_lsm_verify_scratch.logicx \u2014  20261231-023524-LSMV Verify Template', 'LSMV Extracted.logicx \u2014  20261231-020845', 'LSMV Extracted.logicx \u2014  20261231-020656', 'LSMV Extracted.logicx \u2014  20261231-020459', 'LSMV Extracted.logicx \u2014  20261231-020248', 'LSMV Extracted.logicx \u2014  20261231-020043', 'LSMV Extracted.logicx \u2014  20261231-014848']"
     },
     "organize_session": {
       "status": "pass",
@@ -1089,7 +1089,7 @@
     "save_copy_as": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T01:02:56-05:00",
+      "date": "2026-12-31T02:58:00-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
@@ -1103,7 +1103,7 @@
     "save_project_as": {
       "status": "fail",
       "live_verified": false,
-      "date": "2026-12-31T01:14:01-05:00",
+      "date": "2026-12-31T02:58:00-05:00",
       "logic_version": "11.2.2",
       "reason": "VerifyFailure: Save As modified the original scratch package"
     },
@@ -1220,11 +1220,11 @@
       "reason": ""
     },
     "set_mastering_assistant": {
-      "status": "fail",
-      "live_verified": false,
-      "date": "2026-12-31T02:55:53-05:00",
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T02:58:00-05:00",
       "logic_version": "11.2.2",
-      "reason": "timed out after 25.0s"
+      "reason": ""
     },
     "set_mastering_assistant_enabled": {
       "status": "pass",
@@ -1290,11 +1290,11 @@
       "reason": ""
     },
     "set_project_sample_rate": {
-      "status": "pass",
-      "live_verified": true,
-      "date": "2026-12-31T01:02:56-05:00",
+      "status": "fail",
+      "live_verified": false,
+      "date": "2026-12-31T02:58:00-05:00",
       "logic_version": "11.2.2",
-      "reason": ""
+      "reason": "timed out after 40.0s"
     },
     "set_record_enable": {
       "status": "pass",
@@ -1614,7 +1614,7 @@
     "unbind_key_command": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T01:07:58-05:00",
+      "date": "2026-12-31T02:58:00-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
@@ -1662,5 +1662,5 @@
     }
   },
   "logic_version": "11.2.2",
-  "updated": "2026-12-31T02:55:53-05:00"
+  "updated": "2026-12-31T02:58:00-05:00"
 }

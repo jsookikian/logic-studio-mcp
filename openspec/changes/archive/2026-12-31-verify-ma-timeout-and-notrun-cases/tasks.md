@@ -1,0 +1,2 @@
+- [x] Set timeout_s=50 on set_mastering_assistant verifier case
+- [x] Live-verify set_mastering_assistant and the 11 previously not_run cases
