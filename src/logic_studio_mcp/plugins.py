@@ -324,7 +324,9 @@ def _solve_slider_raw_for_display(
 
 
 def _get_logic_app(activate: bool = True) -> tuple[Any, Any]:
-    apps = AppKit.NSRunningApplication.runningApplicationsWithBundleIdentifier_("com.apple.logic10")
+    from .logic_app import find_running_logic_app
+    _app = find_running_logic_app()
+    apps = [_app] if _app is not None else []
     if not apps:
         raise RuntimeError("Logic Pro is not running")
     app = apps[0]
@@ -976,17 +978,27 @@ def _plugin_window_meta(win: Any) -> dict[str, Any]:
     view_btn = None
     bypass_cb = None
     texts: list[str] = []
-    for ch in _children(win):
+    # Walk up to depth 3 so Logic 13 toolbar/header groups containing AXMenuButton are found.
+    stack: list[tuple[Any, int]] = [(ch, 0) for ch in reversed(_children(win))]
+    while stack:
+        ch, depth = stack.pop()
         r = _attr(ch, "AXRole")
-        d = _attr(ch, "AXDescription") or ""
-        if r == "AXMenuButton" and d == _L("view"):
+        d = str(_attr(ch, "AXDescription") or "")
+        t = str(_attr(ch, "AXTitle") or "")
+        if r == "AXMenuButton" and view_btn is None and (
+            d.lower() == _L("view").lower()
+            or t in (_L("Editor"), _L("Controls"), "Editor", "Controls")
+        ):
             view_btn = ch
-        elif r == "AXCheckBox" and d == _L("bypass"):
+        elif r == "AXCheckBox" and bypass_cb is None and d.lower() == _L("bypass").lower():
             bypass_cb = ch
-        elif r == "AXStaticText":
+        elif r == "AXStaticText" and depth <= 1:
             v = str(_attr(ch, "AXValue") or "").strip()
             if v:
                 texts.append(v)
+        elif depth < 3 and r in ("AXGroup", "AXToolbar"):
+            for sub in reversed(_children(ch)):
+                stack.append((sub, depth + 1))
     _CHROME_LABELS = {"side chain", "side chain:", "view", "view:", "compare", "settings", "editor", "controls", "link"}
     clean_texts = [
         t for t in texts
@@ -1013,17 +1025,28 @@ def _switch_to_controls_view(win: Any) -> str:
     vb = meta["_view_btn"]
     if vb is None:
         return meta["view"]
-    if meta["view"] == "Controls":
+    if meta["view"] == _L("Controls") or meta["view"] == "Controls":
         return "Controls"
-    _press(vb)
-    time.sleep(0.2)
-    menus = [c for c in _children(vb) if _attr(c, "AXRole") == "AXMenu"]
-    if menus:
-        for mi in _children(menus[0]):
-            if (_attr(mi, "AXTitle") or "") == _L("Controls"):
-                _press(mi)
-                time.sleep(0.45)
-                break
+    for action in ("AXPress", "AXShowMenu"):
+        if action == "AXPress":
+            _press(vb)
+        else:
+            AS.AXUIElementPerformAction(vb, action)
+        time.sleep(0.22)
+        menus = [c for c in _children(vb) if _attr(c, "AXRole") == "AXMenu"]
+        if not menus:
+            # Logic 13 may attach the AXMenuButton menu to the window or app rather than vb.
+            menus = [c for c in _children(win) if _attr(c, "AXRole") == "AXMenu"]
+        if menus:
+            for mi in _children(menus[0]):
+                mt = str(_attr(mi, "AXTitle") or "")
+                if mt in (_L("Controls"), "Controls"):
+                    _press(mi)
+                    time.sleep(0.45)
+                    break
+        cur_title = str(_attr(vb, "AXTitle") or "")
+        if cur_title in (_L("Controls"), "Controls") or _find_controls_table(win) is not None:
+            return cur_title or "Controls"
     return str(_attr(vb, "AXTitle") or "")
 
 

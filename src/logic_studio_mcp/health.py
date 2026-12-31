@@ -164,7 +164,8 @@ def recover_logic_hang(confirm: bool = False, timeout_s: float = 3.0, relaunch: 
     relaunched = False
     after = check_logic_health(timeout_s=timeout_s)
     if relaunch and after["status"] == "not_running":
-        subprocess.run(["open", "-a", "Logic Pro"], check=False, timeout=10)
+        from .logic_app import open_logic_command
+        subprocess.run(open_logic_command(), check=False, timeout=10)
         deadline = time.monotonic() + 20.0
         while time.monotonic() < deadline:
             after = check_logic_health(timeout_s=timeout_s)

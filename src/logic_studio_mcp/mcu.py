@@ -247,7 +247,9 @@ def _count_logic_tracks(timeout_s: float = 1.5) -> int | None:
         import ApplicationServices as AS
         from .plugins import _get_mixer_layout_area
 
-        apps = AppKit.NSRunningApplication.runningApplicationsWithBundleIdentifier_("com.apple.logic10")
+        from .logic_app import find_running_logic_app
+        _a = find_running_logic_app()
+        apps = [_a] if _a is not None else []
         if not apps:
             return None
         app_el = AS.AXUIElementCreateApplication(apps[0].processIdentifier())

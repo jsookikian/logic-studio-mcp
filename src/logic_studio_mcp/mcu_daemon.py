@@ -844,7 +844,8 @@ def recover_connections(auto_fix: bool = True) -> dict[str, Any]:
     actions: list[dict[str, Any]] = []
 
     # 1. Logic Pro running?
-    logic_running = subprocess.run(["pgrep", "-x", "Logic Pro"], capture_output=True).returncode == 0
+    from .logic_app import known_process_names
+    logic_running = any(subprocess.run(["pgrep", "-x", n], capture_output=True).returncode == 0 for n in known_process_names())
     checks.append({"check": "logic_running", "ok": logic_running})
     _log.decision("recover.preflight.logic", f"Logic Pro running={logic_running}", route="ax", observed=logic_running)
 

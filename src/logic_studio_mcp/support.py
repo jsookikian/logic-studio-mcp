@@ -220,7 +220,9 @@ def diagnostics() -> dict[str, Any]:
             add("permissions.screen_recording", "skipped", str(exc))
         try:
             import AppKit
-            apps = AppKit.NSRunningApplication.runningApplicationsWithBundleIdentifier_("com.apple.logic10")
+            from .logic_app import find_running_logic_app
+            _a = find_running_logic_app()
+            apps = [_a] if _a is not None else []
             add("logic.running", "pass" if apps else "warn", "Logic Pro process")
         except Exception as exc:
             add("logic.running", "skipped", str(exc))

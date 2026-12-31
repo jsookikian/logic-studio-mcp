@@ -51,7 +51,9 @@ def _find_descendant(el: Any, predicate: Any, max_depth: int = 6, _depth: int = 
 
 
 def _get_logic_app() -> tuple[Any, Any]:
-    apps = AppKit.NSRunningApplication.runningApplicationsWithBundleIdentifier_("com.apple.logic10")
+    from .logic_app import find_running_logic_app
+    _a = find_running_logic_app()
+    apps = [_a] if _a is not None else []
     if not apps:
         raise RuntimeError("Logic Pro is not running")
     app = apps[0]
@@ -282,7 +284,8 @@ def _logic_dialog_windows() -> list[str] | None:
         return None
     names = []
     for w in info:
-        if w.get("kCGWindowOwnerName") == "Logic Pro" and int(w.get("kCGWindowLayer") or 0) != 0:
+        from .logic_app import is_logic_process_name
+        if is_logic_process_name(w.get("kCGWindowOwnerName")) and int(w.get("kCGWindowLayer") or 0) != 0:
             names.append(str(w.get("kCGWindowName") or ""))
     return names
 

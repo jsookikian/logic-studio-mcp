@@ -53,12 +53,18 @@ def _control_bar_controls(app: Any) -> dict[str, Any]:
         cb, _ = _get_control_bar_and_lcd(app)
     except Exception:
         return out
-    for c in _children(cb) or []:
+    # Walk up to depth 2 so Logic 13 AXToolbar nested groups still expose Play/Stop/Mixer controls.
+    stack: list[tuple[Any, int]] = [(c, 0) for c in reversed(_children(cb) or [])]
+    while stack:
+        c, depth = stack.pop()
         role = _attr(c, "AXRole")
         if role in ("AXCheckBox", "AXButton"):
             title = str(_attr(c, "AXTitle") or "")
             if title and title not in out:
                 out[title] = c
+        elif depth < 2 and role in ("AXGroup", "AXToolbar", "AXSegmentedControl"):
+            for sub in reversed(_children(c) or []):
+                stack.append((sub, depth + 1))
     return out
 
 

@@ -43,7 +43,9 @@ def resolve_active_project_path(project_path: str | None = None) -> Path:
         raise FileNotFoundError(f"No .logicx projects found in {logic_dir}")
 
     try:
-        apps = AppKit.NSRunningApplication.runningApplicationsWithBundleIdentifier_("com.apple.logic10")
+        from .logic_app import find_running_logic_app
+        _a = find_running_logic_app()
+        apps = [_a] if _a is not None else []
         if apps:
             app_el = AS.AXUIElementCreateApplication(apps[0].processIdentifier())
             try:

@@ -186,7 +186,9 @@ def _app_el() -> Any:
     import AppKit
     import ApplicationServices as AS
 
-    apps = AppKit.NSRunningApplication.runningApplicationsWithBundleIdentifier_("com.apple.logic10")
+    from .logic_app import find_running_logic_app
+    _a = find_running_logic_app()
+    apps = [_a] if _a is not None else []
     if not apps:
         raise RuntimeError("Logic Pro is not running")
     app = apps[0]

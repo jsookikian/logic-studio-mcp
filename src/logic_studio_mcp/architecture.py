@@ -236,8 +236,37 @@ def _wait_open_menu(app: Any, timeout: float = 2.0, anchor_el: Any | None = None
     return None
 
 
+def _guarded_click_header(header_el: Any, *, command: bool = False) -> bool:
+    """Click the empty right-center area of a track header only if Logic is frontmost and owns the point."""
+    from .logic_app import is_point_owned_by_logic
+    from .plugins import _rect
+
+    r = _rect(header_el)
+    if r is None or r[2] <= 4 or r[3] <= 4:
+        return False
+    # Right-center empty area of the header avoids Mute/Solo/Rec/Input buttons on the left.
+    cx = r[0] + r[2] * 0.82
+    cy = r[1] + r[3] * 0.5
+    if not is_point_owned_by_logic(cx, cy):
+        return False
+    import Quartz
+
+    pt = (float(cx), float(cy))
+    flags = Quartz.kCGEventFlagMaskCommand if command else 0
+    for et in (Quartz.kCGEventMouseMoved, Quartz.kCGEventLeftMouseDown, Quartz.kCGEventLeftMouseUp):
+        ev = Quartz.CGEventCreateMouseEvent(None, et, pt, Quartz.kCGMouseButtonLeft)
+        if flags and et != Quartz.kCGEventMouseMoved:
+            Quartz.CGEventSetFlags(ev, flags)
+        Quartz.CGEventPost(Quartz.kCGHIDEventTap, ev)
+        time.sleep(0.03)
+    return True
+
+
 def _select_headers(app: Any, track_names: list[str]) -> list[str]:
-    """Select one or more arrange tracks via AXSelectedChildren on 'Tracks header' (zero keystrokes)."""
+    """Select one or more arrange tracks via AXSelectedChildren, falling back to guarded header clicks (Logic 13).
+
+    Bounded attempts; never calls _ensure_selected (avoids mutual recursion).
+    """
     headers = _track_headers(app)
     if not headers:
         raise RuntimeError("No track headers found in Logic Pro main window.")
@@ -254,7 +283,10 @@ def _select_headers(app: Any, track_names: list[str]) -> list[str]:
 
     want_lower = {r.lower() for r in resolved_names}
     err = 0
-    for attempt in range(4):
+    # 1. Accessibility route (Logic 11): bounded to 3 attempts (initial + XOR deltas)
+    initial_cur = {c.lower() for c in selected_tracks()}
+    ax_had_effect = False
+    for attempt in range(3):
         cur = selected_tracks()
         cur_lower = {c.lower() for c in cur}
         if cur_lower == want_lower:
@@ -262,7 +294,6 @@ def _select_headers(app: Any, track_names: list[str]) -> list[str]:
         if attempt == 0:
             err = _set_attr(parent, "AXSelectedChildren", resolved_headers)
         else:
-            # Logic Pro's AXSelectedChildren toggles already-selected headers; send the XOR delta!
             cur_hdrs = _track_headers(app)
             delta = []
             for h in cur_hdrs:
@@ -274,14 +305,34 @@ def _select_headers(app: Any, track_names: list[str]) -> list[str]:
             if delta:
                 err = _set_attr(parent, "AXSelectedChildren", delta)
         time.sleep(0.12)
-    cur = selected_tracks()
-    if len(resolved_names) == 1 and [c.lower() for c in cur] != [resolved_names[0].lower()]:
-        _ensure_selected(app, resolved_names[0])
-        time.sleep(0.15)
+        after_lower = {c.lower() for c in selected_tracks()}
+        if after_lower == want_lower:
+            return resolved_names
+        if after_lower != initial_cur:
+            ax_had_effect = True
+        elif attempt >= 1 and not ax_had_effect:
+            # AXSelectedChildren had zero effect (e.g. Logic 13); break early to click fallback.
+            break
+
+    # 2. Guarded click fallback (Logic 13): bounded to 2 attempts, confirms Logic frontmost & owns point.
+    for _click_attempt in range(2):
+        clicked_any = False
+        for idx, nm in enumerate(resolved_names):
+            h, _ = _find_header(app, nm)
+            if _guarded_click_header(h, command=(idx > 0)):
+                clicked_any = True
+                time.sleep(0.12)
+        if not clicked_any:
+            break
         cur = selected_tracks()
-    if not all(r in cur for r in resolved_names):
+        if {c.lower() for c in cur} == want_lower:
+            return resolved_names
+
+    cur = selected_tracks()
+    if {c.lower() for c in cur} != want_lower:
         raise RuntimeError(
-            f"Failed to select tracks {resolved_names} (err={err}, currently selected={cur})"
+            f"Failed to select tracks {resolved_names} after AX and guarded-click attempts "
+            f"(err={err}, currently selected={cur}). Manually click the track header(s) in Logic Pro and retry."
         )
     return resolved_names
 

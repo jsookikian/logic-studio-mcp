@@ -32,20 +32,39 @@ def _press(el: Any) -> int:
     return safe_ax_perform(el, "AXPress")
 
 
+def _find_lcd_group(container: Any, max_depth: int = 2) -> Any | None:
+    """Find the LCD / Transport Display group inside Control Bar (Logic 11) or AXToolbar (Logic 13)."""
+    wanted_descs = {_L("Control Bar"), _L("Transport Display"), "Transport Display", "Control Bar"}
+    stack: list[tuple[Any, int]] = [(c, 0) for c in reversed(_children(container))]
+    while stack:
+        node, depth = stack.pop()
+        if _attr(node, "AXRole") == "AXGroup" and (_attr(node, "AXDescription") or "") in wanted_descs:
+            return node
+        if depth < max_depth:
+            for ch in reversed(_children(node)):
+                stack.append((ch, depth + 1))
+    return None
+
+
 def _get_control_bar_and_lcd(app_el: Any) -> tuple[Any, Any]:
     main_win = _get_main_window(app_el)
+    kids = _children(main_win)
+    # Logic 11: AXGroup with AXDescription == 'Control Bar'. Logic 13: AXToolbar.
     ctrl_bar = next(
-        (c for c in _children(main_win) if _attr(c, "AXRole") == "AXGroup" and _attr(c, "AXDescription") == _L("Control Bar")),
+        (c for c in kids if _attr(c, "AXRole") in ("AXGroup", "AXToolbar") and _attr(c, "AXDescription") == _L("Control Bar")),
         None,
     )
     if ctrl_bar is None:
-        raise RuntimeError("Control Bar not found in Logic Pro main window")
-    lcd = next(
-        (c for c in _children(ctrl_bar) if _attr(c, "AXRole") == "AXGroup" and _attr(c, "AXDescription") == _L("Control Bar")),
-        None,
-    )
+        for c in kids:
+            if _attr(c, "AXRole") == "AXToolbar":
+                if _find_lcd_group(c, max_depth=3) is not None:
+                    ctrl_bar = c
+                    break
+    if ctrl_bar is None:
+        raise RuntimeError("Control Bar / Transport Toolbar not found in Logic Pro main window")
+    lcd = _find_lcd_group(ctrl_bar, max_depth=3)
     if lcd is None:
-        raise RuntimeError("Control Bar LCD group not found")
+        raise RuntimeError("Control Bar LCD / Transport Display group not found")
     return ctrl_bar, lcd
 
 
