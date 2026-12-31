@@ -18,7 +18,7 @@
     "add_tempo_change": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T02:24:55-05:00",
+      "date": "2026-12-31T02:51:16-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
@@ -32,7 +32,7 @@
     "analyze_mastering_assistant": {
       "status": "fail",
       "live_verified": false,
-      "date": "2026-12-31T01:16:21-05:00",
+      "date": "2026-12-31T02:51:16-05:00",
       "logic_version": "11.2.2",
       "reason": "RuntimeError: Mastering Assistant analysis button is unavailable"
     },
@@ -366,11 +366,11 @@
       "reason": ""
     },
     "export_resume": {
-      "status": "fail",
-      "live_verified": false,
-      "date": "2026-12-31T02:41:43-05:00",
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T02:51:16-05:00",
       "logic_version": "11.2.2",
-      "reason": "VerifyFailure: export_resume: independent read-back shows the change landed but outcome.status=failed"
+      "reason": ""
     },
     "export_run": {
       "status": "fail",
@@ -1145,7 +1145,7 @@
     "set_autopunch": {
       "status": "fail",
       "live_verified": false,
-      "date": "2026-12-31T02:25:48-05:00",
+      "date": "2026-12-31T02:55:53-05:00",
       "logic_version": "11.2.2",
       "reason": "timed out after 15.0s"
     },
@@ -1222,9 +1222,9 @@
     "set_mastering_assistant": {
       "status": "fail",
       "live_verified": false,
-      "date": "2026-12-31T01:16:21-05:00",
+      "date": "2026-12-31T02:55:53-05:00",
       "logic_version": "11.2.2",
-      "reason": "PopupMenuError: Popup menu did not open (AXPress, AXShowMenu and click all failed)"
+      "reason": "timed out after 25.0s"
     },
     "set_mastering_assistant_enabled": {
       "status": "pass",
@@ -1383,7 +1383,7 @@
     "set_smart_tempo": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T01:56:29-05:00",
+      "date": "2026-12-31T02:51:16-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
@@ -1662,5 +1662,5 @@
     }
   },
   "logic_version": "11.2.2",
-  "updated": "2026-12-31T02:41:43-05:00"
+  "updated": "2026-12-31T02:55:53-05:00"
 }

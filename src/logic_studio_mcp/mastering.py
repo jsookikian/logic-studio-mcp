@@ -149,7 +149,7 @@ def _control_rows(w: Any) -> list[dict[str, Any]]:
         return []
 
 
-def _find_param(b: Any, w: Any, key: str) -> Any | None:
+def _find_param(b: Any, w: Any, key: str, nodes: list[Any] | None = None) -> Any | None:
     names = PARAMETERS[key][0]
     typ = PARAMETERS[key][1]
     roles: tuple[str, ...]
@@ -161,7 +161,8 @@ def _find_param(b: Any, w: Any, key: str) -> Any | None:
         roles = ("AXCheckBox", "AXButton", "AXSlider", "AXRadioButton")
     else:
         roles = ("AXSlider", "AXTextField", "AXIncrementor", "AXPopUpButton")
-    nodes = ui.walk(b, w, depth=12, budget=3000)
+    if nodes is None:
+        nodes = ui.walk(b, w, depth=12, budget=3000)
     # Prefer the main editor; then Controls-view rows; then adjacent static labels.
     c = ui.find_control(b, nodes, names, roles=roles)
     if c is not None:
@@ -180,8 +181,8 @@ def _find_param(b: Any, w: Any, key: str) -> Any | None:
     return None
 
 
-def _read_param(b: Any, w: Any, key: str) -> Any:
-    c = _find_param(b, w, key)
+def _read_param(b: Any, w: Any, key: str, nodes: list[Any] | None = None) -> Any:
+    c = _find_param(b, w, key, nodes=nodes)
     if c is None:
         return None
     return _read_control(b, c, key)
@@ -199,6 +200,14 @@ def _read_control(b: Any, c: Any, key: str) -> Any:
         if role == "AXSlider":
             v = ui.display(b, c)
             return next((ch for ch in CHARACTERS if ui.norm(ch) == ui.norm(v)), ui.plain(v))
+        raw = ui.display(b, c)
+        if raw:
+            tokens = [ui.norm(tok) for tok in str(raw).split(",") if tok.strip()]
+            hit = next((ch for ch in CHARACTERS if ui.norm(ch) in tokens), None)
+            if hit is not None:
+                return hit
+        if role == "AXButton":
+            return ui.plain(raw)
         return ui.popup_value(b, c, CHARACTERS)
     if role in ("AXCheckBox", "AXRadioButton"):
         return ui.bool_value(b.attr(c, "AXValue"))
@@ -327,7 +336,8 @@ def get_mastering_assistant() -> dict[str, Any]:
         return {"ok": True, "track": name, "present": False, "enabled": False, "live_verified": False}
     w = _open(b)
     by = _bypass(b)
-    settings = {k: _read_param(b, w, k) for k in PARAMETERS}
+    nodes = ui.walk(b, w, depth=12, budget=3000)
+    settings = {k: _read_param(b, w, k, nodes=nodes) for k in PARAMETERS}
     return {"ok": True, "track": name, "present": True, "enabled": by["active"], "settings": settings,
             "unavailable": [k for k, v in settings.items() if v is None], "live_verified": False}
 
@@ -418,8 +428,9 @@ def set_mastering_assistant(
     })
     b = ui.connect()
     w = _open(b)
-    before = {k: _read_param(b, w, k) for k in plan}
-    missing = [k for k in plan if _find_param(b, w, k) is None]
+    nodes = ui.walk(b, w, depth=12, budget=3000)
+    before = {k: _read_param(b, w, k, nodes=nodes) for k in plan}
+    missing = [k for k in plan if _find_param(b, w, k, nodes=nodes) is None]
     if not confirm:
         out = ui.preview("set_mastering_assistant", plan, before)
         if missing:
@@ -446,7 +457,7 @@ def set_mastering_assistant(
 def _analysis_state(b: Any, w: Any) -> dict[str, Any]:
     nodes = ui.walk(b, w, depth=12, budget=3000)
     button = ui.find_control(b, nodes, ("Reanalyze", "Re-analyze", "Reanalyze Section", "Analyze", "Analyse",
-                                        "Analyze Section"), roles=("AXButton",))
+                                        "Analyze Section"), roles=("AXButton", "AXCheckBox"))
     progress = any(b.role(n) == "AXProgressIndicator" for n in nodes)
     analyzing_text = False
     for n in nodes:

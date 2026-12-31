@@ -48,7 +48,7 @@ def _open_panel(b: Any, bar: Any, display: Any) -> Any:
             opened = True
     except Exception:
         pass
-    if display is not None:
+    if not opened and display is not None:
         menu = None
         try:
             menu, _ = pm.open_popup(b, display, allow_click=False)

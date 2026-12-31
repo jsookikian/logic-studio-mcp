@@ -139,8 +139,13 @@ def c_export_run(ctx: Ctx) -> None:
 def c_export_resume(ctx: Ctx) -> None:
     d = cs.temp_dir(ctx, "export_resume")
     tone_b = ctx.fixtures.get("tone_b")
-    if tone_b and obs.region_count(ctx.track_b) == 0:
-        ctx.call("import_audio_file", path=tone_b, track_name=ctx.track_b, bar=1, beat=1, confirm=True)
+    if tone_b:
+        has_bar1 = any(
+            int(r.get("start_bar") or 0) <= 1 and int(r.get("end_bar") or 99) >= 2
+            for r in (obs.track_regions(ctx.track_b) if hasattr(obs, "track_regions") else [])
+        )
+        if not has_bar1:
+            ctx.call("import_audio_file", path=tone_b, track_name=ctx.track_b, bar=1, beat=1, confirm=True)
     plan = ctx.call("export_plan", tracks=[ctx.track_a, ctx.track_b], folder=str(d), range={"start_bar": 1, "end_bar": 3})
     pid = plan["plan_id"]
     dry = ctx.call("export_resume", plan_id=pid, confirm=False)

@@ -1501,9 +1501,13 @@ def _read_smart(b: Any, w: Any) -> dict[str, Any]:
             v = ui.popup_value(b, c, ["Keep", "Keep Project Tempo", "Adapt", "Adapt Project Tempo", "Automatic", "Automatic Mode", "Auto"])
             out[k] = smart_mode(v)
         else:
-            data = pm.read_popup(b, c)
-            ch = data.get("checked_path")
-            out[k] = ch[-1] if ch else ui.display(b, c)
+            disp = ui.display(b, c)
+            if disp:
+                out[k] = disp
+            else:
+                data = pm.read_popup(b, c)
+                ch = data.get("checked_path")
+                out[k] = ch[-1] if ch else disp
     return out
 
 
@@ -1565,6 +1569,11 @@ def set_smart_tempo(mode: str | None = None, new_recordings: str | None = None,
                 if ui.bool_value(b.attr(c, "AXValue")) != v:
                     ui.press(b, c)
                 continue
+            cur_val = before.get(k)
+            if cur_val is not None:
+                already = match_smart_default(str(cur_val), str(v)) if k in ("new_recordings", "imported_files") else (cur_val == v)
+                if already:
+                    continue
             data = pm.read_popup(b, c)
             leaves = [i for i in data["items"] if not i.get("has_submenu")]
             if k == "mode":

@@ -1,0 +1,5 @@
+- [x] Avoid unnecessary popup opens in `global_tracks._read_smart` and `set_smart_tempo`
+- [x] Guard display popup fallback with `if not opened` in `control_bar_customize._open_panel`
+- [x] Parse `Character` AXValue and include `AXCheckBox` for `Reanalyze` in `mastering.py`
+- [x] Seed bar 1 on `LSMV B` in `verify/cases_audit_contract.py:c_export_resume`
+- [ ] Live-verify all 6 cases on `_lsm_verify_scratch.logicx`
