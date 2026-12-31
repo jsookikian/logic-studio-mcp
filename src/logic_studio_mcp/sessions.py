@@ -384,7 +384,8 @@ def _normalize_opt(val: str) -> str:
 
 def _batch_bounce_state_check(expected_project: str | None, *, allow_solo: bool = False) -> dict[str, Any]:
     """Verify Logic state before each range in a batch bounce (open project, dialogs, solos, transport)."""
-    from .bounce import _get_logic_app, find_soloed_tracks
+    from .bounce import find_soloed_tracks
+    from .plugins import _get_logic_app
     from .dialogs import find_blocking_dialogs, format_blocking_dialog
     from .preconditions import ensure_transport_stopped_or_raise
     from .save import get_open_project
