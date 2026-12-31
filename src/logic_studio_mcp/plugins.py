@@ -1348,7 +1348,7 @@ def open_plugin(track_name: str, slot_or_name: str | int, controls_view: bool = 
     }
 
 
-@with_preconditions(Preconditions(transport_stopped=True, focus_main_window=True, panes={'Mixer': True}, preserve_windows=True, settle_s=0.15, keep_plugin_windows=True))
+@with_preconditions(Preconditions(transport_stopped=True, restore_transport=False, focus_main_window=True, panes={'Mixer': True}, preserve_windows=True, settle_s=0.15, keep_plugin_windows=True))
 def get_plugin_params(track_name: str | None = None, slot_or_name: str | int | None = None) -> dict[str, Any]:
     """Read all exposed parameters of a plugin (uses TouchOSC silently when connected, else Controls view AX)."""
     from .routes import RouteResult, dispatch_route
@@ -1530,7 +1530,20 @@ def set_plugin_param(
             data=data,
         )
 
-    return dispatch_route("plugin.set_param", {"osc": _via_osc, "ax_window": _via_ax}).data
+    stopped_playback = False
+    if value_display is not None:
+        from .preconditions import ensure_transport_stopped_or_raise
+        try:
+            _, _app_check = _get_logic_app(activate=False)
+            stopped_playback = ensure_transport_stopped_or_raise(_app_check)
+        except RuntimeError:
+            raise
+        except Exception:
+            pass
+    out = dispatch_route("plugin.set_param", {"osc": _via_osc, "ax_window": _via_ax}).data
+    if stopped_playback and isinstance(out, dict):
+        out["stopped_playback"] = True
+    return out
 
 
 def _set_plugin_param_ax(
@@ -1583,7 +1596,11 @@ def _set_plugin_param_ax(
                         return rp["value_description"]
                 return None
 
+            from .preconditions import assert_transport_not_playing, ensure_transport_stopped_or_raise
+            ensure_transport_stopped_or_raise(app_el)
+
             def _write_raw(r: float) -> None:
+                assert_transport_not_playing(app_el)
                 _set_attr(ctrl, "AXValue", float(r))
                 time.sleep(0.035)
 
@@ -2247,8 +2264,30 @@ def insert_plugin(
         mcu.connect()
         time.sleep(0.4)
         ch, _ = _locate_mcu_channel(mcu, track_name)
+        if getattr(mcu, "_use_daemon", False):
+            mcu._pull_daemon_state()
+        cur_names = mcu.state.channel_names()
+        actual_ch_name = cur_names[ch - 1] if 0 <= (ch - 1) < len(cur_names) else ""
+        if not actual_ch_name or not _cell_matches(actual_ch_name, track_name):
+            raise RuntimeError(
+                f"Refusing MCU plugin removal: channel {ch} LCD reads {actual_ch_name!r}, "
+                f"does not match requested track {track_name!r}."
+            )
         mcu._send_button(0x18 + (ch - 1))
         time.sleep(0.25)
+        if getattr(mcu, "_use_daemon", False):
+            mcu._pull_daemon_state()
+        cur_names2 = mcu.state.channel_names()
+        actual_ch_name2 = cur_names2[ch - 1] if 0 <= (ch - 1) < len(cur_names2) else ""
+        if not actual_ch_name2 or not _cell_matches(actual_ch_name2, track_name):
+            raise RuntimeError(
+                f"Refusing MCU plugin removal: after selecting ch {ch}, LCD reads {actual_ch_name2!r}, "
+                f"expected {track_name!r}."
+            )
+        if mcu.state.leds and not mcu.state.leds.get(0x18 + (ch - 1), False):
+            raise RuntimeError(
+                f"Refusing MCU plugin removal: select LED for channel {ch} ({track_name!r}) did not confirm."
+            )
         slots = _enter_plugin_channel_view(mcu)
         if slot is None:
             empty = next((i for i, name in enumerate(slots) if name in ("--", "-", "")), None)
@@ -2413,6 +2452,12 @@ def remove_plugin(track_name: str, slot_or_name: str | int) -> dict:
             cell = _scan_slot(mcu, slot_idx, lambda c: c.startswith("--") or c == "-", +1, limit=320)
         if not (cell.startswith("--") or cell == "-"):
             raise RuntimeError(f"Could not reach no-plugin on slot {slot_idx+1}; LCD {cell!r}")
+        if getattr(mcu, "_use_daemon", False):
+            mcu._pull_daemon_state()
+        if mcu.state.leds and not mcu.state.leds.get(0x18 + (ch - 1), False):
+            raise RuntimeError(
+                f"Refusing MCU plugin removal commit: channel {ch} ({track_name!r}) is no longer selected."
+            )
         mcu._send_button(0x20 + slot_idx)
         time.sleep(0.7)
     except Exception as exc:

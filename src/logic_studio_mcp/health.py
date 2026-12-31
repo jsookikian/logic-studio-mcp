@@ -10,13 +10,13 @@ from typing import Any
 
 import AppKit
 import ApplicationServices as AS
+from .dialogs import find_blocking_dialogs, public_dialog_info
 
 
 def _logic_running_apps() -> list[Any]:
-    return list(
-        AppKit.NSRunningApplication.runningApplicationsWithBundleIdentifier_("com.apple.logic10")
-        or []
-    )
+    from .logic_app import find_running_logic_app
+    app = find_running_logic_app()
+    return [app] if app is not None else []
 
 
 def _probe_ax_sync(pid: int, timeout_s: float) -> dict[str, Any]:
@@ -54,7 +54,7 @@ def _probe_ax_sync(pid: int, timeout_s: float) -> dict[str, Any]:
         "ax_error": 0,
         "ax_elapsed_ms": elapsed_ms,
         "window_count": len(win_list),
-        "blocking_dialogs": dialogs,
+        "blocking_dialogs": [public_dialog_info(d) for d in find_blocking_dialogs()],
         "open_project": project_title,
     }
 

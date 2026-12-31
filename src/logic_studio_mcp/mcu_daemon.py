@@ -466,6 +466,30 @@ class McuDaemonServer:
                 ):
                     return {"ok": False, "error": f"Refusing to send MCU Master fader/touch MIDI: {raw.hex()}"}
             if self._port is not None and raw:
+                try:
+                    from .mcu import decode_mcu_message
+                    with self._lock:
+                        ch_names = self.state.channel_names()
+                    dec = decode_mcu_message(raw, ch_names)
+                    caller = str(req.get("caller") or "unknown")
+                    log_path = Path.home() / "Library" / "Logs" / "logic-studio-mcp" / "mcu_tx.log"
+                    log_path.parent.mkdir(parents=True, exist_ok=True)
+                    with log_path.open("a", encoding="utf-8") as lf:
+                        lf.write(
+                            json.dumps({
+                                "ts": round(time.time(), 3),
+                                "caller": caller,
+                                "action": dec.get("action"),
+                                "channel": dec.get("channel"),
+                                "channel_name": dec.get("channel_name"),
+                                "pressed": dec.get("pressed"),
+                                "delta": dec.get("delta"),
+                                "raw": dec.get("raw"),
+                                "hex": dec.get("hex"),
+                            }) + "\n"
+                        )
+                except Exception:
+                    pass
                 self._port.send(raw)
             return {"ok": True, "sent": len(raw)}
         if cmd == "ensure_synced":

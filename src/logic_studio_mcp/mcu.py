@@ -45,6 +45,94 @@ class Note:
     MASTER_FADER_TOUCH = 0x70  # NEVER written
 
 
+_MCU_NOTE_NAMES: dict[int, str] = {
+    0x28: "assign_track",
+    0x29: "assign_send",
+    0x2A: "assign_pan",
+    0x2B: "assign_plugin",
+    0x2C: "assign_eq",
+    0x2D: "assign_instrument",
+    0x2E: "bank_left",
+    0x2F: "bank_right",
+    0x30: "channel_left",
+    0x31: "channel_right",
+    0x32: "flip",
+    0x4A: "auto_read",
+    0x4B: "auto_write",
+    0x4C: "auto_trim",
+    0x4D: "auto_touch",
+    0x4E: "auto_latch",
+    0x4F: "auto_group",
+    0x56: "cycle",
+    0x5B: "rewind",
+    0x5C: "fast_forward",
+    0x5D: "stop",
+    0x5E: "play",
+    0x5F: "record",
+}
+
+
+def decode_mcu_message(data: bytes, channel_names: list[str] | None = None) -> dict[str, Any]:
+    """Decode an outgoing MCU MIDI packet into a human-readable target dict for logging."""
+    raw = bytes(data)
+    out: dict[str, Any] = {"hex": raw.hex(), "action": "unknown", "channel": None, "channel_name": None}
+    if not raw:
+        return out
+    b0 = raw[0]
+    kind = b0 & 0xF0
+    if b0 == 0xF0:
+        out["action"] = "sysex"
+        out["length"] = len(raw)
+        return out
+    if kind == 0xE0 and len(raw) >= 3:
+        ch = (b0 & 0x0F) + 1
+        val = raw[1] | (raw[2] << 7)
+        out["action"] = "fader"
+        out["channel"] = ch
+        out["raw"] = val
+        if channel_names and 1 <= ch <= len(channel_names):
+            out["channel_name"] = channel_names[ch - 1]
+        return out
+    if kind == 0xB0 and len(raw) >= 3:
+        cc, val = raw[1], raw[2]
+        if 0x10 <= cc <= 0x17:
+            ch = (cc - 0x10) + 1
+            delta = -(val & 0x3F) if (val & 0x40) else (val & 0x3F)
+            out["action"] = "vpot_turn"
+            out["channel"] = ch
+            out["delta"] = delta
+            if channel_names and 1 <= ch <= len(channel_names):
+                out["channel_name"] = channel_names[ch - 1]
+        else:
+            out["action"] = f"cc_0x{cc:02x}"
+            out["value"] = val
+        return out
+    if kind in (0x80, 0x90) and len(raw) >= 3:
+        note, vel = raw[1], raw[2]
+        pressed = (kind == 0x90 and vel > 0)
+        out["pressed"] = pressed
+        out["note"] = note
+        if 0x00 <= note <= 0x07:
+            out["action"], out["channel"] = "rec_arm", note + 1
+        elif 0x08 <= note <= 0x0F:
+            out["action"], out["channel"] = "solo", (note - 0x08) + 1
+        elif 0x10 <= note <= 0x17:
+            out["action"], out["channel"] = "mute", (note - 0x10) + 1
+        elif 0x18 <= note <= 0x1F:
+            out["action"], out["channel"] = "select", (note - 0x18) + 1
+        elif 0x20 <= note <= 0x27:
+            out["action"], out["channel"] = "vpot_press", (note - 0x20) + 1
+        elif 0x68 <= note <= 0x70:
+            out["action"], out["channel"] = "fader_touch", (note - 0x68) + 1
+        else:
+            out["action"] = _MCU_NOTE_NAMES.get(note, f"note_0x{note:02x}")
+        ch = out.get("channel")
+        if ch is not None and channel_names and 1 <= ch <= len(channel_names):
+            out["channel_name"] = channel_names[ch - 1]
+        return out
+    return out
+
+
 class MasterWriteRefusedError(ValueError):
     """Raised whenever any layer attempts to target the read-only Master fader/channel."""
 
@@ -278,11 +366,19 @@ class LogicMcu:
 
     @_log.traced("mcu", "mcu.send", args=(0,), method=True)
     def _send(self, data: bytes) -> None:
+        import logging
         raw = bytes(data)
         assert_not_master_midi(raw)
+        decoded = decode_mcu_message(raw, self.state.channel_names())
+        call_obj = _log.current_call()
+        caller = call_obj.tool if call_obj is not None else "direct"
+        logging.getLogger("logic_studio_mcp.mcu_tx").info(
+            "mcu_tx caller=%s action=%s ch=%s track=%r hex=%s",
+            caller, decoded.get("action"), decoded.get("channel"), decoded.get("channel_name"), decoded.get("hex"),
+        )
         if self._use_daemon:
             from .mcu_daemon import daemon_rpc
-            daemon_rpc({"cmd": "send", "hex": raw.hex()})
+            daemon_rpc({"cmd": "send", "hex": raw.hex(), "caller": caller, "target": decoded})
             return
         if self._midi_out is not None:
             self._midi_out.send_message(list(raw))
