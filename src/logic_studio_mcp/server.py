@@ -372,8 +372,9 @@ def bounce_section(
     bit_depth: str | None = None,
     sample_rate: str | None = None,
     timeout_s: float = 120.0,
+    delivery_copy: bool | str = False,
 ) -> dict[str, Any]:
-    """Bounce a bar section of the open Logic Pro 11.2.2 project with zero keystrokes."""
+    """Bounce a bar section of the open Logic Pro 11.2.2 project with zero keystrokes. Set delivery_copy=True (or 'auto' for >100 MB WAVs) to also write a 320 kbps AAC .m4a via afconvert."""
     return _bounce_section(
         start_bar=start_bar,
         end_bar=end_bar,
@@ -387,6 +388,7 @@ def bounce_section(
         bit_depth=bit_depth,
         sample_rate=sample_rate,
         timeout_s=timeout_s,
+        delivery_copy=delivery_copy,
     )
 
 
