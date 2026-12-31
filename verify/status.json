@@ -114,11 +114,11 @@
       "reason": "not run yet"
     },
     "check_logic_health": {
-      "status": "fail",
-      "live_verified": false,
-      "date": "2026-12-31T00:49:20-05:00",
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:50:03-05:00",
       "logic_version": "11.2.2",
-      "reason": "TypeError: 'dict' object is not callable"
+      "reason": ""
     },
     "check_phase_alignment": {
       "status": "not_run",
@@ -1003,11 +1003,11 @@
       "reason": ""
     },
     "recover_logic_hang": {
-      "status": "fail",
-      "live_verified": false,
-      "date": "2026-12-31T00:49:20-05:00",
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:50:03-05:00",
       "logic_version": "11.2.2",
-      "reason": "TypeError: 'dict' object is not callable"
+      "reason": ""
     },
     "redo": {
       "status": "not_run",
@@ -1662,5 +1662,5 @@
     }
   },
   "logic_version": "11.2.2",
-  "updated": "2026-12-31T00:49:20-05:00"
+  "updated": "2026-12-31T00:50:03-05:00"
 }
