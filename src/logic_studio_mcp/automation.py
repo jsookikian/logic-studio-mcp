@@ -442,7 +442,25 @@ def write_fader_ride(
     # Freshly verify Master did not move during the ride (fails loudly if it did)
     mcu.assert_master_unchanged(master_before, context=f"write_fader_ride({track_name!r})")
 
-    return {
+    readback_verified = False
+    readback_points: list[dict[str, Any]] = []
+    readback_warning: str | None = None
+    try:
+        from .automation_ext import read_automation_points
+        rb = read_automation_points(track_name, parameter="volume")
+        pts = rb.get("points") or []
+        in_range = [
+            p for p in pts
+            if isinstance(p, dict) and (start_bar - 1) <= int(p.get("bar", -999)) <= (end_bar + 1)
+        ]
+        readback_points = in_range[:20]
+        readback_verified = len(in_range) > 0
+        if not readback_verified:
+            readback_warning = f"No volume automation points read back in bars {start_bar}..{end_bar}"
+    except Exception as exc:
+        readback_warning = f"Automation read-back unavailable: {exc}"
+
+    out: dict[str, Any] = {
         "track": track_name,
         "mcu_channel": ch_num,
         "start_bar": start_bar,
@@ -455,7 +473,14 @@ def write_fader_ride(
         "restored_mode": restored["after"],
         "restore_verified": restored["verified"],
         "master_unchanged": True,
+        "readback_verified": readback_verified,
+        "readback_point_count": len(readback_points),
+        "readback_points": readback_points,
+        "readback_source": "automation_event_list",
     }
+    if readback_warning:
+        out["readback_warning"] = readback_warning
+    return out
 
 
 

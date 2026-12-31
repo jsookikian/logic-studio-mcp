@@ -349,7 +349,7 @@ def c_set_auto(ctx: Ctx) -> None:
     check(err, "set_automation_mode did not reject Master")
 
 
-@case("write_fader_ride", order=70, requires=("tracks",), timeout_s=18.0)
+@case("write_fader_ride", order=70, requires=("tracks",), timeout_s=30.0)
 def c_fader_ride(ctx: Ctx) -> None:
     a = ctx.track_a
     u0 = obs.undo_status()
