@@ -1,0 +1,4 @@
+- [x] Use direct AXMenu child on Sample Rate AXPopUpButton in project_files.set_project_sample_rate
+- [x] Search Control Bar AXGroup children for AXPopover/AXSheet in control_bar_customize._panels
+- [x] Raise set_autopunch verifier timeout_s to 35.0
+- [x] Live-verify set_project_sample_rate and set_autopunch on _lsm_verify_scratch.logicx

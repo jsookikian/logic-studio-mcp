@@ -700,14 +700,36 @@ def set_project_sample_rate(sample_rate: int | float | str, confirm: bool = Fals
         if target is None:
             raise RuntimeError(f"Sample Rate pop-up not found. Pop-ups: {[(p['label'], p['value']) for p in pops]}")
         before = target["value"]
-        menu = pm.read_popup(b, target["el"])
-        choice = next((it for it in menu["items"] if sample_rate_label_matches(it["title"], rate)), None)
-        if choice is None:
-            pm.close_menus(b)
-            raise RuntimeError(f"Sample rate {rate} not offered. Choices: {[it['title'] for it in menu['items']]}")
-        pm.select_popup_path(b, target["el"], choice["title"])
-        b.sleep(0.4)
-        after = b.attr(target["el"], "AXValue") or b.title(target["el"])
+        if sample_rate_label_matches(str(before), rate):
+            after = before
+        else:
+            b.perform(target["el"], "AXPress")
+            b.sleep(0.25)
+            direct_menu = next((k for k in b.children(target["el"]) if b.role(k) == "AXMenu"), None)
+            if direct_menu is not None:
+                items = [it for it in b.children(direct_menu) if b.role(it) == "AXMenuItem"]
+                hit = next((it for it in items if sample_rate_label_matches(str(b.title(it) or ""), rate)), None)
+                if hit is None:
+                    try:
+                        b.perform(direct_menu, "AXCancel")
+                    except Exception:
+                        pass
+                    raise RuntimeError(f"Sample rate {rate} not offered. Choices: {[b.title(it) for it in items if b.title(it)]}")
+                b.perform(hit, "AXPress")
+            else:
+                menu = pm.read_popup(b, target["el"])
+                choice = next((it for it in menu["items"] if sample_rate_label_matches(it["title"], rate)), None)
+                if choice is None:
+                    pm.close_menus(b)
+                    raise RuntimeError(f"Sample rate {rate} not offered. Choices: {[it['title'] for it in menu['items']]}")
+                pm.select_popup_path(b, target["el"], choice["title"])
+            b.sleep(0.8)
+            after = b.attr(target["el"], "AXValue") or b.title(target["el"])
+            if not after or not sample_rate_label_matches(str(after), rate):
+                pops2 = _read_settings_pane(b, win).get("popups", [])
+                t2 = next((p for p in pops2 if "hz" in norm(p["value"]) or "sample rate" in p["label"]), None)
+                if t2 is not None:
+                    after = t2["value"]
     finally:
         closed = _close_window(b, win)
     ok = sample_rate_label_matches(str(after), rate)

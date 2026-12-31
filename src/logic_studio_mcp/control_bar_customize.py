@@ -13,8 +13,13 @@ def _panels(b: Any) -> list[Any]:
     out = []
     for w in b.windows():
         for c in b.children(w):
-            if b.role(c) in ("AXSheet", "AXPopover") and not ui.contains(out, c):
+            r = b.role(c)
+            if r in ("AXSheet", "AXPopover") and not ui.contains(out, c):
                 out.append(c)
+            elif r == "AXGroup" and ui.norm(b.attr(c, "AXDescription")) == "control bar":
+                for gc in b.children(c):
+                    if b.role(gc) in ("AXSheet", "AXPopover") and not ui.contains(out, gc):
+                        out.append(gc)
         if not ui.same(w, mw) and " - tracks" not in ui.norm(b.title(w)):
             out.append(w)
     return out
@@ -93,9 +98,15 @@ def _close_panel(b: Any, panel: Any) -> None:
     done = ui.find_control(b, nodes, ("Done", "OK", "Close"), roles=("AXButton",))
     if done is None:
         done = b.attr(panel, "AXCloseButton")
-    if done is None:
+    if done is not None:
+        b.perform(done, "AXPress", timeout=1.0)
+    elif b.role(panel) == "AXPopover":
+        try:
+            b.perform(panel, "AXCancel", timeout=1.0)
+        except Exception:
+            pass
+    else:
         raise RuntimeError("Could not close Customize Control Bar and Display: no Done or Close control")
-    b.perform(done, "AXPress", timeout=1.0)
 
     def closed() -> bool:
         return not ui.contains(_panels(b), panel)

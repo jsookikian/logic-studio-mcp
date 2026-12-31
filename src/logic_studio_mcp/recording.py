@@ -620,9 +620,13 @@ def _punch_groups(b: Any) -> dict[str, Any]:
                     ident = b.attr(part, "AXIdentifier")
                     if isinstance(ident, str):
                         hints.add(ui.norm(ident))
-            for key in ("in", "out"):
-                if key not in out and (hints.intersection(_PUNCH_HINTS[key]) or
-                                       hints.intersection(ui.norm(x) for x in PUNCH_LABELS[key])):
+            help_n = ui.norm(b.attr(n, "AXHelp"))
+            for key, prefix in (("in", "punch in locator"), ("out", "punch out locator")):
+                if key not in out and (
+                    hints.intersection(_PUNCH_HINTS[key])
+                    or hints.intersection(ui.norm(x) for x in PUNCH_LABELS[key])
+                    or help_n.startswith(prefix)
+                ):
                     out[key] = n
 
     if len(out) < 2:
