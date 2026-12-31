@@ -2231,6 +2231,10 @@ def _remove_plugin_via_ax(track_name: str, slot_or_name: str | int) -> dict[str,
     list_btn = next((k for k in _children(grp) if _attr(k, "AXRole") == "AXButton" and _attr(k, "AXDescription") == _L("list")), None)
     if list_btn is None:
         return {"track": matched, "removed_target": slot_or_name, "before": before, "after": before, "removed": False, "verified": False, "method": "ax_mixer_menu", "error": "Slot list button not found"}
+    try:
+        close_plugin_windows()
+    except Exception:
+        pass
     menu = _open_insert_slot_menu(app_el, list_btn, _rect(list_btn))
     if menu is None:
         return {"track": matched, "removed_target": slot_or_name, "before": before, "after": before, "removed": False, "verified": False, "method": "ax_mixer_menu", "error": "Slot popup menu did not open"}

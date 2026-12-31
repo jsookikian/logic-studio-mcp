@@ -1,0 +1,2 @@
+- [x] Close occluding plugin windows before opening the slot menu in plugins._remove_plugin_via_ax
+- [x] Live-verify remove_plugin on _lsm_verify_scratch.logicx

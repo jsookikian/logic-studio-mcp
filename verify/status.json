@@ -648,9 +648,9 @@
     "insert_chromaglow": {
       "status": "fail",
       "live_verified": false,
-      "date": "2026-12-31T02:41:43-05:00",
+      "date": "2026-12-31T03:33:40-05:00",
       "logic_version": "11.2.2",
-      "reason": "timed out after 40.0s"
+      "reason": "timed out after 95.0s"
     },
     "insert_instrument_plugin": {
       "status": "fail",
@@ -662,7 +662,7 @@
     "insert_plugin": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T01:48:48-05:00",
+      "date": "2026-12-31T03:35:48-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
@@ -1024,11 +1024,11 @@
       "reason": ""
     },
     "remove_plugin": {
-      "status": "pass",
-      "live_verified": true,
-      "date": "2026-12-31T01:16:21-05:00",
+      "status": "fail",
+      "live_verified": false,
+      "date": "2026-12-31T03:35:48-05:00",
       "logic_version": "11.2.2",
-      "reason": ""
+      "reason": "timed out after 25.0s"
     },
     "remove_track_send": {
       "status": "pass",
@@ -1075,7 +1075,7 @@
     "run_key_command": {
       "status": "fail",
       "live_verified": false,
-      "date": "2026-12-31T01:16:21-05:00",
+      "date": "2026-12-31T03:27:28-05:00",
       "logic_version": "11.2.2",
       "reason": "RuntimeError: Command 'Cycle Mode' not found in Key Commands window"
     },
@@ -1662,5 +1662,5 @@
     }
   },
   "logic_version": "11.2.2",
-  "updated": "2026-12-31T03:15:12-05:00"
+  "updated": "2026-12-31T03:35:48-05:00"
 }

@@ -340,3 +340,10 @@ control_bar_customize._panels SHALL inspect direct children of the Control Bar A
 #### Scenario: Revealing Autopunch locators via Customize Control Bar
 - **WHEN** View > Customize Control Bar and Display opens an AXPopover attached to the Control Bar AXGroup
 - **THEN** find_panel locates the popover and toggles the requested checkbox via pure AX
+
+### Requirement: Non-Occluded Plugin Slot Removal
+_remove_plugin_via_ax SHALL close open floating plugin windows before opening the target slot's list menu so newly inserted plugins can be removed reliably via AX without falling back to MCU.
+
+#### Scenario: Removing a plugin whose floating window is open
+- **WHEN** remove_plugin is called immediately after insert_chromaglow leaves the ChromaGlow window open
+- **THEN** _remove_plugin_via_ax closes the floating window, opens the slot list menu, selects No Plug-in, and verifies removal via AX
