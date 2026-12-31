@@ -249,3 +249,10 @@ After `write_fader_ride` stops playback, restores the track automation mode, and
 #### Scenario: Fader ride confirmed by read-back
 - **WHEN** `write_fader_ride` writes a volume ride across bars 2 to 4 on an audio track
 - **THEN** the response includes `readback_verified=True`, `readback_point_count >= 1`, and `readback_source="automation_event_list"`
+
+### Requirement: Key Commands window cleanup on lookup failure
+`bind_key_command` SHALL close the Key Command Assignments window before raising an error when a requested command name is not found.
+
+#### Scenario: Missing key command closes window
+- **WHEN** `bind_key_command` is called with a command name not present in Logic's Key Commands window
+- **THEN** the Key Command Assignments window is closed before the error is raised
