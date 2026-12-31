@@ -347,3 +347,10 @@ _remove_plugin_via_ax SHALL close open floating plugin windows before opening th
 #### Scenario: Removing a plugin whose floating window is open
 - **WHEN** remove_plugin is called immediately after insert_chromaglow leaves the ChromaGlow window open
 - **THEN** _remove_plugin_via_ax closes the floating window, opens the slot list menu, selects No Plug-in, and verifies removal via AX
+
+### Requirement: Logic 11.2.2 Cycle Key Command Title Matching
+midi_keycmds.resolve_command_spec SHALL resolve "toggle_cycle", "Cycle Mode", and "Toggle Cycle Mode" to Logic Pro 11.2.2's "Toggle Cycle Mode" command title.
+
+#### Scenario: Binding and running Cycle Mode key command
+- **WHEN** bind_key_command or run_key_command is called with "Cycle Mode" or "Toggle Cycle Mode"
+- **THEN** it resolves to "Toggle Cycle Mode", binds/fires via MIDI CC on Channel 16, and toggles Cycle state in Logic Pro 11.2.2

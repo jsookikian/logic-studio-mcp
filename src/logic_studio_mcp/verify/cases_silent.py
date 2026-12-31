@@ -166,7 +166,7 @@ def c_bind(ctx: Ctx) -> None:
     time.sleep(0.5)
     now = _bound("open_automation_event_list") or _bound(BIND_CMD)
     ctx.note("bind", {"result": res, "catalog_has": now})
-    cs.close_window("key commands")
+    cs.close_window("key command")
     cs.expect_write(res, "bind_key_command", now, noop_ok=was)
     check(now, f"binding catalog does not contain {BIND_CMD!r} after bind")
 
@@ -180,7 +180,7 @@ def c_bind_defaults(ctx: Ctx) -> None:
     time.sleep(0.5)
     now = _bound("pause")
     ctx.note("bind_defaults", {"result": res, "pause_bound": now})
-    cs.close_window("key commands")
+    cs.close_window("key command")
     cs.expect_write(res, "bind_default_key_commands", now)
     check(now, "Pause binding missing from catalog after bind_default_key_commands")
 
@@ -211,7 +211,7 @@ def c_run_kc(ctx: Ctx) -> None:
     cmd = "Cycle Mode"
     if not _midi_bound("toggle_cycle"):
         ctx.call("bind_key_command", command=cmd, confirm=True)
-        cs.close_window("key commands")
+        cs.close_window("key command")
     before = _cycle_state()
     dry = ctx.call("run_key_command", command=cmd, confirm=False)
     cs.expect_dry(dry, "run_key_command", _cycle_state() == before)
@@ -249,7 +249,7 @@ def c_open_ael(ctx: Ctx) -> None:
 def c_unbind(ctx: Ctx) -> None:
     if not _bound("pause"):
         ctx.call("bind_default_key_commands", commands=["Pause"], confirm=True)
-        cs.close_window("key commands")
+        cs.close_window("key command")
     dry = ctx.call("unbind_key_command", command="Pause", confirm=False)
     cs.expect_dry(dry, "unbind_key_command", _bound("pause"))
     res = ctx.call("unbind_key_command", command="Pause", confirm=True)

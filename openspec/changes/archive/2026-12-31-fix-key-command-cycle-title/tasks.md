@@ -1,0 +1,2 @@
+- [x] Update toggle_cycle logic_name to "Toggle Cycle Mode" and add "Cycle Mode" alias in midi_keycmds.py
+- [x] Live-verify run_key_command on _lsm_verify_scratch.logicx

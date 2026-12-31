@@ -183,7 +183,7 @@ DEFAULT_KEY_COMMANDS: dict[str, KeyCommandSpec] = {
     ),
     "toggle_cycle": KeyCommandSpec(
         "toggle_cycle",
-        "Cycle Mode",
+        "Toggle Cycle Mode",
         38,
         "transport",
         "Toggle Cycle mode on/off.",
@@ -243,6 +243,8 @@ def resolve_command_spec(command: str) -> tuple[str, str, int | None]:
     ql = q.lower()
     if ql in ("open automation event list", "automation event list"):
         ql = "open_automation_event_list"
+    elif ql in ("cycle mode", "toggle cycle", "cycle"):
+        ql = "toggle_cycle"
     if ql in DEFAULT_KEY_COMMANDS:
         spec = DEFAULT_KEY_COMMANDS[ql]
         return spec.canonical_id, spec.logic_name, spec.default_cc
