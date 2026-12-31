@@ -369,7 +369,8 @@ def _set_send_level_via_ax(
             _set_attr(knob, "AXValue", mx_f)
             steps += 1
             cur_db, cur_disp = _cur_db()
-        # Dampened burst + 1-step fine convergence (Logic send knob dB/step is non-linear)
+        # Fast coarse AXIncrement/AXDecrement (~10-20 dB/step on Logic 13) + fine AXValue (~1 dB/step)
+        coarse_ok = True
         for _round in range(28):
             if cur_db is None or math.isinf(cur_db):
                 _set_attr(knob, "AXValue", mx_f)
@@ -379,6 +380,21 @@ def _set_send_level_via_ax(
             diff = target_db - cur_db
             if abs(diff) <= 0.55:
                 break
+            prev_db = cur_db
+            if coarse_ok and abs(diff) >= 14.0:
+                from .master_guard import safe_ax_perform
+                action = "AXIncrement" if diff > 0 else "AXDecrement"
+                safe_ax_perform(knob, action)
+                steps += 1
+                new_db, new_disp = _cur_db()
+                if new_db is not None and not math.isinf(new_db) and abs(new_db - prev_db) >= 4.0:
+                    cur_db, cur_disp = new_db, new_disp
+                    continue
+                coarse_ok = False
+                cur_db, cur_disp = new_db, new_disp
+                if cur_db is None or math.isinf(cur_db) or abs(target_db - cur_db) <= 0.55:
+                    continue
+                diff = target_db - cur_db
             if abs(diff) > 12.0:
                 n = max(1, min(16, int(abs(diff) // 3)))
             elif abs(diff) > 3.0:
@@ -386,7 +402,6 @@ def _set_send_level_via_ax(
             else:
                 n = 1
             val_to_write = mx_f if diff > 0 else mn_f
-            prev_db = cur_db
             for _ in range(n):
                 _set_attr(knob, "AXValue", val_to_write)
                 steps += 1
@@ -827,10 +842,13 @@ def add_track_send(track_name: str, bus: str | int, db: float | None = None, slo
     level_result = None
     if created and db is not None:
         level_result = set_send_level(nm, slot, db)
+    matched_after = next((s for s in after if s.get("slot") == slot), None)
     out = {
         "track": nm,
         "slot": slot,
         "requested_bus": bus_name,
+        "confirmed_bus": matched_after.get("bus") if matched_after else None,
+        "confirmed_db": level_result.get("after_db") if isinstance(level_result, dict) else (matched_after.get("level_db") if matched_after else None),
         "created": bool(created),
         "verified": bool(created and (level_result is None or level_result.get("verified"))),
         "before": before,
