@@ -358,7 +358,7 @@ def c_bypass(ctx: Ctx) -> None:
         _remove_named(ctx, a, PLUGIN)
 
 
-@case("reorder_plugin", order=46, requires=("tracks",), depends_on=("insert_plugin",), timeout_s=30.0)
+@case("reorder_plugin", order=46, requires=("tracks",), depends_on=("insert_plugin",), timeout_s=90.0)
 def c_reorder(ctx: Ctx) -> None:
     a = ctx.track_a
     _ensure_plugin(ctx, a, "Channel EQ")

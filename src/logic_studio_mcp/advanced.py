@@ -1119,39 +1119,44 @@ def reorder_plugin(track: str, from_slot: int, to_slot: int) -> dict[str, Any]:
     changed = False
     used_source = None
 
-    # Try center-to-center drag first, then slight edge offset so Logic shows insert line
-    offsets = [0.5, 0.25 if to_slot < from_slot else 0.75]
-    for src_name, cur_strip in candidate_strips:
+    # Fast single Quartz drag attempt on primary strip before falling back to param-preserving reinsert.
+    for src_name, cur_strip in candidate_strips[:1]:
         slots = _strip_audio_fx_groups(cur_strip)
         if len(slots) < max(from_slot, to_slot):
             continue
         _, _, r_from = slots[from_slot - 1]
         _, _, r_to = slots[to_slot - 1]
-        for y_frac in offsets:
-            try:
-                close_plugin_windows()
-            except Exception:
-                pass
-            # Grab the center of the plugin pill (open button area)
-            x0 = r_from[0] + r_from[2] * 0.5
-            y0 = r_from[1] + r_from[3] * 0.5
-            x1 = r_to[0] + r_to[2] * 0.5
-            y1 = r_to[1] + r_to[3] * y_frac
-            last_drag = {"from": [round(x0, 1), round(y0, 1)], "to": [round(x1, 1), round(y1, 1)]}
-            _drag_mouse(x0, y0, x1, y1)
-            try:
-                close_plugin_windows()
-            except Exception:
-                pass
-            after_names = _read_plugin_names(resolved)
-            if after_names != before_names:
-                changed = True
-                used_source = src_name
-                break
-        if changed:
+        try:
+            close_plugin_windows()
+        except Exception:
+            pass
+        x0 = r_from[0] + r_from[2] * 0.5
+        y0 = r_from[1] + r_from[3] * 0.5
+        x1 = r_to[0] + r_to[2] * 0.5
+        y1 = r_to[1] + r_to[3] * 0.5
+        last_drag = {"from": [round(x0, 1), round(y0, 1)], "to": [round(x1, 1), round(y1, 1)]}
+        _drag_mouse(x0, y0, x1, y1)
+        try:
+            close_plugin_windows()
+        except Exception:
+            pass
+        after_names = _read_plugin_names(resolved)
+        if after_names != before_names:
+            changed = True
+            used_source = src_name
             break
 
-    return {
+    reinsert_info = None
+    if not changed:
+        reinsert_info = _reorder_via_reinsert(resolved, before_names, from_slot, to_slot)
+        after_names = _read_plugin_names(resolved)
+        target_order = list(before_names)
+        moved = target_order.pop(from_slot - 1)
+        target_order.insert(to_slot - 1, moved)
+        changed = (after_names == target_order)
+        used_source = "reinsert_with_params"
+
+    out = {
         "ok": changed,
         "verified": changed,
         "track": resolved,
@@ -1163,3 +1168,98 @@ def reorder_plugin(track: str, from_slot: int, to_slot: int) -> dict[str, Any]:
         "source": used_source,
         "drag": last_drag,
     }
+    if reinsert_info is not None:
+        out["reinsert"] = reinsert_info
+    return out
+
+
+def _reorder_via_reinsert(track: str, before_names: list[str], from_slot: int, to_slot: int) -> dict[str, Any]:
+    """Safe fallback: snapshot params + bypass for affected suffix slots, remove, re-insert in target order, restore & verify."""
+    from . import plugins as _pl
+    min_idx = min(from_slot, to_slot) - 1  # 0-based start of affected suffix
+    cur_list = _pl.list_track_plugins(track).get("plugins") or []
+    bypass_by_slot = {int(p.get("slot", i + 1)): bool(p.get("bypassed", False)) for i, p in enumerate(cur_list)}
+
+    # 1. Snapshot params and bypass for each slot in the affected suffix
+    snapshots: list[dict[str, Any]] = []
+    for idx in range(min_idx, len(before_names)):
+        slot_num = idx + 1
+        name = before_names[idx]
+        params: dict[str, Any] = {}
+        try:
+            pr = _pl.get_plugin_params(track, slot_or_name=slot_num)
+            for item in (pr.get("parameters") or pr.get("params") or []):
+                if isinstance(item, dict) and item.get("name") is not None and item.get("value") is not None:
+                    params[str(item["name"])] = item["value"]
+        except Exception:
+            pass
+        snapshots.append({"name": name, "bypassed": bypass_by_slot.get(slot_num, False), "params": params})
+    try:
+        _pl.close_plugin_windows()
+    except Exception:
+        pass
+
+    # Reorder snapshot list identically to target_order[min_idx:]
+    rel_from = (from_slot - 1) - min_idx
+    rel_to = (to_slot - 1) - min_idx
+    moved_snap = snapshots.pop(rel_from)
+    snapshots.insert(rel_to, moved_snap)
+
+    # 2. Remove affected suffix slots bottom-to-top
+    for slot_num in range(len(before_names), min_idx, -1):
+        _pl.remove_plugin(track, slot_or_name=slot_num)
+        time.sleep(0.15)
+
+    # 3. Re-insert plugins in new target order
+    for snap in snapshots:
+        _pl.insert_plugin(track, plugin_name=snap["name"])
+        time.sleep(0.2)
+    try:
+        _pl.close_plugin_windows()
+    except Exception:
+        pass
+
+    # 4. Restore any non-default params and bypass state with read-back verification
+    restored_summary: list[dict[str, Any]] = []
+    for offset, snap in enumerate(snapshots):
+        new_slot = min_idx + 1 + offset
+        restored_count = 0
+        verified_count = 0
+        if snap["params"]:
+            try:
+                cur_pr = _pl.get_plugin_params(track, slot_or_name=new_slot)
+                cur_map = {
+                    str(item["name"]): item["value"]
+                    for item in (cur_pr.get("parameters") or cur_pr.get("params") or [])
+                    if isinstance(item, dict) and item.get("name") is not None
+                }
+                for pname, pval in snap["params"].items():
+                    if cur_map.get(pname) == pval:
+                        continue
+                    try:
+                        sr = _pl.set_plugin_param(track, slot_or_name=new_slot, param_name=pname, value=pval)
+                        restored_count += 1
+                        if isinstance(sr, dict) and sr.get("verified", sr.get("ok", True)):
+                            verified_count += 1
+                    except Exception:
+                        pass
+            except Exception:
+                pass
+        if snap["bypassed"]:
+            try:
+                _pl.toggle_plugin_bypass(track, slot_or_name=new_slot, bypass=True)
+            except Exception:
+                pass
+        restored_summary.append({
+            "slot": new_slot,
+            "name": snap["name"],
+            "saved_params": len(snap["params"]),
+            "restored_params": restored_count,
+            "verified_params": verified_count,
+            "bypassed": snap["bypassed"],
+        })
+    try:
+        _pl.close_plugin_windows()
+    except Exception:
+        pass
+    return {"method": "remove_and_reinsert", "suffix_start_slot": min_idx + 1, "slots": restored_summary}

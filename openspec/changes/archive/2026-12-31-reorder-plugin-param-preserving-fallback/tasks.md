@@ -1,0 +1,3 @@
+- [x] Implement _reorder_via_reinsert param-preserving fallback in advanced.py
+- [x] Raise reorder_plugin verify case timeout_s to 90.0s in cases_regions_plugins.py
+- [x] Live-verify reorder_plugin on _lsm_verify_scratch.logicx
