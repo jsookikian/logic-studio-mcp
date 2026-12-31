@@ -649,15 +649,30 @@ def track_mapping(
             pending_markers.append({"take": tk, "bar": bar_int, "name": label})
 
     elapsed_sec = round(time.monotonic() - t0, 3)
+    total_matched_files = sum(int(t.get("stem_count") or 0) for t in takes_out)
     out: dict[str, Any] = {
+        "ok": total_matched_files > 0,
         "project_path": str(proj),
         "bpm": eff_bpm,
         "reference_track": ref_name,
         "source": source,
         "elapsed_sec": elapsed_sec,
         "take_count": len(takes_out),
+        "matched_files": total_matched_files,
         "takes": takes_out,
     }
+    if total_matched_files == 0:
+        unmatched: list[str] = []
+        if audio_dir.is_dir():
+            unmatched = sorted(
+                p.name for p in audio_dir.iterdir()
+                if p.is_file() and p.suffix.lower() in (".wav", ".aif", ".aiff", ".caf")
+            )
+        out["error"] = (
+            f"track_mapping matched 0 audio files in {audio_dir} "
+            f"({len(unmatched)} audio file(s) present; expected Logic take naming such as '#01' or take numbers)."
+        )
+        out["unmatched_audio_files"] = unmatched[:20]
     if create_markers:
         try:
             from .marker_edit import create_markers_from_map

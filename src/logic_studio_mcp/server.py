@@ -373,6 +373,7 @@ def bounce_section(
     sample_rate: str | None = None,
     timeout_s: float = 120.0,
     delivery_copy: bool | str = False,
+    allow_solo: bool = False,
 ) -> dict[str, Any]:
     """Bounce a bar section of the open Logic Pro 11.2.2 project with zero keystrokes. Set delivery_copy=True (or 'auto' for >100 MB WAVs) to also write a 320 kbps AAC .m4a via afconvert."""
     return _bounce_section(
@@ -389,6 +390,7 @@ def bounce_section(
         sample_rate=sample_rate,
         timeout_s=timeout_s,
         delivery_copy=delivery_copy,
+        allow_solo=allow_solo,
     )
 
 
@@ -485,6 +487,7 @@ def batch_bounce(
     normalize: str = "off",
     include_tail: bool = False,
     analyze: bool = True,
+    allow_solo: bool = False,
 ) -> dict[str, Any]:
     """Sequentially bounce multiple bar ranges and optionally run post-FX mix analysis + side-by-side mix comparison."""
     return _batch_bounce(
@@ -495,6 +498,7 @@ def batch_bounce(
         normalize=normalize,
         include_tail=include_tail,
         analyze=analyze,
+        allow_solo=allow_solo,
     )
 
 

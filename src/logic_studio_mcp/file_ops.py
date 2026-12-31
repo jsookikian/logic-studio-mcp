@@ -678,7 +678,7 @@ def navigate_save_panel_dir(b: pm.AXBackend, dlg: Any, dest_dir: Path) -> dict[s
     }
 
 
-_SKIP_ACCEPT_ROLES = _SKIP_BROWSER_ROLES | {"AXOutline", "AXTable", "AXList", "AXBrowser", "AXScrollArea"}
+_SKIP_ACCEPT_ROLES = frozenset(_SKIP_BROWSER_ROLES) | {"AXOutline", "AXTable", "AXList", "AXBrowser", "AXScrollArea"}
 
 
 def _find_accept_button_fresh(b: pm.AXBackend, accept: Sequence[str], fallback_dlg: Any = None) -> tuple[Any | None, Any | None, str | None]:

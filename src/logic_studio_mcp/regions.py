@@ -34,7 +34,7 @@ def _press(el: Any) -> int:
 
 def _find_lcd_group(container: Any, max_depth: int = 2) -> Any | None:
     """Find the LCD / Transport Display group inside Control Bar (Logic 11) or AXToolbar (Logic 13)."""
-    wanted_descs = {_L("Control Bar"), _L("Transport Display"), "Transport Display", "Control Bar"}
+    wanted_descs = {_L("Control Bar"), "Transport Display", "Control Bar"}
     stack: list[tuple[Any, int]] = [(c, 0) for c in reversed(_children(container))]
     while stack:
         node, depth = stack.pop()
