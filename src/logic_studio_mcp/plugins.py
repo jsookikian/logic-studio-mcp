@@ -1121,6 +1121,49 @@ def _osc_controller_or_none():
         return None
 
 
+def _resolved_slot_names(slots: list[dict[str, Any]], track_name: str) -> list[str] | None:
+    """Real insert names for a strip, resolving generic Mixer labels via cached or live TouchOSC names.
+
+    Returns None when a generic label cannot be resolved.
+    """
+    names = [str(sl.get("name") or "") for sl in slots]
+    if not any(_generic_plugin_label(n) for n in names):
+        return names
+    real = None
+    hit = _OSC_NAME_CACHE.get(str(track_name).lower())
+    if hit is not None and len(hit[2]) == len(slots):
+        real = hit[2]
+    else:
+        try:
+            real = _osc_insert_names(track_name, len(slots))
+        except Exception:
+            real = None
+        if real is not None:
+            _OSC_NAME_CACHE[str(track_name).lower()] = (time.monotonic(), _slot_signature(slots), list(real))
+    if real is None:
+        return None
+    return [str(r) if (_generic_plugin_label(n) and r) else n for n, r in zip(names, real)]
+
+
+def _open_window_reuse_is_safe(slots: list[dict[str, Any]], track_name: str, target: dict[str, Any]) -> bool:
+    """True only when the target plugin name occurs exactly once on the track.
+
+    An open plugin window identifies its plugin by name only. When the same plugin is inserted
+    more than once (e.g. three Channel EQs on Bass), an open window with that name may belong to a
+    different slot, and reusing it reads or edits the wrong instance.
+    """
+    names = _resolved_slot_names(slots, track_name)
+    if names is None:
+        return False
+    idx = int(target.get("slot") or 0) - 1
+    if not (0 <= idx < len(names)):
+        return False
+    want = names[idx].strip().lower()
+    if not want or _generic_plugin_label(want):
+        return False
+    return sum(1 for n in names if n.strip().lower() == want) == 1
+
+
 def _match_open_plugin_window(p_wins: list[Any], matched_track: str, target_plugin_name: str) -> Any | None:
     """Return an already-open floating plugin window matching track + plugin name, else None."""
     want_track = matched_track.strip().lower()
@@ -1228,6 +1271,16 @@ def open_plugin(track_name: str, slot_or_name: str | int, controls_view: bool = 
             target = dict(target, name=real[idx])
 
     existing = _match_open_plugin_window(open_before, matched, target["name"])
+    if existing is not None and not _open_window_reuse_is_safe(slots, matched, target):
+        # Same plugin name on several slots: the open window may be another instance.
+        # Close plugin windows, then open the requested slot fresh.
+        existing = None
+        try:
+            close_plugin_windows()
+            time.sleep(0.1)
+        except Exception:
+            pass
+        open_before = []
     if existing is not None:
         try:
             AS.AXUIElementPerformAction(existing, "AXRaise")
@@ -1321,6 +1374,10 @@ def get_plugin_params(track_name: str | None = None, slot_or_name: str | int | N
                     _tgt0 = _match_plugin_slot(_strip_slots_for_lookup(_strip0, _matched0, slot_or_name), slot_or_name, track_name=_matched0)
                     _target_plugin_name = _tgt0.get("name")
                     _reuse = _match_open_plugin_window(_wins0, _matched0, _tgt0["name"])
+                    if _reuse is not None and not _open_window_reuse_is_safe(
+                        _strip_slots_for_lookup(_strip0, _matched0, _tgt0["slot"]), _matched0, _tgt0
+                    ):
+                        _reuse = None
                 except Exception:
                     _reuse = None
             if _reuse is None:
