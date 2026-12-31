@@ -330,6 +330,20 @@ def repair_control_surfaces(dry_run: bool = False) -> dict[str, Any]:
 
 
 @mcp.tool()
+def check_logic_health(timeout_s: float = 3.0) -> dict[str, Any]:
+    """Probe Logic Pro PID and AX responsiveness within a hard timeout (healthy, hung, or not_running)."""
+    from .health import check_logic_health as _check
+    return _check(timeout_s=timeout_s)
+
+
+@mcp.tool()
+def recover_logic_hang(confirm: bool = False, timeout_s: float = 3.0, relaunch: bool = True) -> dict[str, Any]:
+    """Safely recover a hung Logic Pro process (dry run unless confirm=True; never kills mcu_daemon or healthy Logic)."""
+    from .health import recover_logic_hang as _recover
+    return _recover(confirm=confirm, timeout_s=timeout_s, relaunch=relaunch)
+
+
+@mcp.tool()
 def recover_connections(auto_fix: bool = True) -> dict[str, Any]:
     """Start-cautiously preflight and safe auto-recovery for MCU daemon, control surfaces, and OSC."""
     from .mcu_daemon import recover_connections as _recover

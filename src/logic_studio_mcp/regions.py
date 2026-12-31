@@ -377,6 +377,8 @@ def list_tracks_and_regions() -> dict[str, Any]:
     except Exception as e:
         proj_info["error"] = str(e)
 
+    from .track_ids import assign_track_ids
+    assign_track_ids(tracks)
     return {
         "project": proj_info,
         "playhead": get_playhead(),
