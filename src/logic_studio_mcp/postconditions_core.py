@@ -416,13 +416,16 @@ def _check_insert_or_bypass(name: str, kw: dict[str, Any], result: dict[str, Any
             got = None
             if isinstance(slots, list):
                 if number is None and isinstance(requested, str) and requested.strip():
+                    req_base, req_occ = _parse_name_occurrence(requested)
                     candidates = []
                     for entry in slots:
                         if _generic_slot(entry):
                             _resolve_verification_slot(track, obs, entry)
-                        if _slot_names_match(requested, entry.get("name"), inspector=inspector):
+                        if _slot_names_match(req_base, entry.get("name"), inspector=inspector):
                             candidates.append(entry)
-                    if len(candidates) == 1:
+                    if req_occ is not None and req_occ <= len(candidates):
+                        hit = candidates[req_occ - 1]
+                    elif len(candidates) == 1:
                         hit = candidates[0]
                 if hit is None:
                     number = number if number is not None else _numeric_slot(result.get("slot"))
@@ -453,6 +456,17 @@ def _check_insert_or_bypass(name: str, kw: dict[str, Any], result: dict[str, Any
             time.sleep(0.25)
     assert last is not None
     return last
+
+
+def _parse_name_occurrence(raw: Any) -> tuple[str, int | None]:
+    if not isinstance(raw, str):
+        return "", None
+    s = raw.strip()
+    if "#" in s:
+        base, _, occ = s.rpartition("#")
+        if base.strip() and occ.strip().isdigit() and int(occ.strip()) >= 1:
+            return base.strip(), int(occ.strip())
+    return s, None
 
 
 def _removal_chain(track: str) -> dict[str, Any]:
@@ -487,7 +501,8 @@ def _check_remove_plugin(kw: dict[str, Any], before: dict[str, Any] | None, t0: 
             if 1 <= number <= len(previous):
                 idx = number - 1
         elif isinstance(target, str):
-            key = _plugin_key(target)
+            tgt_base, tgt_occ = _parse_name_occurrence(target)
+            key = _plugin_key(tgt_base)
             matches = [i for i, n in enumerate(previous) if n == key]
             inspector = before.get("removal_source") == "inspector_ax_slots"
             if not matches:
@@ -496,7 +511,10 @@ def _check_remove_plugin(kw: dict[str, Any], before: dict[str, Any] | None, t0: 
             if not matches and key:
                 matches = [i for i, n in enumerate(previous) if n not in generic and key in n]
             if matches:
-                idx = matches[0]
+                if tgt_occ is not None:
+                    idx = matches[tgt_occ - 1] if tgt_occ <= len(matches) else None
+                else:
+                    idx = matches[0]
 
     if isinstance(previous, list) and idx is not None:
         expected = previous[:idx] + previous[idx + 1:]

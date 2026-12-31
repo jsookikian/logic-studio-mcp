@@ -916,7 +916,7 @@ def _match_plugin_slot(
         if strict:
             desc = [f"{s['slot']}: {s['name']}" for s in exact]
             raise ValueError(
-                f"Ambiguous plugin name {slot_or_name!r}: matches multiple slots {desc}. Pass an explicit 1-based slot index."
+                f"Ambiguous plugin name {slot_or_name!r}: matches multiple slots {desc}. Pass Name#1 / Name#2 or an explicit 1-based slot index."
             )
         return exact[0]
     partial = [s for s in slots if q in s["name"].lower()]

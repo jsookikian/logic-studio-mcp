@@ -398,3 +398,18 @@ def c_restore_ui_state(ctx: Ctx) -> None:
     check(res.get("ok") is True, f"restore_ui_state failed: {res}")
     after_mixer = bool(((res.get("after") or {}).get("panes") or {}).get("Mixer"))
     check(after_mixer == was_mixer, f"Mixer not restored: before={was_mixer} after={after_mixer}")
+
+
+@case("check_logic_health", order=3)
+def case_check_logic_health(ctx: VerifyContext) -> None:
+    res = ctx.call("check_logic_health", timeout_s=3.0)
+    assert res.get("ok") is True and res.get("status") == "healthy", f"unexpected health: {res}"
+    assert isinstance(res.get("pid"), int) and res["pid"] > 0
+    ctx.evidence("health", {"status": res["status"], "pid": res["pid"], "ax_elapsed_ms": res.get("ax_elapsed_ms")})
+
+
+@case("recover_logic_hang", order=4, destructive=True)
+def case_recover_logic_hang(ctx: VerifyContext) -> None:
+    res = ctx.call("recover_logic_hang", confirm=False)
+    assert res.get("ok") is True and res.get("action") == "none", f"expected no-op on healthy Logic: {res}"
+    ctx.evidence("recover_dry", {"action": res.get("action"), "reason": res.get("reason")})
