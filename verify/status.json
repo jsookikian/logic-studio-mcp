@@ -835,11 +835,11 @@
       "reason": ""
     },
     "move_region": {
-      "status": "fail",
-      "live_verified": false,
-      "date": "2026-12-31T01:16:21-05:00",
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T03:51:30-05:00",
       "logic_version": "11.2.2",
-      "reason": "RuntimeError: Region Inspector Position field not found. Logic Pro 11.2.2 may not expose Position in the Region Inspector (it was added in a later version); this route is not yet live-verified."
+      "reason": ""
     },
     "move_track": {
       "status": "pass",
@@ -1605,11 +1605,11 @@
       "reason": "fixture 'midi_region' unavailable: RuntimeError: no MIDI region on 'LSMV Inst' after create_midi_region"
     },
     "trim_region": {
-      "status": "fail",
-      "live_verified": false,
-      "date": "2026-12-31T01:16:21-05:00",
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T03:51:30-05:00",
       "logic_version": "11.2.2",
-      "reason": "RuntimeError: Region Inspector Length field not found (not yet live-verified)."
+      "reason": ""
     },
     "unbind_key_command": {
       "status": "pass",
@@ -1662,5 +1662,5 @@
     }
   },
   "logic_version": "11.2.2",
-  "updated": "2026-12-31T03:45:32-05:00"
+  "updated": "2026-12-31T03:51:30-05:00"
 }

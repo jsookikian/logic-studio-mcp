@@ -545,7 +545,11 @@ def _position_controls(app: Any, label: str) -> list[Any]:
 def _read_position_field(app: Any, label: str) -> dict[str, Any] | None:
     ctls = _position_controls(app, label)
     if not ctls:
-        return None
+        col = 2 if label.lower() == "position" else 5
+        try:
+            return _event_list_read_position(col)
+        except Exception:
+            return None
     by_desc = {str(_attr(c, "AXDescription") or "").lower(): c for c in ctls}
     if "bar" in by_desc:
         vals = []
@@ -562,9 +566,8 @@ def _read_position_field(app: Any, label: str) -> dict[str, Any] | None:
 def _write_position_field(app: Any, label: str, bar: int, beat: int = 1, div: int = 1, tick: int = 1) -> bool:
     ctls = _position_controls(app, label)
     if not ctls:
-        raise RuntimeError(
-            f"Region Inspector {label} field not found. Logic Pro 11.2.2 may not expose {label} in the Region "
-            "Inspector (it was added in a later version); this route is not yet live-verified.")
+        col = 2 if label.lower() == "position" else 5
+        return _event_list_write_segments(col, (float(bar), float(beat), float(div), float(tick)))
     by_desc = {str(_attr(c, "AXDescription") or "").lower(): c for c in ctls}
     if "bar" in by_desc:
         for k, v in (("bar", bar), ("beat", beat), ("division", div), ("tick", tick)):
@@ -705,8 +708,7 @@ def move_region(
         result["position_field_before"] = before_field
         result["position_field_after"] = _read_position_field(app, "Position")
     if to_track is not None:
-        result["track_move"] = _drag_region_to_track(app, reg["track"], to_bar if to_bar is not None else reg["start_bar"],
-                                                     to_track)
+        result["track_move"] = _move_region_to_track_menu(reg["track"], to_track)
     time.sleep(0.3)
     target_bar = (to_bar + (to_beat - 1) / 4.0) if to_bar is not None else reg["start_bar"]
     dest_track = to_track or reg["track"]
@@ -806,7 +808,7 @@ def _write_length_field(app: Any, bars: int, beat: int = 1) -> bool:
     """Length is shown as bars beats div ticks; a length of N bars is 'N 0 0 0' in Logic's length display."""
     ctls = _position_controls(app, "Length")
     if not ctls:
-        raise RuntimeError("Region Inspector Length field not found (not yet live-verified).")
+        return _event_list_write_segments(5, (float(bars), float(max(0, beat - 1)), 0.0, 0.0))
     by_desc = {str(_attr(c, "AXDescription") or "").lower(): c for c in ctls}
     if "bar" in by_desc:
         for k, v in (("bar", bars), ("beat", beat - 1), ("division", 0), ("tick", 0)):
@@ -1382,3 +1384,134 @@ TOOLS = {
     "normalize_region_gain": normalize_region_gain,
     "strip_silence": strip_silence,
 }
+
+
+# ---------------------------------------------------------------------------
+# Event List (Region-level) pure-AX fallback for Logic 11.2.2 Position/Length
+# ---------------------------------------------------------------------------
+
+def _open_region_event_list() -> tuple[Any, Any, Any, bool]:
+    """Open Window > Open Event List, step up via Leave Folder to Region level, and return (b, ev_win, tbl, opened_here)."""
+    from . import project_ui as ui
+    b = ui.connect()
+    ev_win = next((w for w in b.windows() if "event list" in str(b.title(w) or "").lower()), None)
+    opened_here = False
+    if ev_win is None:
+        ui.press_menu(b, [["Window", "Open Event List"]])
+        deadline = time.monotonic() + 3.0
+        while time.monotonic() < deadline:
+            ev_win = next((w for w in b.windows() if "event list" in str(b.title(w) or "").lower()), None)
+            if ev_win is not None:
+                break
+            time.sleep(0.08)
+        if ev_win is None:
+            raise RuntimeError("Event List window did not open via Window > Open Event List")
+        opened_here = True
+    tbl = None
+    for _ in range(4):
+        nodes = ui.walk(b, ev_win, depth=8, budget=500)
+        tbl = next((n for n in nodes if b.role(n) == "AXTable"), tbl)
+        up = next(
+            (n for n in nodes if b.role(n) == "AXButton" and str(b.attr(n, "AXDescription") or "") == "Leave Folder"),
+            None,
+        )
+        if up is not None and b.attr(up, "AXEnabled") is not False:
+            b.perform(up, "AXPress")
+            time.sleep(0.18)
+            tbl = None
+        else:
+            break
+    if tbl is None:
+        nodes = ui.walk(b, ev_win, depth=8, budget=500)
+        tbl = next((n for n in nodes if b.role(n) == "AXTable"), None)
+    return b, ev_win, tbl, opened_here
+
+
+def _close_event_list(b: Any, ev_win: Any, opened_here: bool) -> None:
+    if not opened_here or ev_win is None:
+        return
+    try:
+        cb = b.attr(ev_win, "AXCloseButton")
+        if cb is not None:
+            b.perform(cb, "AXPress")
+            time.sleep(0.1)
+    except Exception:
+        pass
+
+
+def _event_list_selected_sliders(b: Any, ev_win: Any, tbl: Any, col_index: int) -> list[Any]:
+    """Return the 4 Segment AXSliders from the selected row's cell at col_index (2=Position, 5=Length)."""
+    from . import project_ui as ui
+    if tbl is None:
+        nodes = ui.walk(b, ev_win, depth=8, budget=500)
+        tbl = next((n for n in nodes if b.role(n) == "AXTable"), None)
+    if tbl is None:
+        return []
+    sel = list(b.attr(tbl, "AXSelectedRows") or [])
+    if not sel:
+        return []
+    cells = b.children(sel[0])
+    if col_index >= len(cells):
+        return []
+    return [x for x in ui.walk(b, cells[col_index], depth=3, budget=24) if b.role(x) == "AXSlider"]
+
+
+def _event_list_read_position(col_index: int) -> dict[str, Any] | None:
+    b, ev_win, tbl, opened_here = _open_region_event_list()
+    try:
+        sliders = _event_list_selected_sliders(b, ev_win, tbl, col_index)
+        if not sliders:
+            return None
+        vals: list[int] = []
+        for s in sliders[:4]:
+            v = b.attr(s, "AXValue")
+            vals.append(int(round(float(v))) if isinstance(v, (int, float)) else 0)
+        while len(vals) < 4:
+            vals.append(0)
+        pos = tuple(vals)
+        return {"position": list(pos), "bars": position_to_bars(pos), "controls": len(sliders), "source": "event_list"}
+    finally:
+        _close_event_list(b, ev_win, opened_here)
+
+
+def _event_list_write_segments(col_index: int, targets: tuple[float, float, float, float]) -> bool:
+    from . import global_tracks as gt
+    b, ev_win, tbl, opened_here = _open_region_event_list()
+    try:
+        sliders = _event_list_selected_sliders(b, ev_win, tbl, col_index)
+        if len(sliders) < 2:
+            raise RuntimeError(f"Event List selected region row did not expose sliders in column {col_index}")
+        for seg_idx, target in enumerate(targets[:len(sliders)]):
+            def _refetch(si: int = seg_idx) -> Any:
+                for _ in range(4):
+                    fresh = _event_list_selected_sliders(b, ev_win, tbl, col_index)
+                    if si < len(fresh):
+                        return fresh[si]
+                    time.sleep(0.05)
+                return None
+            for _attempt in range(2):
+                cur_el = _refetch()
+                if cur_el is None:
+                    break
+                cur_val = b.attr(cur_el, "AXValue")
+                if isinstance(cur_val, (int, float)) and abs(float(cur_val) - float(target)) <= 0.01:
+                    break
+                gt._set_slider_number(b, cur_el, float(target), tolerance=0.01, refetch=_refetch)
+                time.sleep(0.08)
+        time.sleep(0.15)
+        return True
+    finally:
+        _close_event_list(b, ev_win, opened_here)
+
+
+def _move_region_to_track_menu(src_track: str, to_track: str) -> dict[str, Any]:
+    """Move the currently selected region to another track via pure-AX Edit > Cut + select track + Edit > Paste at Original Position."""
+    from . import project_ui as ui, regions as trk
+    b = ui.connect()
+    ui.press_menu(b, [["Edit", "Cut"]])
+    time.sleep(0.25)
+    sel_res = trk.select_track(to_track)
+    time.sleep(0.25)
+    ui.press_menu(b, [["Edit", "Paste at Original Position"]])
+    time.sleep(0.3)
+    return {"method": "edit_cut_paste_original_position", "from": src_track, "to": to_track, "select_track": sel_res}

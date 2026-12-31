@@ -1,0 +1,3 @@
+- [x] Implement pure-AX Event List region-level Position/Length reader and writer in region_ops.py
+- [x] Wire _read_position_field, _write_position_field, and _write_length_field fallback in region_ops.py
+- [x] Live-verify move_region and trim_region on _lsm_verify_scratch.logicx
