@@ -713,12 +713,29 @@ def _selected_regions(app_el: Any) -> list[tuple[str, int, str]]:
     return sel
 
 
+def _in_tracks_area(app_el: Any) -> bool:
+    """Return True when Logic's actual focused element is inside the Tracks area."""
+    el = _attr(app_el, "AXFocusedUIElement")
+    for _ in range(12):
+        if el is None:
+            return False
+        if _attr(el, "AXRole") == "AXGroup" and (
+            str(_attr(el, "AXTitle") or "") == _L("Tracks")
+            or str(_attr(el, "AXDescription") or "") == _L("Tracks")
+        ):
+            return True
+        if _attr(el, "AXRole") == "AXWindow":
+            return False
+        el = _attr(el, "AXParent")
+    return False
+
+
 def _focus_tracks_area(app_el: Any) -> bool:
     """Ensure Logic's Tracks area has focus so Edit menu exposes Tracks commands (Split, Select, Copy, Join)."""
-    focused = _attr(app_el, "AXFocusedUIElement")
-    if focused is not None and str(_attr(focused, "AXTitle") or "") == _L("Tracks"):
+    if _in_tracks_area(app_el):
         return True
-    # Walk shallowly from the main Tracks window to find the Tracks AXGroup
+    # The outer Tracks group is not focusable: setting AXFocused on it returns success
+    # but leaves focus on the Mixer. Continue into nested Tracks groups and verify.
     for w in _children(app_el):
         if _attr(w, "AXRole") != "AXWindow" or _attr(w, "AXSubrole") != "AXStandardWindow":
             continue
@@ -730,8 +747,13 @@ def _focus_tracks_area(app_el: Any) -> bool:
                 or str(_attr(el, "AXDescription") or "") == _L("Tracks")
             ):
                 AS.AXUIElementSetAttributeValue(el, "AXFocused", True)
-                time.sleep(0.1)
-                return True
+                deadline = time.monotonic() + 0.1
+                while True:
+                    if _in_tracks_area(app_el):
+                        return True
+                    if time.monotonic() >= deadline:
+                        break
+                    time.sleep(0.01)
             if d < 5:
                 for ch in _children(el):
                     stack.append((ch, d + 1))
