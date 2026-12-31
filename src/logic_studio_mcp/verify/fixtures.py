@@ -64,7 +64,7 @@ def fx_region(ctx: Ctx) -> dict[str, Any]:
     a = ctx.track_a
     if obs.region_count(a) == 0:
         tone = ctx.fixtures.get("tone")
-        ctx.call("import_audio_file", path=tone, track_name=a, bar=1, beat=1, confirm=True)
+        ctx.call("import_audio_file", path=tone, track_name=a, bar=1, beat=1, confirm=True, sample_rate_mismatch="convert")
         time.sleep(0.5)
     n = obs.region_count(a)
     if n == 0:

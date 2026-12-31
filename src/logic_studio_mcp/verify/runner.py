@@ -1226,14 +1226,14 @@ def run(options: Any) -> tuple[int, dict[str, Any]]:
                 fixtures.update(r.pop("fixtures", {}) or {})
                 fixture_status.update(r.pop("fixture_status", {}) or {})
                 if len(logic_sel) > 5 and fixture_status.get("region", {}).get("ok") is False:
-                    report["cases"].append(r)
+                    results_by_tool[tool] = r
                     live_log.case_end(r)
                     report["aborted"] = f"region fixture failed (aborting early to avoid cascade): {fixture_status['region'].get('reason')}"
                     break
             else:
                 r = run_case_inproc(tool, case, tools, run_dir, scratch, fixtures, fixture_status, timeout, on_step=live_log.step)
                 if len(logic_sel) > 5 and fixture_status.get("region", {}).get("ok") is False:
-                    report["cases"].append(r)
+                    results_by_tool[tool] = r
                     live_log.case_end(r)
                     report["aborted"] = f"region fixture failed (aborting early to avoid cascade): {fixture_status['region'].get('reason')}"
                     break

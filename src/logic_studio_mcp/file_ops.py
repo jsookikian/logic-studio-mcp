@@ -1004,7 +1004,16 @@ def import_audio_file(path: str, track_name: str | None = None, bar: int | None 
             pass
     if not result["menu"].get("pressed"):
         raise RuntimeError(f"File > Import > Audio File... is disabled: {result['menu']}")
-    dlg = _wait_dialog(b)
+    dlg = _wait_dialog(b, timeout=3.5)
+    if dlg is None:
+        # Refocus Tracks area and retry File > Import > Audio File... once
+        try:
+            _focus_main_window(b.app, _get_main_window(b.app), focus_tracks_area=True)
+            b.sleep(0.25)
+            press_menu_bar_path(b, menu)
+            dlg = _wait_dialog(b, timeout=4.0)
+        except Exception:
+            dlg = None
     if dlg is None:
         raise RuntimeError("Import open panel did not appear")
     result["panel"] = choose_file_in_panel(b, dlg, Path(plan["file"]), [_L("Open"), _L("Import"), _L("Add"), _L("Choose")])

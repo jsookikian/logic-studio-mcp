@@ -145,7 +145,7 @@ def c_export_resume(ctx: Ctx) -> None:
             for r in (obs.track_regions(ctx.track_b) if hasattr(obs, "track_regions") else [])
         )
         if not has_bar1:
-            ctx.call("import_audio_file", path=tone_b, track_name=ctx.track_b, bar=1, beat=1, confirm=True)
+            ctx.call("import_audio_file", path=tone_b, track_name=ctx.track_b, bar=1, beat=1, confirm=True, sample_rate_mismatch="convert")
     plan = ctx.call("export_plan", tracks=[ctx.track_a, ctx.track_b], folder=str(d), range={"start_bar": 1, "end_bar": 3})
     pid = plan["plan_id"]
     dry = ctx.call("export_resume", plan_id=pid, confirm=False)

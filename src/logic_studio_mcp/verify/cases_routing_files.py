@@ -260,7 +260,7 @@ def c_import(ctx: Ctx) -> None:
     dry = ctx.call("import_audio_file", path=tone, track_name=b, bar=1, confirm=False)
     check(dry.get("dry_run") is True, "confirm=False was not a dry run")
     check(obs.region_count(b) == n0, "dry run imported audio")
-    res = ctx.call("import_audio_file", path=tone, track_name=b, bar=9, confirm=True)
+    res = ctx.call("import_audio_file", path=tone, track_name=b, bar=9, confirm=True, sample_rate_mismatch="convert")
     time.sleep(0.6)
     regs_after = obs.lane_regions().get(b) or []
     n1 = len(regs_after)
@@ -278,7 +278,7 @@ def c_import_files(ctx: Ctx) -> None:
     dry = ctx.call("import_audio_files", paths=[tone], track_name=b, bar=1, confirm=False)
     check(dry.get("dry_run") is True, "confirm=False was not a dry run")
     check(obs.region_count(b) == n0, "dry run imported audio")
-    res = ctx.call("import_audio_files", paths=[tone], track_name=b, bar=13, confirm=True)
+    res = ctx.call("import_audio_files", paths=[tone], track_name=b, bar=13, confirm=True, sample_rate_mismatch="convert")
     time.sleep(0.6)
     regs_after = obs.lane_regions().get(b) or []
     n1 = len(regs_after)
