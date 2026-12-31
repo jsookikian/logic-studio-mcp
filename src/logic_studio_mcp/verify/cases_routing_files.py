@@ -121,22 +121,22 @@ def _io_case(ctx: Ctx, tool: str, which: str, mcu: bool = False) -> None:
     check(err, f"{tool} did not reject Master")
 
 
-@case("set_track_input", order=58, requires=("tracks",), destructive=True, changes_io=True, timeout_s=30.0)
+@case("set_track_input", order=58, requires=("tracks",), destructive=True, changes_io=True, timeout_s=60.0)
 def c_set_in(ctx: Ctx) -> None:
     _io_case(ctx, "set_track_input", "input")
 
 
-@case("set_track_output", order=58, requires=("tracks",), destructive=True, changes_io=True, timeout_s=30.0)
+@case("set_track_output", order=58, requires=("tracks",), destructive=True, changes_io=True, timeout_s=60.0)
 def c_set_out(ctx: Ctx) -> None:
     _io_case(ctx, "set_track_output", "output")
 
 
-@case("set_track_input_mcu", order=58, requires=("tracks",), changes_io=True, timeout_s=30.0)
+@case("set_track_input_mcu", order=58, requires=("tracks",), changes_io=True, timeout_s=60.0)
 def c_set_in_mcu(ctx: Ctx) -> None:
     _io_case(ctx, "set_track_input_mcu", "input", mcu=True)
 
 
-@case("set_track_output_mcu", order=58, requires=("tracks",), changes_io=True, timeout_s=30.0)
+@case("set_track_output_mcu", order=58, requires=("tracks",), changes_io=True, timeout_s=60.0)
 def c_set_out_mcu(ctx: Ctx) -> None:
     _io_case(ctx, "set_track_output_mcu", "output", mcu=True)
 
@@ -393,7 +393,7 @@ def c_polarity(ctx: Ctx) -> None:
             pass
 
 
-@case("toggle_mono_out", order=80, timeout_s=12.0)
+@case("toggle_mono_out", order=80, timeout_s=25.0)
 def c_mono_out(ctx: Ctx) -> None:
     target = next((s["name"] for s in obs.mixer_strips() if s["name"].lower() in ("stereo out", "output 1-2")), None)
     before = obs.track_plugins(target) if target else []

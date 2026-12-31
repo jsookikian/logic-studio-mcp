@@ -1,0 +1,1652 @@
+{
+  "schema": 1,
+  "tools": {
+    "ab_reference": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "add_automation_points": {
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:33:11-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
+    },
+    "add_tempo_change": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "add_track_send": {
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:40:45-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
+    },
+    "analyze_mastering_assistant": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "analyze_mix": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "apply_session_cleanup": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "assign_tracks_to_group": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "audit_session": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "audit_session_audio": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "bank_channels": {
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:14:41-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
+    },
+    "batch_bounce": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "bind_default_key_commands": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "bind_key_command": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "bounce_regions_in_place": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "bounce_section": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "check_phase_alignment": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "close_midi_play_port": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "close_plugin_windows": {
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:14:41-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
+    },
+    "close_project": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "close_project_without_saving": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "copy_channel_strip_setting": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "copy_regions": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "create_audio_track": {
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:14:41-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
+    },
+    "create_aux_track": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "create_marker": {
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:14:41-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
+    },
+    "create_marker_at_playhead": {
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:14:41-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
+    },
+    "create_markers_from_map": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "create_midi_region": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "create_session_player_track": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "create_software_instrument_track": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "create_stack": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "create_template_from_project": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "create_track_stack": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "create_tracks": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "delete_all_track_automation": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "delete_automation_points": {
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:33:11-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
+    },
+    "delete_global_event": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "delete_marker": {
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:14:41-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
+    },
+    "delete_markers": {
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:33:11-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
+    },
+    "delete_regions": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "delete_track": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "delete_tracks": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "detect_tunes": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "doctor": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "duplicate_regions": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "duplicate_track": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "edit_marker": {
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:14:41-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
+    },
+    "explain_last_failure": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "export_all_tracks": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "export_plan": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "export_resume": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "export_run": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "export_selection_as_midi": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "extract_take_audio": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "extract_take_to_new_project": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "flatten_stack": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "flatten_track_stack": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "get_apollo_monitor_state": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "get_apollo_status": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "get_automation_mode": {
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:21:15-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
+    },
+    "get_channel_eq_band": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "get_cycle_recording": {
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:21:15-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
+    },
+    "get_global_tracks": {
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:21:15-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
+    },
+    "get_instrument_slot": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "get_key_signature": {
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:21:15-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
+    },
+    "get_mastering_assistant": {
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:21:15-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
+    },
+    "get_metronome_settings": {
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:21:15-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
+    },
+    "get_mixer_state": {
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:14:41-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
+    },
+    "get_monitoring_settings": {
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:21:15-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
+    },
+    "get_open_project": {
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:14:41-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
+    },
+    "get_playhead": {
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:14:41-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
+    },
+    "get_plugin_params": {
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:33:11-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
+    },
+    "get_project_settings": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "get_recent_logs": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "get_recording_settings": {
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:21:15-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
+    },
+    "get_region_inspector": {
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:14:41-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
+    },
+    "get_region_midi_params": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "get_routing_config": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "get_send_position": {
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:33:11-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
+    },
+    "get_session_player_params": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "get_smart_tempo": {
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:21:15-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
+    },
+    "get_tempo": {
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:21:15-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
+    },
+    "get_time_signature": {
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:21:15-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
+    },
+    "get_track_automation_mode": {
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:33:11-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
+    },
+    "get_track_group": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "get_track_io": {
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:21:15-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
+    },
+    "get_ui_state": {
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:14:41-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
+    },
+    "get_undo_status": {
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:14:41-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
+    },
+    "import_audio_file": {
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:21:15-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
+    },
+    "import_midi_file": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "insert_chromaglow": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "insert_instrument_plugin": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "insert_plugin": {
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:40:45-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
+    },
+    "inspect_session": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "join_regions": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "jump_to_marker": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "list_channel_strip_settings": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "list_hidden_tracks": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "list_key_command_bindings": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "list_library_patches": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "list_markers": {
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:14:41-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
+    },
+    "list_midi_ports": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "list_recent_projects": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "list_regions": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "list_session_player_styles": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "list_track_colors": {
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:14:41-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
+    },
+    "list_track_icons": {
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:14:41-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
+    },
+    "list_track_io_options": {
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:21:15-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
+    },
+    "list_track_plugins": {
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:33:11-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
+    },
+    "list_track_sends": {
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:14:41-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
+    },
+    "list_tracks_and_regions": {
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:14:41-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
+    },
+    "list_uad_dsp_usage": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "list_undo_history": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "load_channel_strip_setting": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "load_library_patch": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "mix_to_template": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "mono_check": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "move_region": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "move_track": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "new_empty_project": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "new_from_template": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "normalize_region_gain": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "offline_read_project": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "open_automation_event_list": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "open_midi_play_port": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "open_plugin": {
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:14:41-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
+    },
+    "open_project": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "open_recent_project": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "organize_session": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "osc_surface_status": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "paste_regions": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "plan_session_cleanup": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "play_midi_sequence": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "prepare_ui_state": {
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:14:41-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
+    },
+    "quantize_region": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "read_automation_points": {
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:33:11-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
+    },
+    "read_loudness_meter": {
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:21:15-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
+    },
+    "read_midi_file": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "read_region_notes": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "read_track_appearance": {
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:14:41-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
+    },
+    "recover_connections": {
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:14:41-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
+    },
+    "redo": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "reload_server": {
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:14:41-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
+    },
+    "remove_plugin": {
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:14:41-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
+    },
+    "remove_track_send": {
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:14:41-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
+    },
+    "rename_marker": {
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:14:41-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
+    },
+    "rename_track": {
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:14:41-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
+    },
+    "reorder_plugin": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "repair_control_surfaces": {
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:14:41-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
+    },
+    "restore_ui_state": {
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:14:41-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
+    },
+    "run_key_command": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "save_channel_strip_setting": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "save_copy_as": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "save_project": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "save_project_as": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "select_regions": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "select_track": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "select_tracks": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "send_midi": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "set_automation_mode": {
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:21:15-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
+    },
+    "set_autopunch": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "set_channel_eq_band": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "set_channel_format": {
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:14:41-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
+    },
+    "set_count_in": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "set_cycle_range": {
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:14:41-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
+    },
+    "set_cycle_recording": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "set_fader_db": {
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:14:41-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
+    },
+    "set_global_tracks": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "set_input_monitoring": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "set_key_signature": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "set_low_latency_mode": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "set_mastering_assistant": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "set_mastering_assistant_enabled": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "set_metronome": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "set_monitoring_settings": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "set_mute": {
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:14:41-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
+    },
+    "set_pan": {
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:14:41-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
+    },
+    "set_playhead": {
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:14:41-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
+    },
+    "set_plugin_param": {
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:40:45-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
+    },
+    "set_plugin_sidechain": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "set_polarity": {
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:33:11-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
+    },
+    "set_project_sample_rate": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "set_record_enable": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "set_region_delay": {
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:14:41-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
+    },
+    "set_region_fades": {
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:14:41-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
+    },
+    "set_region_gain": {
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:14:41-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
+    },
+    "set_region_loop": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "set_region_midi_params": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "set_region_mute": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "set_region_velocity": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "set_send_destination": {
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:33:11-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
+    },
+    "set_send_level": {
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:33:11-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
+    },
+    "set_send_position": {
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:40:45-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
+    },
+    "set_session_player_params": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "set_smart_tempo": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "set_solo": {
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:14:41-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
+    },
+    "set_stack_collapsed": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "set_tempo": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "set_time_signature": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "set_track_automation_mode": {
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:33:11-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
+    },
+    "set_track_color": {
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:14:41-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
+    },
+    "set_track_freeze": {
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:14:41-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
+    },
+    "set_track_group": {
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:14:41-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
+    },
+    "set_track_hidden": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "set_track_icon": {
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:14:41-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
+    },
+    "set_track_input": {
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:40:45-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
+    },
+    "set_track_input_mcu": {
+      "status": "fail",
+      "live_verified": false,
+      "date": "2026-12-31T00:21:15-05:00",
+      "logic_version": "11.2.2",
+      "reason": "timed out after 30.0s"
+    },
+    "set_track_output": {
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:40:45-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
+    },
+    "set_track_output_mcu": {
+      "status": "fail",
+      "live_verified": false,
+      "date": "2026-12-31T00:21:15-05:00",
+      "logic_version": "11.2.2",
+      "reason": "timed out after 30.0s"
+    },
+    "set_track_power": {
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:14:41-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
+    },
+    "setup_osc_surface": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "show_automation_lane": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "split_at_playhead": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "split_region_at_bar": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "split_stems": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "strip_silence": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "suggest_native_swap": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "support_bundle": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "teardown_osc_surface": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "toggle_mono_out": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "toggle_plugin_bypass": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "toggle_region_mute": {
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:14:41-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
+    },
+    "toggle_send_bypass": {
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:14:41-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
+    },
+    "track_mapping": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "transport": {
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:14:41-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
+    },
+    "transpose_region": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "trim_region": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "unbind_key_command": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "undo": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "undo_session_cleanup": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "write_fader_ride": {
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T00:33:11-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
+    },
+    "write_midi_file": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "write_plugin_param_ride": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    },
+    "write_send_ride": {
+      "status": "not_run",
+      "live_verified": false,
+      "date": null,
+      "logic_version": null,
+      "reason": "not run yet"
+    }
+  },
+  "logic_version": "11.2.2",
+  "updated": "2026-12-31T00:40:45-05:00"
+}

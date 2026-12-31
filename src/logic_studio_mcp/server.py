@@ -177,8 +177,22 @@ def set_fader_db(channel: int | None = None, db: float = 0.0, track_name: str | 
 
 
 @mcp.tool()
-def set_pan(channel: int, pan: int, track_name: str | None = None) -> dict[str, Any]:
-    """Set pan (-64..+63) for channel 1..8. MCU primary, Inspector AX fallback."""
+def set_pan(channel: int | None = None, pan: int = 0, track_name: str | None = None) -> dict[str, Any]:
+    """Set pan (-64..+63) for channel 1..8 (Master is read-only). MCU primary, Inspector AX fallback.
+
+    `channel` may be omitted when `track_name` is given; the named track is then set through the Inspector.
+    """
+    if track_name is not None and track_name.strip().lower() == "master":
+        raise ValueError("Master channel is strictly read-only")
+    if channel is None:
+        if not track_name or not track_name.strip():
+            raise ValueError("set_pan needs track_name, or channel with an optional track_name")
+        from .routing import set_inspector_pan
+        out = set_inspector_pan(track_name, pan)
+        out["route"] = "inspector_ax"
+        return out
+    if channel == 9:
+        raise ValueError("Master channel is strictly read-only")
     fb = _inspector_fallback_enabled()
     if fb and track_name and not _mcu_channel_matches(channel, track_name):
         from .routing import set_inspector_pan
@@ -208,8 +222,22 @@ def set_pan(channel: int, pan: int, track_name: str | None = None) -> dict[str, 
 
 
 @mcp.tool()
-def set_mute(channel: int, mute: bool, track_name: str | None = None) -> dict[str, Any]:
-    """Set mute state (true/false) for channel 1..8. MCU primary, Inspector AX fallback."""
+def set_mute(channel: int | None = None, mute: bool = True, track_name: str | None = None) -> dict[str, Any]:
+    """Set mute state (true/false) for channel 1..8 (Master is read-only). MCU primary, Inspector AX fallback.
+
+    `channel` may be omitted when `track_name` is given; the named track is then set through the Inspector.
+    """
+    if track_name is not None and track_name.strip().lower() == "master":
+        raise ValueError("Master channel is strictly read-only")
+    if channel is None:
+        if not track_name or not track_name.strip():
+            raise ValueError("set_mute needs track_name, or channel with an optional track_name")
+        from .routing import set_inspector_mute
+        out = set_inspector_mute(track_name, mute)
+        out["route"] = "inspector_ax"
+        return out
+    if channel == 9:
+        raise ValueError("Master channel is strictly read-only")
     fb = _inspector_fallback_enabled()
     if fb and track_name and not _mcu_channel_matches(channel, track_name):
         from .routing import set_inspector_mute
@@ -239,8 +267,22 @@ def set_mute(channel: int, mute: bool, track_name: str | None = None) -> dict[st
 
 
 @mcp.tool()
-def set_solo(channel: int, solo: bool, track_name: str | None = None) -> dict[str, Any]:
-    """Set solo state (true/false) for channel 1..8. MCU primary, Inspector AX fallback."""
+def set_solo(channel: int | None = None, solo: bool = True, track_name: str | None = None) -> dict[str, Any]:
+    """Set solo state (true/false) for channel 1..8 (Master is read-only). MCU primary, Inspector AX fallback.
+
+    `channel` may be omitted when `track_name` is given; the named track is then set through the Inspector.
+    """
+    if track_name is not None and track_name.strip().lower() == "master":
+        raise ValueError("Master channel is strictly read-only")
+    if channel is None:
+        if not track_name or not track_name.strip():
+            raise ValueError("set_solo needs track_name, or channel with an optional track_name")
+        from .routing import set_inspector_solo
+        out = set_inspector_solo(track_name, solo)
+        out["route"] = "inspector_ax"
+        return out
+    if channel == 9:
+        raise ValueError("Master channel is strictly read-only")
     fb = _inspector_fallback_enabled()
     if fb and track_name and not _mcu_channel_matches(channel, track_name):
         from .routing import set_inspector_solo
