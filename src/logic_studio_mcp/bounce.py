@@ -473,15 +473,16 @@ def bounce_section(
             raise RuntimeError("Bounce button not found in Save panel")
         _press(bounce_btn)
 
-        # Wait for save panel & progress dialog to close
+        # Wait for the bounced file to appear and stop growing. While Logic renders, Accessibility
+        # queries stall for about 1 s each, so polling the file avoids that cost. Then confirm the
+        # progress dialog has closed.
         deadline = time.time() + timeout_s
-        time.sleep(0.3)
+        bounced_file = _wait_for_new_bounce(watch_dirs, before_snap, filename_stem, ext, timeout_s=max(10.0, deadline - time.time()))
+        time.sleep(0.1)
         while time.time() < deadline:
             if _find_save_panel(app_el) is None and _find_progress_window(app_el) is None:
                 break
             time.sleep(0.2)
-
-        bounced_file = _wait_for_new_bounce(watch_dirs, before_snap, filename_stem, ext, timeout_s=max(10.0, deadline - time.time()))
 
         final_path = bounced_file
         if dest_path is not None and dest_path.resolve() != bounced_file.resolve():

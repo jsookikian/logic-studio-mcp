@@ -303,6 +303,9 @@ def _load_user_overrides() -> dict[str, dict[str, str]]:
 
 
 _USER_OVERRIDES = _load_user_overrides()
+# Logic UI language does not change while it runs; re-detecting reads the menu bar,
+# which stalls for about 2 s while Logic renders a bounce.
+_CACHE_TTL_S = 600.0
 
 
 def entries() -> dict[str, dict[str, str]]:
@@ -377,7 +380,7 @@ def detect(refresh: bool = False) -> dict[str, Any]:
     now = time.monotonic()
     with _LOCK:
         if (not refresh and _cache["info"] is not None and _cache["env"] == env
-                and now - _cache["time"] < 10.0):
+                and now - _cache["time"] < _CACHE_TTL_S):
             return dict(_cache["info"])
         info = {"locale": "en", "source": "default"}
         if env:

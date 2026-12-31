@@ -39,6 +39,7 @@ class Preconditions:
     panes: Mapping[str, bool] | None = None
     automation_view: bool | None = None
     preserve_windows: bool = True
+    keep_plugin_windows: bool = False
     mcu_mixer_view: bool = False
     settle_s: float = 0.0
 
@@ -328,7 +329,8 @@ def ensure_preconditions(spec: Preconditions) -> Iterator[dict[str, Any]]:
     changed_selection = False
     info: dict[str, Any] = {"changed": {}}
 
-    win_cm = ui.preserve_ui_windows(app, settle_s=spec.settle_s) if spec.preserve_windows else None
+    win_cm = (ui.preserve_ui_windows(app, settle_s=spec.settle_s, keep_plugin_windows=spec.keep_plugin_windows)
+              if spec.preserve_windows else None)
     if win_cm is not None:
         win_cm.__enter__()
 

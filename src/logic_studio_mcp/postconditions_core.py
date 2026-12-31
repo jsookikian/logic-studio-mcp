@@ -455,6 +455,80 @@ def _check_insert_or_bypass(name: str, kw: dict[str, Any], result: dict[str, Any
     return last
 
 
+def _removal_chain(track: str) -> dict[str, Any]:
+    obs = _fresh_verification_slots(track)
+    slots = obs.get("slots")
+    if not isinstance(slots, list):
+        return {"source": obs.get("source"), "names": None}
+    names = []
+    for entry in slots:
+        if _generic_slot(entry):
+            try:
+                _resolve_verification_slot(track, obs, entry)
+            except Exception:
+                entry["name"] = ""
+        names.append(_plugin_key(entry.get("name")))
+    return {"source": obs.get("source"), "names": names}
+
+
+def _check_remove_plugin(kw: dict[str, Any], before: dict[str, Any] | None, t0: float) -> dict[str, Any]:
+    track = kw.get("track_name") or kw.get("track")
+    before = before or {}
+    previous = before.get("removal_names", before.get("names"))
+    count = before.get("count")
+    expected: Any = f"{count - 1} slots" if isinstance(count, int) else "one fewer slot"
+    target = kw.get("slot_or_name")
+    idx: int | None = None
+    generic = ("audio plug-in", "audio plugin", "")
+
+    if isinstance(previous, list):
+        number = _numeric_slot(target)
+        if number is not None:
+            if 1 <= number <= len(previous):
+                idx = number - 1
+        elif isinstance(target, str):
+            key = _plugin_key(target)
+            matches = [i for i, n in enumerate(previous) if n == key]
+            inspector = before.get("removal_source") == "inspector_ax_slots"
+            if not matches:
+                matches = [i for i, n in enumerate(previous)
+                           if n not in generic and _slot_names_match(key, n, inspector=inspector)]
+            if not matches and key:
+                matches = [i for i, n in enumerate(previous) if n not in generic and key in n]
+            if matches:
+                idx = matches[0]
+
+    if isinstance(previous, list) and idx is not None:
+        expected = previous[:idx] + previous[idx + 1:]
+
+    last = None
+    for attempt in range(3):
+        obs = _removal_chain(track) if track else {"source": None, "names": None}
+        current = obs.get("names")
+        observed = (isinstance(previous, list) and isinstance(current, list)
+                    and idx is not None and not any(n in generic for n in previous)
+                    and not any(n in generic for n in current))
+        match = False
+        if observed:
+            wanted = expected
+            if len(current) == len(wanted):
+                mixed = before.get("removal_source") != obs.get("source")
+                match = all(
+                    a == b or (mixed and (
+                        (obs.get("source") == "inspector_ax_slots" and _slot_names_match(a, b, inspector=True))
+                        or (before.get("removal_source") == "inspector_ax_slots" and _slot_names_match(b, a, inspector=True))
+                    ))
+                    for a, b in zip(wanted, current)
+                )
+        last = _verdict("remove_plugin", expected, current, obs.get("source"), bool(observed), bool(match), t0)
+        if match or not track or not isinstance(previous, list):
+            break
+        if attempt < 2:
+            time.sleep(0.25)
+    assert last is not None
+    return last
+
+
 def check(name: str, kw: dict[str, Any], result: Any, before: dict[str, Any] | None = None) -> dict[str, Any] | None:
     if name not in CORE_MIXING_WRITES or not isinstance(result, dict):
         return None
@@ -542,7 +616,7 @@ def check(name: str, kw: dict[str, Any], result: Any, before: dict[str, Any] | N
             if wins and track:
                 w = wins[0]
                 meta = P._plugin_window_meta(w)
-                if _norm(meta.get("window_title")) == _norm(track) or len(wins) == 1:
+                if _norm(meta.get("window_title")) == _norm(track):
                     rows = P._parse_controls_rows(w)
                     hit = next((r for r in rows if _norm(r.get("name")) == _norm(kw.get("param_name"))), None)
                     if hit is not None:
@@ -575,6 +649,8 @@ def check(name: str, kw: dict[str, Any], result: Any, before: dict[str, Any] | N
 
     if name in ("insert_plugin", "toggle_plugin_bypass"):
         return _check_insert_or_bypass(name, kw, result, before, t0)
+    if name == "remove_plugin":
+        return _check_remove_plugin(kw, before, t0)
 
     if name in ("insert_plugin", "remove_plugin", "toggle_plugin_bypass"):
         obs = read_plugins(track) if track else {"source": None}
@@ -951,6 +1027,15 @@ def snapshot_before(name: str, kw: dict[str, Any]) -> dict[str, Any] | None:
             if not isinstance(slots, list):
                 return None
             snap: dict[str, Any] = {"count": len(slots), "names": [_plugin_key(s.get("name")) for s in slots]}
+            if name == "remove_plugin":
+                fresh = _removal_chain(track)
+                if isinstance(fresh.get("names"), list):
+                    snap["count"] = len(fresh["names"])
+                    snap["removal_names"] = fresh["names"]
+                    snap["removal_source"] = fresh.get("source")
+                else:
+                    snap["removal_names"] = None
+                return snap
             if name in ("insert_plugin", "toggle_plugin_bypass"):
                 needs_toggle_state = name == "toggle_plugin_bypass" and kw.get("bypassed") is None
                 if not needs_toggle_state:
@@ -1044,6 +1129,25 @@ def apply(name: str, kw: dict[str, Any], result: Any, before: dict[str, Any] | N
     except Exception as exc:
         pc = {"status": "unverified", "verified": None, "name": name, "source": "contract_error",
               "expected": None, "actual": f"{type(exc).__name__}: {exc}", "fresh_read": True}
+    if name == "insert_plugin":
+        try:
+            from .uad_state import is_uad_name, lookup
+            pname = kw.get("plugin_name")
+            if is_uad_name(pname) and isinstance(result, dict):
+                hit = lookup(pname)
+                result = dict(result)
+                if hit is None:
+                    result["uad_state"] = {"known": False}
+                elif "ambiguous" in hit:
+                    result["uad_state"] = {"known": False, "candidates": hit["ambiguous"]}
+                else:
+                    result["uad_state"] = {"known": True, "catalog_name": hit.get("name"),
+                                           "authorized": hit.get("authorized"), "status": hit.get("status")}
+                    if hit.get("authorized") is False:
+                        result["uad_warning"] = (f"{hit.get('name')} is not authorized ({hit.get('status')}); "
+                                                 "a demo UAD plug-in can pass audio through unprocessed.")
+        except Exception:
+            pass
     if pc is None:
         return result
     out = dict(result)

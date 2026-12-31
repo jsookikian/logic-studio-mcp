@@ -784,27 +784,131 @@ def read_mixer_slot_details(track_name: str, slot: int) -> dict[str, Any]:
                     _switch_to_controls_view(w)
 
 
+def _osc_insert_names(track_name: str, count: int) -> list[str] | None:
+    """Insert names from the TouchOSC surface, which labels generic Mixer slots. None if unavailable or mismatched."""
+    ctrl = _osc_controller_or_none()
+    if ctrl is None:
+        return None
+    try:
+        res = ctrl.list_inserts(track_name)
+    except Exception:
+        return None
+    if getattr(res, "status", None) != "confirmed":
+        return None
+    inserts = (res.data or {}).get("plugins") or []
+    if len(inserts) != count:
+        return None
+    by_slot = {int(i.get("slot")): str(i.get("name") or "") for i in inserts if i.get("slot") is not None}
+    names = [by_slot.get(n, "") for n in range(1, count + 1)]
+    if any(not n or _generic_plugin_label(n) for n in names):
+        return None
+    return names
+
+
+_OSC_NAME_CACHE: dict[str, tuple[float, tuple, list[str]]] = {}
+_OSC_NAME_CACHE_TTL_S = 120.0
+
+
+def _slot_signature(slots: list[dict[str, Any]]) -> tuple:
+    return tuple((s.get("slot"), bool(s.get("bypassed"))) for s in slots)
+
+
+def invalidate_osc_name_cache() -> None:
+    _OSC_NAME_CACHE.clear()
+
+
 def _strip_slots_for_lookup(strip: Any, track_name: str, slot_or_name: str | int) -> list[dict[str, Any]]:
-    """Insert slots for matching. Numeric slots keep Mixer labels; names resolve generic 'audio plug-in' labels."""
+    """Insert slots for matching. Numeric slots keep Mixer labels; names resolve generic 'audio plug-in' labels.
+
+    Generic labels are resolved from TouchOSC insert names when available, which avoids opening each
+    slot's plugin window (about 1 s per slot). Window resolution remains the fallback.
+    """
     slots = _get_strip_plugins(strip)
     numeric = isinstance(slot_or_name, int) or (isinstance(slot_or_name, str) and str(slot_or_name).strip().isdigit())
     if not numeric:
+        if any(_generic_plugin_label(s.get("name")) for s in slots):
+            key = str(track_name).lower()
+            sig = _slot_signature(slots)
+            hit = _OSC_NAME_CACHE.get(key)
+            if hit is not None and hit[1] == sig and time.monotonic() - hit[0] < _OSC_NAME_CACHE_TTL_S:
+                for sl, n in zip(slots, hit[2]):
+                    if _generic_plugin_label(sl.get("name")):
+                        sl["name"] = n
+                        sl["name_source"] = "osc_inserts_cached"
+                return slots
+            # An open plugin window can stop TouchOSC from proving the selected track
+            # ("Could not prove track ... on TouchOSC surface"), and the failed attempt costs ~4.5 s.
+            # Close plugin windows first (about 0.2 s) so the OSC lookup succeeds.
+            try:
+                _, app_el = _get_logic_app(activate=False)
+                if _get_plugin_windows(app_el):
+                    close_plugin_windows()
+                    time.sleep(0.1)
+            except Exception:
+                pass
+            names = _osc_insert_names(track_name, len(slots))
+            if names is not None:
+                _OSC_NAME_CACHE[key] = (time.monotonic(), sig, list(names))
+                for s, n in zip(slots, names):
+                    if _generic_plugin_label(s.get("name")):
+                        s["name"] = n
+                        s["name_source"] = "osc_inserts"
         resolve_generic_strip_plugin_names(track_name, strip, slots)
     return slots
+
+
+def _slot_listing(slots: list[dict[str, Any]], track_name: str | None) -> str:
+    """'slot: name' listing for error messages, with generic Mixer labels replaced by cached OSC names."""
+    names = [str(s.get("name")) for s in slots]
+    if track_name and any(_generic_plugin_label(n) for n in names):
+        hit = _OSC_NAME_CACHE.get(str(track_name).lower())
+        if hit is not None and len(hit[2]) == len(slots):
+            names = [c if _generic_plugin_label(n) else n for n, c in zip(names, hit[2])]
+        else:
+            try:
+                osc = _osc_insert_names(track_name, len(slots))
+            except Exception:
+                osc = None
+            if osc is not None:
+                _OSC_NAME_CACHE[str(track_name).lower()] = (time.monotonic(), _slot_signature(slots), list(osc))
+                names = [c if _generic_plugin_label(n) else n for n, c in zip(names, osc)]
+    return ", ".join(f"{s['slot']}: {n}" for s, n in zip(slots, names))
 
 
 def _match_plugin_slot(
     slots: list[dict[str, Any]],
     slot_or_name: str | int,
     strict: bool = False,
+    track_name: str | None = None,
 ) -> dict[str, Any]:
     if isinstance(slot_or_name, int) or (isinstance(slot_or_name, str) and slot_or_name.strip().isdigit()):
         idx = int(slot_or_name)
         for s in slots:
             if s["slot"] == idx:
                 return s
-        raise ValueError(f"Plugin slot {idx} not found (track has {len(slots)} active Audio FX inserts)")
+        avail = _slot_listing(slots, track_name)
+        raise ValueError(
+            f"Plugin slot {idx} not found (track has {len(slots)} active Audio FX inserts). "
+            f"Slot numbers shift after a plugin is removed or inserted; address the plugin by name instead. "
+            f"Current inserts: {avail}"
+        )
     q = str(slot_or_name).strip().lower()
+    occurrence: int | None = None
+    if "#" in q:
+        base, _, occ = q.rpartition("#")
+        if base.strip() and occ.strip().isdigit() and int(occ.strip()) >= 1:
+            q = base.strip().lower()
+            occurrence = int(occ.strip())
+    if occurrence is not None:
+        exact = [s for s in slots if s["name"].lower() == q]
+        matches = exact or [s for s in slots if q in s["name"].lower()]
+        if occurrence <= len(matches):
+            return matches[occurrence - 1]
+        avail = _slot_listing(slots, track_name)
+        raise ValueError(
+            f"Plugin {slot_or_name!r} not found: occurrence {occurrence} requested but {len(matches)} match. "
+            f"Current inserts: {avail}"
+        )
     exact = [s for s in slots if s["name"].lower() == q]
     if len(exact) == 1:
         return exact[0]
@@ -826,7 +930,10 @@ def _match_plugin_slot(
             )
         return partial[0]
     avail = [f"{s['slot']}: {s['name']}" for s in slots]
-    raise ValueError(f"Plugin {slot_or_name!r} not found. Available inserts: {avail}")
+    raise ValueError(
+        f"Plugin {slot_or_name!r} not found. Available inserts: {avail}. "
+        "Use a name from this list, optionally with an occurrence such as 'Channel EQ#2'."
+    )
 
 
 def _is_plugin_window(win: Any) -> bool:
@@ -1011,8 +1118,9 @@ def _match_open_plugin_window(p_wins: list[Any], matched_track: str, target_plug
                 v = str(_attr(ch, a) or "").strip().lower()
                 if want_tok and (want_tok in v or want_full in v):
                     return w
-    if len(track_matches) == 1:
-        return track_matches[0]
+    # Do not fall back to "the only open window on this track": a different plugin on the same
+    # track would be reused and read or edited as if it were the requested one
+    # (seen live: get_plugin_params Bass 'Channel EQ#3' returned the open UAD Pultec window).
     return None
 
 
@@ -1052,7 +1160,17 @@ def list_track_plugins(track_name: str) -> dict[str, Any]:
             },
         )
 
-    return dispatch_route("plugin.list", {"osc": _via_osc, "ax_mixer": _via_ax}).data
+    result = dispatch_route("plugin.list", {"osc": _via_osc, "ax_mixer": _via_ax}).data
+    try:
+        from .uad_state import annotate
+        if isinstance(result, dict) and isinstance(result.get("plugins"), list):
+            annotate(result["plugins"])
+            warns = [f"slot {p.get('slot')}: {p['uad_warning']}" for p in result["plugins"] if isinstance(p, dict) and p.get("uad_warning")]
+            if warns:
+                result["uad_warnings"] = warns
+    except Exception:
+        pass
+    return result
 
 
 def open_plugin(track_name: str, slot_or_name: str | int, controls_view: bool = True) -> dict[str, Any]:
@@ -1064,7 +1182,7 @@ def open_plugin(track_name: str, slot_or_name: str | int, controls_view: bool = 
     _, app_el = _get_logic_app(activate=True)
     strip, matched = _find_channel_strip(app_el, track_name)
     slots = _strip_slots_for_lookup(strip, matched, slot_or_name)
-    target = _match_plugin_slot(slots, slot_or_name)
+    target = _match_plugin_slot(slots, slot_or_name, track_name=matched)
 
     existing = _match_open_plugin_window(_get_plugin_windows(app_el), matched, target["name"])
     if existing is not None:
@@ -1124,7 +1242,7 @@ def open_plugin(track_name: str, slot_or_name: str | int, controls_view: bool = 
     }
 
 
-@with_preconditions(Preconditions(transport_stopped=True, focus_main_window=True, panes={'Mixer': True}, preserve_windows=True, settle_s=0.15))
+@with_preconditions(Preconditions(transport_stopped=True, focus_main_window=True, panes={'Mixer': True}, preserve_windows=True, settle_s=0.15, keep_plugin_windows=True))
 def get_plugin_params(track_name: str | None = None, slot_or_name: str | int | None = None) -> dict[str, Any]:
     """Read all exposed parameters of a plugin (uses TouchOSC silently when connected, else Controls view AX)."""
     from .routes import RouteResult, dispatch_route
@@ -1146,7 +1264,7 @@ def get_plugin_params(track_name: str | None = None, slot_or_name: str | int | N
             if _wins0:
                 try:
                     _strip0, _matched0 = _find_channel_strip(_app0, track_name)
-                    _tgt0 = _match_plugin_slot(_strip_slots_for_lookup(_strip0, _matched0, slot_or_name), slot_or_name)
+                    _tgt0 = _match_plugin_slot(_strip_slots_for_lookup(_strip0, _matched0, slot_or_name), slot_or_name, track_name=_matched0)
                     _reuse = _match_open_plugin_window(_wins0, _matched0, _tgt0["name"])
                 except Exception:
                     _reuse = None
@@ -1248,7 +1366,7 @@ def _press_menu_item(item: Any) -> None:
             _quartz_click(r[0] + r[2] * 0.5, r[1] + r[3] * 0.5)
 
 
-@with_preconditions(Preconditions(transport_stopped=True, focus_main_window=True, panes={'Mixer': True}, preserve_windows=True, settle_s=0.15))
+@with_preconditions(Preconditions(transport_stopped=True, focus_main_window=True, panes={'Mixer': True}, preserve_windows=True, settle_s=0.15, keep_plugin_windows=True))
 def set_plugin_param(
     param_name: str,
     value: str | float | bool | None = None,
@@ -1485,7 +1603,7 @@ def _toggle_plugin_bypass_ax(
     _, app_el = _get_logic_app(activate=True)
     strip, matched = _find_channel_strip(app_el, track_name, strict=True)
     slots = _strip_slots_for_lookup(strip, matched, slot_or_name)
-    target = _match_plugin_slot(slots, slot_or_name, strict=True)
+    target = _match_plugin_slot(slots, slot_or_name, strict=True, track_name=matched)
 
     before_chain = {s["slot"]: bool(s["bypassed"]) for s in slots}
     close_plugin_windows()
@@ -1978,6 +2096,7 @@ def insert_plugin(
     Quartz click / Inspector fallback) verified by re-counting plugin groups, with MCU V-Pot fallback
     for stock plugins.
     """
+    invalidate_osc_name_cache()
     if track_name.strip().lower() == "master":
         raise ValueError("Master is strictly read-only")
 
@@ -2076,10 +2195,10 @@ def _remove_plugin_via_ax(track_name: str, slot_or_name: str | int) -> dict[str,
     before_slots = _get_strip_plugins(strip)
     before = [{"slot": s["slot"], "name": s["name"], "bypassed": s["bypassed"]} for s in before_slots]
     if not before_slots:
-        return {"track": matched, "removed_target": slot_or_name, "before": before, "after": before, "removed": False, "verified": False, "method": "ax_mixer_menu", "error": f"No plugins on {matched}"}
+        return {"track": matched, "removed_target": slot_or_name, "before": before, "after": before, "removed": False, "verified": False, "method": "ax_mixer_menu", "error": f"No plugins on {matched}", "not_found": True}
     if not (isinstance(slot_or_name, int) or (isinstance(slot_or_name, str) and str(slot_or_name).strip().isdigit())):
         resolve_generic_strip_plugin_names(matched, strip, before_slots)
-    target = _match_plugin_slot(before_slots, slot_or_name, strict=True)
+    target = _match_plugin_slot(before_slots, slot_or_name, strict=True, track_name=matched)
     grp = target["_group"]
     list_btn = next((k for k in _children(grp) if _attr(k, "AXRole") == "AXButton" and _attr(k, "AXDescription") == _L("list")), None)
     if list_btn is None:
@@ -2121,14 +2240,23 @@ def _remove_plugin_via_ax(track_name: str, slot_or_name: str | int) -> dict[str,
 @with_preconditions(Preconditions(transport_stopped=True, focus_main_window=True, panes={'Mixer': True}, preserve_windows=True, settle_s=0.15))
 def remove_plugin(track_name: str, slot_or_name: str | int) -> dict:
     """Remove a plugin via pure AX slot menu ('No Plug-in'), with MCU Plug-In channel view fallback."""
+    invalidate_osc_name_cache()
     if track_name.strip().lower() == "master":
         raise ValueError("Master is strictly read-only")
+    ax_error: Exception | None = None
+    ax_res: dict | None = None
     try:
         ax_res = _remove_plugin_via_ax(track_name, slot_or_name)
         if ax_res.get("verified"):
             return ax_res
-    except Exception:
-        pass
+    except Exception as exc:
+        ax_error = exc
+    if isinstance(ax_res, dict) and ax_res.get("not_found"):
+        raise ValueError(f"No plugins on {ax_res.get('track')}; nothing to remove.")
+    if isinstance(ax_error, ValueError) and ("not found" in str(ax_error) or "No plugins" in str(ax_error)):
+        # The slot or name does not exist (for example after slot numbers shifted). Do not fall back
+        # to the MCU route, which banks channels and reports an unrelated error.
+        raise ax_error
     from .routing import _locate_mcu_channel
     before = inspector_track_plugins(track_name) or []
     own = False
@@ -2235,6 +2363,8 @@ def _eq_row_name(band: str, parameter: str) -> str:
         suffix = "Q-Factor"
     elif p in ("gain", "db"):
         suffix = "Gain"
+    elif p == "slope" and b in ("Low Cut", "High Cut"):
+        suffix = "Slope"
     else:
         raise ValueError(f"Unsupported Channel EQ parameter {parameter!r}")
     return f"{b} {suffix}"
@@ -2507,6 +2637,117 @@ def _eq_ax_result(track, band, parameter, row_name, before_disp, before_raw, aft
         "route": "ax_controls",
     }
 
+_SLOPE_ORDERS = {"6": 0, "12": 1, "18": 2, "24": 3, "36": 4, "48": 5}
+
+
+def _switch_plugin_view(win: Any, item_title: str) -> None:
+    meta = _plugin_window_meta(win)
+    vb = meta.get("_view_btn")
+    if vb is None:
+        raise RuntimeError("Plugin window has no view menu")
+    _press(vb)
+    deadline = time.monotonic() + 1.5
+    while time.monotonic() < deadline:
+        menus = [c for c in _children(vb) if _attr(c, "AXRole") == "AXMenu"]
+        if menus:
+            for mi in _children(menus[0]):
+                if (_attr(mi, "AXTitle") or "") == item_title:
+                    _press(mi)
+                    time.sleep(0.4)
+                    return
+        time.sleep(0.08)
+    _close_open_menus(_get_logic_app(activate=False)[1])
+    raise RuntimeError(f"View menu item {item_title!r} not found")
+
+
+def _find_desc(el: Any, role: str, desc: str, depth: int = 0) -> Any | None:
+    for c in _children(el):
+        if _attr(c, "AXRole") == role and _attr(c, "AXDescription") == desc:
+            return c
+        if depth < 8:
+            hit = _find_desc(c, role, desc, depth + 1)
+            if hit is not None:
+                return hit
+    return None
+
+
+def set_channel_eq_slope_editor(track_name: str, band: str, value_display: Any) -> dict[str, Any]:
+    """Set Low Cut / High Cut slope through the Editor view's '<band> Order' slider.
+
+    The Controls view slope popup lists only the current slope, so it cannot change it.
+    The Editor slider is disabled while the band is off; the band is switched on for the
+    write and restored afterwards. AX writes to the slider can land one step away, so the
+    write is retried until the displayed slope equals the request exactly.
+    """
+    want = str(value_display).strip()
+    m = re.match(r"^(\d+)", want)
+    if m is None or m.group(1) not in _SLOPE_ORDERS:
+        raise ValueError(f"Unsupported Channel EQ slope {value_display!r}. Valid: 6, 12, 18, 24, 36, 48 dB/Oct")
+    order = _SLOPE_ORDERS[m.group(1)]
+    open_plugin(track_name, "Channel EQ", controls_view=True)
+    _, app = _get_logic_app(activate=False)
+
+    def window() -> Any:
+        wins = [w for w in _get_plugin_windows(app) if str(_attr(w, "AXTitle") or "").strip().lower() == track_name.strip().lower()]
+        if not wins:
+            wins = _get_plugin_windows(app)
+        if not wins:
+            raise RuntimeError("Channel EQ window not found")
+        return wins[0]
+
+    win = window()
+    before_rows = _parse_controls_rows(win)
+    before_row = next((r for r in before_rows if r["name"].strip().lower() == f"{band} slope".lower()), None)
+    before = before_row["value"] if before_row else None
+    _switch_plugin_view(win, "Editor")
+    win = window()
+    slider = _find_desc(win, "AXSlider", f"{band} Order")
+    band_cb = _find_desc(win, "AXCheckBox", band)
+    if slider is None or band_cb is None:
+        _switch_to_controls_view(window())
+        raise RuntimeError(f"Channel EQ Editor view does not expose {band} Order")
+    was_on = bool(_attr(band_cb, "AXValue"))
+    try:
+        if not was_on:
+            _press(band_cb)
+            time.sleep(0.3)
+            slider = _find_desc(window(), "AXSlider", f"{band} Order") or slider
+        for _ in range(5):
+            if _norm_space(str(_attr(slider, "AXValueDescription") or "")) == _norm_space(want) or \
+                    _slope_num(_attr(slider, "AXValueDescription")) == int(m.group(1)):
+                break
+            _set_attr(slider, "AXValue", float(order))
+            time.sleep(0.3)
+        got_editor = _attr(slider, "AXValueDescription")
+    finally:
+        if not was_on:
+            cb = _find_desc(window(), "AXCheckBox", band)
+            if cb is not None and bool(_attr(cb, "AXValue")):
+                _press(cb)
+                time.sleep(0.2)
+        _switch_to_controls_view(window())
+    rows = _parse_controls_rows(window())
+    row = next((r for r in rows if r["name"].strip().lower() == f"{band} slope".lower()), None)
+    after = row["value"] if row else got_editor
+    on_row = next((r for r in rows if r["name"].strip().lower() == f"{band} on/off".lower()), None)
+    verified = _slope_num(after) == int(m.group(1))
+    return {
+        "track": track_name,
+        "band": band,
+        "parameter": "Slope",
+        "route": "ax_editor_order_slider",
+        "before": before,
+        "after": after,
+        "band_on_after": None if on_row is None else bool(on_row["value"]),
+        "verified": verified,
+    }
+
+
+def _slope_num(text: Any) -> int | None:
+    m = re.match(r"^\s*(\d+)", str(text or ""))
+    return int(m.group(1)) if m else None
+
+
 def set_channel_eq_band(
     track_name: str,
     band: str,
@@ -2524,6 +2765,10 @@ def set_channel_eq_band(
     from .routes import RouteResult, dispatch_route
 
     band = canonical_eq_band(band)
+    if str(parameter or "").strip().lower() == "slope":
+        if band not in ("Low Cut", "High Cut"):
+            raise ValueError(f"Slope applies only to Low Cut and High Cut, not {band!r}")
+        return set_channel_eq_slope_editor(track_name, band, value_display if value_display is not None else value)
 
     def _via_osc() -> RouteResult:
         if track_name.strip().lower() in ("stereo out", "output 1-2", "output"):

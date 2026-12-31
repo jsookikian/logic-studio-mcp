@@ -129,9 +129,21 @@ def _inspector_fallback_enabled() -> bool:
 
 
 @mcp.tool()
-def set_fader_db(channel: int, db: float, track_name: str | None = None) -> dict[str, Any]:
-    """Set fader level in dB (-inf to +6.0) for channel 1..8 (Master is read-only). MCU primary, Inspector AX fallback."""
-    if channel == 9 or (track_name and track_name.strip().lower() == "master"):
+def set_fader_db(channel: int | None = None, db: float = 0.0, track_name: str | None = None) -> dict[str, Any]:
+    """Set fader level in dB (-inf to +6.0) for channel 1..8 (Master is read-only). MCU primary, Inspector AX fallback.
+
+    `channel` may be omitted when `track_name` is given; the named track is then set through the Inspector.
+    """
+    if track_name is not None and track_name.strip().lower() == "master":
+        raise ValueError("Master fader is strictly read-only")
+    if channel is None:
+        if not track_name or not track_name.strip():
+            raise ValueError("set_fader_db needs track_name, or channel with an optional track_name")
+        from .routing import set_inspector_fader_db
+        out = set_inspector_fader_db(track_name, db)
+        out["route"] = "inspector_ax"
+        return out
+    if channel == 9:
         raise ValueError("Master fader is strictly read-only")
     fb = _inspector_fallback_enabled()
     if fb and track_name and not _mcu_channel_matches(channel, track_name):

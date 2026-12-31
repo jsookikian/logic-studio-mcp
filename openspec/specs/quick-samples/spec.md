@@ -59,3 +59,10 @@ The helper SHALL report a change when total level moves by at least 0.5 dB, a br
 #### Scenario: Processing cancels out
 - **WHEN** residual is below -10 dB, at least 65% of core bands have residual changes above -22 dB, median local envelope change is at least 0.2 dB, and broad bands move less than 0.5 dB
 - **THEN** the helper warns that the change may be inaudible because processing may have cancelled out
+
+### Requirement: Verification stays exact after speedups
+Speed improvements to the tools used in a quick round SHALL NOT weaken exact read-back verification. Fixed waits MAY be replaced by polling that stops as soon as the expected state appears, provided the same timeout and failure behavior are kept.
+
+#### Scenario: Polled wait
+- **WHEN** a tool waits for a Logic window or value that appears before the previous fixed delay
+- **THEN** the tool continues as soon as the state appears and still verifies the final value exactly

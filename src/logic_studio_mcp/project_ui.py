@@ -679,7 +679,8 @@ from contextlib import contextmanager as _contextmanager
 
 
 @_contextmanager
-def preserve_ui_windows(app_el: Any = None, *, close_dialogs: bool = True, close_menus: bool = True, settle_s: float = 0.0):
+def preserve_ui_windows(app_el: Any = None, *, close_dialogs: bool = True, close_menus: bool = True, settle_s: float = 0.0,
+                        keep_plugin_windows: bool = False):
     """Snapshot open Logic windows/dialogs before a tool runs; in finally (including on error),
     close ONLY windows/dialogs/menus that were NOT already open before the tool started.
     Never closes windows the user already had open. Do not wrap intentional openers like open_plugin."""
@@ -705,13 +706,26 @@ def preserve_ui_windows(app_el: Any = None, *, close_dialogs: bool = True, close
             out.append((w, title, sub))
         return out
 
+    def _is_plugin_window_el(w: Any) -> bool:
+        try:
+            from .plugins import _is_plugin_window
+            return bool(_is_plugin_window(w))
+        except Exception:
+            return False
+
     before_keys = {(t, s) for _, t, s in _win_keys(app_el)}
+    kept_plugin_windows = False
     try:
         yield before_keys
     finally:
         if app_el is not None:
             if settle_s > 0:
-                time.sleep(settle_s)
+                if keep_plugin_windows:
+                    kept_plugin_windows = any(
+                        (t, sb) not in before_keys and _is_plugin_window_el(w) for w, t, sb in _win_keys(app_el)
+                    )
+                if not kept_plugin_windows:
+                    time.sleep(settle_s)
             if close_menus:
                 try:
                     _close_open_menus(app_el)
@@ -723,6 +737,8 @@ def preserve_ui_windows(app_el: Any = None, *, close_dialogs: bool = True, close
                     if (title, sub) in before_keys:
                         continue
                     if sub == "AXStandardWindow" and " - Tracks" in title:
+                        continue
+                    if keep_plugin_windows and _is_plugin_window_el(w):
                         continue
                     # First check for a Cancel/Close button on dialogs/sheets (e.g. Save/Open panel)
                     dismissed = False
