@@ -16,11 +16,11 @@
       "reason": ""
     },
     "add_tempo_change": {
-      "status": "fail",
-      "live_verified": false,
-      "date": "2026-12-31T01:16:21-05:00",
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T02:24:55-05:00",
       "logic_version": "11.2.2",
-      "reason": "VerifyFailure: add_tempo_change: independent read-back shows the change landed but outcome.status=failed"
+      "reason": ""
     },
     "add_track_send": {
       "status": "pass",
@@ -1145,9 +1145,9 @@
     "set_autopunch": {
       "status": "fail",
       "live_verified": false,
-      "date": "2026-12-31T01:16:21-05:00",
+      "date": "2026-12-31T02:25:48-05:00",
       "logic_version": "11.2.2",
-      "reason": "RuntimeError: Customize Control Bar and Display window did not appear"
+      "reason": "timed out after 15.0s"
     },
     "set_channel_eq_band": {
       "status": "pass",
@@ -1164,11 +1164,11 @@
       "reason": ""
     },
     "set_count_in": {
-      "status": "fail",
-      "live_verified": false,
-      "date": "2026-12-31T01:16:21-05:00",
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T02:24:55-05:00",
       "logic_version": "11.2.2",
-      "reason": "VerifyFailure: set_count_in: count_in reads False, expected True"
+      "reason": ""
     },
     "set_cycle_range": {
       "status": "pass",
@@ -1192,11 +1192,11 @@
       "reason": ""
     },
     "set_global_tracks": {
-      "status": "fail",
-      "live_verified": false,
-      "date": "2026-12-31T01:16:21-05:00",
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T02:25:48-05:00",
       "logic_version": "11.2.2",
-      "reason": "VerifyFailure: global tracks visibility True, expected False"
+      "reason": ""
     },
     "set_input_monitoring": {
       "status": "pass",
@@ -1402,11 +1402,11 @@
       "reason": ""
     },
     "set_tempo": {
-      "status": "fail",
-      "live_verified": false,
-      "date": "2026-12-31T01:16:21-05:00",
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T02:24:55-05:00",
       "logic_version": "11.2.2",
-      "reason": "VerifyFailure: Tempo List shows 97.0, expected 133"
+      "reason": ""
     },
     "set_time_signature": {
       "status": "pass",
@@ -1662,5 +1662,5 @@
     }
   },
   "logic_version": "11.2.2",
-  "updated": "2026-12-31T02:21:32-05:00"
+  "updated": "2026-12-31T02:25:48-05:00"
 }

@@ -1123,9 +1123,18 @@ def _slider_number(b: Any, el: Any) -> float | None:
     return None
 
 
-def _set_slider_number(b: Any, el: Any, target: float, tolerance: float = 0.001) -> bool:
+def _set_slider_number(b: Any, el: Any, target: float, tolerance: float = 0.001, refetch: Any = None) -> bool:
     """Set a Logic AXSlider to target using pure AX (direct write, then +/-10 AXIncrement/AXDecrement, then +/-1 AXValue)."""
-    cur = _slider_number(b, el)
+    def _read(cur_el: Any) -> tuple[Any, float | None]:
+        v = _slider_number(b, cur_el)
+        if v is None and refetch is not None:
+            fresh = refetch()
+            if fresh is not None:
+                cur_el = fresh
+                v = _slider_number(b, cur_el)
+        return cur_el, v
+
+    el, cur = _read(el)
     if cur is None:
         return ui.write_value(b, el, float(target))
     if abs(cur - target) <= tolerance:
@@ -1133,7 +1142,7 @@ def _set_slider_number(b: Any, el: Any, target: float, tolerance: float = 0.001)
 
     # Try one direct AXValue write first (works for direct sliders, steps +/-1 for Logic scrubbers).
     b.set_attr(el, "AXValue", float(target))
-    after = _slider_number(b, el)
+    el, after = _read(el)
     if after is not None and abs(after - target) <= tolerance:
         b.sleep(0.1)
         return True
@@ -1148,7 +1157,7 @@ def _set_slider_number(b: Any, el: Any, target: float, tolerance: float = 0.001)
             break
         action = "AXIncrement" if diff > 0 else "AXDecrement"
         b.perform(el, action)
-        nxt = _slider_number(b, el)
+        el, nxt = _read(el)
         if nxt is None:
             break
         delta = abs(nxt - cur)
@@ -1168,7 +1177,7 @@ def _set_slider_number(b: Any, el: Any, target: float, tolerance: float = 0.001)
             break
         prev = cur
         b.set_attr(el, "AXValue", float(target))
-        nxt = _slider_number(b, el)
+        el, nxt = _read(el)
         if nxt is None or abs(nxt - prev) < 1e-6:
             break
         cur = nxt
@@ -1210,7 +1219,10 @@ def _edit_value(b: Any, pane: Any, plan: dict[str, Any], list_kind: str) -> None
     _select_event(b, e)
     if kind == "tempo":
         if b.role(e["_value_el"]) == "AXSlider":
-            _set_slider_number(b, e["_value_el"], float(value))
+            def _refetch_tempo() -> Any:
+                hit = _find(read_events(b, pane, list_kind), plan)
+                return hit["_value_el"] if hit is not None else None
+            _set_slider_number(b, e["_value_el"], float(value), refetch=_refetch_tempo)
         else:
             ui.write_value(b, e["_value_el"], float(value))
         return
@@ -1838,8 +1850,8 @@ def set_global_tracks(visible: bool | None = None, tracks: dict[str, bool] | Non
         desired = plan["visible"]
         if now != desired:
             items = ui.submenu_items(b, ["Track", "Global Tracks"])
-            names = ((["Show Global Tracks", _L("Show/Hide Global Tracks")]) if desired else
-                     (["Hide Global Tracks", _L("Show/Hide Global Tracks")]))
+            names = ((["Show Global Tracks", _L("Show/Hide Global Tracks"), "Global Tracks"]) if desired else
+                     (["Hide Global Tracks", _L("Show/Hide Global Tracks"), "Global Tracks"]))
             enabled = {ui.norm(i["title"]): i for i in items if i["enabled"]}
             chosen = next((enabled[ui.norm(n)] for n in names if ui.norm(n) in enabled), None)
             if chosen is not None:

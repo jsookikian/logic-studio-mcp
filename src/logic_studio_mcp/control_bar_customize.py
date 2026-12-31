@@ -13,7 +13,7 @@ def _panels(b: Any) -> list[Any]:
     out = []
     for w in b.windows():
         for c in b.children(w):
-            if b.role(c) == "AXSheet" and not ui.contains(out, c):
+            if b.role(c) in ("AXSheet", "AXPopover") and not ui.contains(out, c):
                 out.append(c)
         if not ui.same(w, mw) and " - tracks" not in ui.norm(b.title(w)):
             out.append(w)
@@ -42,6 +42,12 @@ def _press_customize(b: Any, menu: Any) -> bool:
 
 def _open_panel(b: Any, bar: Any, display: Any) -> Any:
     opened = False
+    try:
+        ui.press_menu(b, [["View", _L("Customize Control Bar and Display…")], ["View", "Customize Control Bar and Display..."]])
+        if ui.wait_for(b, lambda: find_panel(b), 1.5) is not None:
+            opened = True
+    except Exception:
+        pass
     if display is not None:
         menu = None
         try:

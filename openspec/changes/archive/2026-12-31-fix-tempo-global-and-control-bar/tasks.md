@@ -1,0 +1,4 @@
+- [x] Add stale-handle refetch to `global_tracks._set_slider_number`
+- [x] Add `Global Tracks` menu title to `set_global_tracks`
+- [x] Add `View > Customize Control Bar and Display…` route to `control_bar_customize._open_panel`
+- [x] Live-verify `set_tempo`, `add_tempo_change`, `set_global_tracks`, `set_count_in`, `set_autopunch`
