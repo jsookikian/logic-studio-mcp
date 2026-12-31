@@ -1506,7 +1506,7 @@ def _press_menu_item(item: Any) -> None:
             _quartz_click(r[0] + r[2] * 0.5, r[1] + r[3] * 0.5)
 
 
-@with_preconditions(Preconditions(transport_stopped=True, focus_main_window=True, panes={'Mixer': True}, preserve_windows=True, settle_s=0.15, keep_plugin_windows=True))
+@with_preconditions(Preconditions(transport_stopped=True, restore_transport=False, focus_main_window=True, panes={'Mixer': True}, preserve_windows=True, settle_s=0.15, keep_plugin_windows=True))
 def set_plugin_param(
     param_name: str,
     value: str | float | bool | None = None,
