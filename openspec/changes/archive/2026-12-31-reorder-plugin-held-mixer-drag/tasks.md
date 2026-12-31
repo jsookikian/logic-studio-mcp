@@ -1,0 +1,4 @@
+- [x] Diagnose held Mixer drags with mid-drag screenshots
+- [x] Implement held Mixer drag as the primary reorder_plugin route
+- [x] Keep remove-and-reinsert behind allow_reinsert=True
+- [x] Live-verify exact order and UAD parameter preservation on the scratch project

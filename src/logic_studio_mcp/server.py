@@ -1078,9 +1078,12 @@ def write_plugin_param_ride(
 
 
 @mcp.tool()
-def reorder_plugin(track: str, from_slot: int, to_slot: int) -> dict[str, Any]:
-    """Reorder/swap Audio FX insert slots on a track via Quartz drag (1-based slots, zero keystrokes). Master rejected."""
-    return _reorder_plugin(track=track, from_slot=from_slot, to_slot=to_slot)
+def reorder_plugin(track: str, from_slot: int, to_slot: int, allow_reinsert: bool = False) -> dict[str, Any]:
+    """Move an Audio FX plugin to another insert slot with a held Mixer drag (1-based slots). Master rejected.
+
+    Remove-and-reinsert runs only when allow_reinsert=True and the drag did not produce the requested order.
+    """
+    return _reorder_plugin(track=track, from_slot=from_slot, to_slot=to_slot, allow_reinsert=allow_reinsert)
 
 
 

@@ -1065,28 +1065,104 @@ def _read_plugin_names(track: str) -> list[str]:
     return names
 
 
-def reorder_plugin(track: str, from_slot: int, to_slot: int) -> dict[str, Any]:
-    """Reorder/swap Audio FX plugins on a track via Quartz drag on channel strip insert slots (zero keystrokes).
+def _held_plugin_drag(
+    x0: float,
+    y0: float,
+    x1: float,
+    y1: float,
+    hold_before: float = 0.6,
+    steps: int = 30,
+    dt: float = 0.015,
+    hold_after: float = 0.6,
+) -> None:
+    """Held left-button drag that Logic accepts for Mixer Audio FX slots.
 
-    Rejects Master. 1-based slot indices (from_slot, to_slot). Closes occluding plugin windows first,
-    retries with adjusted drop offset and Inspector/Mixer strip fallback, and verifies real plugin order.
+    Press and hold on the slot name, keep the button down through small dragged
+    steps, pause over the drop point, then release.
+    """
+    src = Quartz.CGEventSourceCreate(Quartz.kCGEventSourceStateHIDSystemState)
+
+    def post(typ: int, x: float, y: float, click: int = 0) -> None:
+        ev = Quartz.CGEventCreateMouseEvent(src, typ, (x, y), Quartz.kCGMouseButtonLeft)
+        if click:
+            Quartz.CGEventSetIntegerValueField(ev, Quartz.kCGMouseEventClickState, click)
+        Quartz.CGEventPost(Quartz.kCGHIDEventTap, ev)
+
+    post(Quartz.kCGEventMouseMoved, x0, y0)
+    time.sleep(0.15)
+    post(Quartz.kCGEventLeftMouseDown, x0, y0, click=1)
+    time.sleep(hold_before)
+
+    px, py = x0, y0
+    for i in range(1, steps + 1):
+        frac = i / steps
+        x = x0 + (x1 - x0) * frac
+        y = y0 + (y1 - y0) * frac
+        ev = Quartz.CGEventCreateMouseEvent(src, Quartz.kCGEventLeftMouseDragged, (x, y), Quartz.kCGMouseButtonLeft)
+        Quartz.CGEventSetIntegerValueField(ev, Quartz.kCGMouseEventDeltaX, int(round(x - px)))
+        Quartz.CGEventSetIntegerValueField(ev, Quartz.kCGMouseEventDeltaY, int(round(y - py)))
+        Quartz.CGEventSetIntegerValueField(ev, Quartz.kCGMouseEventClickState, 1)
+        Quartz.CGEventPost(Quartz.kCGHIDEventTap, ev)
+        px, py = x, y
+        time.sleep(dt)
+
+    time.sleep(hold_after)
+    post(Quartz.kCGEventLeftMouseUp, x1, y1, click=1)
+    time.sleep(0.8)
+
+
+def _mixer_strip_for_track(app_el: Any, resolved: str) -> Any:
+    """Return the Mixer channel strip for a track, showing the Mixer pane if needed."""
+    mixer_la = _get_mixer_layout_area(app_el)
+    want = _norm(resolved)
+    partial = None
+    for st in _children(mixer_la):
+        desc = str(_attr(st, "AXDescription") or "")
+        if _norm(desc) == want:
+            return st
+        if want and want in _norm(desc) and partial is None:
+            partial = st
+    if partial is not None:
+        return partial
+    raise RuntimeError(f"Mixer channel strip for {resolved!r} not found")
+
+
+def _slot_listing(track: str) -> list[dict[str, Any]]:
+    from .plugins import list_track_plugins
+    return list(list_track_plugins(track).get("plugins") or [])
+
+
+def _expected_order(names: list[str], from_slot: int, to_slot: int) -> list[str]:
+    out = list(names)
+    moved = out.pop(from_slot - 1)
+    out.insert(to_slot - 1, moved)
+    return out
+
+
+def reorder_plugin(track: str, from_slot: int, to_slot: int, allow_reinsert: bool = False) -> dict[str, Any]:
+    """Move an Audio FX plugin to another insert slot by a held Mixer drag.
+
+    1-based slots. Rejects Master. The drag presses and holds on the plugin name,
+    moves with the button still down, and releases only after a pause over the
+    drop point.
+
+    Drop points on the Mixer:
+    - Moving up: the top edge of the target slot (inserts before it).
+    - Moving down, when the target is not the last occupied slot: the bottom edge
+      of the target slot (inserts after it).
+    - Moving down onto the last slot: adjacent lower-half swaps, one slot at a
+      time. Dropping on or below the last slot either swaps the ends or leaves
+      the source slot empty.
+
+    Remove-and-reinsert can lose UAD internal state, so it runs only when
+    allow_reinsert is true and the drag did not produce the requested order.
     """
     _reject_master(track)
     from_slot = int(from_slot)
     to_slot = int(to_slot)
+    allow_reinsert = bool(allow_reinsert)
     if from_slot < 1 or to_slot < 1:
         raise ValueError("from_slot and to_slot must be >= 1.")
-    if from_slot == to_slot:
-        names = _read_plugin_names(track)
-        return {
-            "ok": True,
-            "track": track,
-            "from_slot": from_slot,
-            "to_slot": to_slot,
-            "before": names,
-            "after": names,
-            "changed": False,
-        }
 
     from .plugins import close_plugin_windows
     try:
@@ -1094,80 +1170,129 @@ def reorder_plugin(track: str, from_slot: int, to_slot: int) -> dict[str, Any]:
     except Exception:
         pass
 
-    app_el, strip, resolved = _get_strip_for_track(track)
-    candidate_strips: list[tuple[str, Any]] = []
-    if strip is not None:
-        candidate_strips.append(("primary", strip))
-    try:
-        mixer_la = _get_mixer_layout_area(app_el)
-        for st in _children(mixer_la):
-            d = str(_attr(st, "AXDescription") or "")
-            if _norm(d) == _norm(resolved) or _norm(resolved) in _norm(d):
-                candidate_strips.append(("mixer", st))
-                break
-    except Exception:
-        pass
-
-    before_names = _read_plugin_names(resolved)
+    app_el, _strip, resolved = _get_strip_for_track(track)
+    listing = _slot_listing(resolved)
+    before_names = [str(p.get("name") or "") for p in listing]
+    slot_nums = [int(p.get("slot", i + 1)) for i, p in enumerate(listing)]
+    if from_slot == to_slot:
+        return {
+            "ok": True,
+            "verified": True,
+            "track": resolved,
+            "from_slot": from_slot,
+            "to_slot": to_slot,
+            "before": before_names,
+            "after": before_names,
+            "changed": False,
+            "source": "none",
+        }
     if len(before_names) < max(from_slot, to_slot):
         raise ValueError(
             f"Track {resolved!r} only has {len(before_names)} occupied Audio FX slot(s); cannot reorder {from_slot} -> {to_slot}."
         )
+    if slot_nums != list(range(1, len(slot_nums) + 1)):
+        raise ValueError(
+            f"Track {resolved!r} has empty Audio FX slots between plugins ({slot_nums}); compact them before reordering."
+        )
 
-    last_drag = None
-    after_names = before_names
-    changed = False
-    used_source = None
+    target_order = _expected_order(before_names, from_slot, to_slot)
+    try:
+        AS.AXUIElementPerformAction(_get_main_window(app_el), "AXRaise")
+    except Exception:
+        pass
 
-    # Fast single Quartz drag attempt on primary strip before falling back to param-preserving reinsert.
-    for src_name, cur_strip in candidate_strips[:1]:
-        slots = _strip_audio_fx_groups(cur_strip)
-        if len(slots) < max(from_slot, to_slot):
-            continue
-        _, _, r_from = slots[from_slot - 1]
-        _, _, r_to = slots[to_slot - 1]
-        try:
-            close_plugin_windows()
-        except Exception:
-            pass
+    drags: list[dict[str, Any]] = []
+
+    def current_names() -> list[str]:
+        return [str(p.get("name") or "") for p in _slot_listing(resolved)]
+
+    def do_drag(src_slot: int, dst_slot: int, drop: str) -> None:
+        slots = []
+        for _attempt in range(4):
+            mixer_strip = _mixer_strip_for_track(app_el, resolved)
+            slots = _strip_audio_fx_groups(mixer_strip)
+            if len(slots) >= max(src_slot, dst_slot):
+                break
+            time.sleep(0.25)
+        if len(slots) < max(src_slot, dst_slot):
+            raise RuntimeError(
+                f"Mixer strip for {resolved!r} shows {len(slots)} Audio FX slot(s); need {max(src_slot, dst_slot)}."
+            )
+        _, _, r_from = slots[src_slot - 1]
+        _, _, r_to = slots[dst_slot - 1]
         x0 = r_from[0] + r_from[2] * 0.5
         y0 = r_from[1] + r_from[3] * 0.5
         x1 = r_to[0] + r_to[2] * 0.5
-        y1 = r_to[1] + r_to[3] * 0.5
-        last_drag = {"from": [round(x0, 1), round(y0, 1)], "to": [round(x1, 1), round(y1, 1)]}
-        _drag_mouse(x0, y0, x1, y1)
-        try:
-            close_plugin_windows()
-        except Exception:
-            pass
-        after_names = _read_plugin_names(resolved)
-        if after_names != before_names:
-            changed = True
-            used_source = src_name
-            break
+        if drop == "boundary_above":
+            y1 = r_to[1]
+        elif drop == "boundary_below":
+            y1 = r_to[1] + r_to[3]
+        elif drop == "lower":
+            y1 = r_to[1] + r_to[3] * 0.8
+        else:
+            raise ValueError(drop)
+        drags.append({
+            "from_slot": src_slot,
+            "to_slot": dst_slot,
+            "drop": drop,
+            "from": [round(x0, 1), round(y0, 1)],
+            "to": [round(x1, 1), round(y1, 1)],
+        })
+        _held_plugin_drag(x0, y0, x1, y1)
+
+    n = len(before_names)
+    drag_error = None
+    try:
+        if from_slot > to_slot:
+            do_drag(from_slot, to_slot, "boundary_above")
+        elif to_slot < n:
+            do_drag(from_slot, to_slot, "boundary_below")
+        else:
+            for pos in range(from_slot, to_slot):
+                do_drag(pos, pos + 1, "lower")
+                step_names = current_names()
+                # Each adjacent downward step should swap the plugin with the next slot.
+                if step_names == before_names and pos == from_slot:
+                    break
+    except Exception as exc:
+        drag_error = f"{type(exc).__name__}: {exc}"
+
+    try:
+        close_plugin_windows()
+    except Exception:
+        pass
+    after_names = current_names()
+    verified = after_names == target_order
+    used_source = "mixer_held_drag" if verified else None
 
     reinsert_info = None
-    if not changed:
+    if not verified and allow_reinsert:
         reinsert_info = _reorder_via_reinsert(resolved, before_names, from_slot, to_slot)
-        after_names = _read_plugin_names(resolved)
-        target_order = list(before_names)
-        moved = target_order.pop(from_slot - 1)
-        target_order.insert(to_slot - 1, moved)
-        changed = (after_names == target_order)
+        after_names = current_names()
+        verified = after_names == target_order
         used_source = "reinsert_with_params"
 
-    out = {
-        "ok": changed,
-        "verified": changed,
+    out: dict[str, Any] = {
+        "ok": verified,
+        "verified": verified,
         "track": resolved,
         "from_slot": from_slot,
         "to_slot": to_slot,
         "before": before_names,
         "after": after_names,
-        "changed": changed,
+        "target": target_order,
+        "changed": after_names != before_names,
         "source": used_source,
-        "drag": last_drag,
+        "drags": drags,
+        "allow_reinsert": allow_reinsert,
     }
+    if drag_error:
+        out["drag_error"] = drag_error
+    if not verified and not allow_reinsert:
+        out["error"] = (
+            "Held Mixer drag did not produce the requested plugin order. "
+            "Remove-and-reinsert was not used because allow_reinsert is false."
+        )
     if reinsert_info is not None:
         out["reinsert"] = reinsert_info
     return out
