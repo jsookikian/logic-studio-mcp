@@ -1,0 +1,2 @@
+- [x] Update find_instrument_slot in instruments.py to recognize already-loaded instrument slots
+- [x] Live-verify insert_instrument_plugin on _lsm_verify_scratch.logicx

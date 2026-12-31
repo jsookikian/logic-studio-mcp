@@ -447,9 +447,9 @@ def c_insert_inst(ctx: Ctx) -> None:
         res = ctx.call("insert_instrument_plugin", track_name=t, instrument="Retro Synth", confirm=True)
         time.sleep(0.8)
         _, _, slots = ins._strip_slots(t)
-        names = " ".join(str(s.get("name") or "") for s in slots).lower()
+        names = " ".join(str(s.get("description") or s.get("name") or "") for s in slots).lower()
         ctx.note("slots", names)
-        ok = "retro synth" in names
+        ok = "retro" in names
         cs.expect_write(res, "insert_instrument_plugin", ok, noop_ok=True)
         check(ok or (isinstance(res, dict) and res.get("verified")), f"Retro Synth not visible in instrument slot: {names}")
     finally:

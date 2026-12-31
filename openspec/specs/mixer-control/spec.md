@@ -368,3 +368,10 @@ The verification harness SHALL allocate timeout_s >= 45s for remove_plugin (whic
 #### Scenario: Running remove_plugin and insert_chromaglow live verification
 - **WHEN** remove_plugin and insert_chromaglow are executed via logic_studio_mcp.verify
 - **THEN** both cases complete insertion, verification, and cleanup within their configured timeouts
+
+### Requirement: Instrument Slot Detection with Loaded Default Instrument
+instruments.find_instrument_slot SHALL identify a software instrument track's Instrument slot even when a default instrument (such as E-Piano) is already loaded and the AXGroup AXDescription shows the instrument name rather than "Instrument".
+
+#### Scenario: Replacing default E-Piano with Retro Synth on a software instrument track
+- **WHEN** insert_instrument_plugin is called on a newly created software instrument track with confirm=True
+- **THEN** find_instrument_slot identifies the loaded Instrument slot, replaces it via the slot popup menu, and verifies the new instrument name

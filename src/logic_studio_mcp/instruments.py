@@ -318,19 +318,41 @@ def _strip_slots(track: str) -> tuple[pm.AXBackend, Any, list[dict[str, Any]]]:
     return b, strip, slots
 
 
-def find_instrument_slot(slots: Sequence[dict[str, Any]], instrument_names: Sequence[str] = ()) -> int | None:
-    """Index of the instrument slot: a slot described as 'instrument', else the slot above the first audio FX slot.
+_NON_INSTRUMENT_PREFIXES = (
+    "read", "touch", "latch", "write", "off", "automation",
+    "bus ", "send", "input", "output", "stereo out", "no output",
+    "midi fx", "audio fx", "setting", "group", "eq", "pan", "volume",
+)
 
-    Pure helper over slot descriptions ordered top to bottom.
+
+def find_instrument_slot(slots: Sequence[dict[str, Any]], instrument_names: Sequence[str] = ()) -> int | None:
+    """Index of the instrument slot: a slot described as 'instrument', else the topmost loaded instrument slot.
+
+    Pure helper over slot descriptions (uses rect y-coordinate when available to pick the topmost slot).
     """
     for i, s in enumerate(slots):
         d = pm.norm(s.get("description"))
         if d == "instrument" or d.startswith("instrument slot") or d == "instrument plugin":
             return i
-    names = {pm.norm(n) for n in instrument_names}
+    names = {pm.norm(n) for n in instrument_names if n}
+    if names:
+        for i, s in enumerate(slots):
+            d = pm.norm(s.get("description"))
+            if d in names or any(n in d for n in names):
+                return i
+    candidates: list[tuple[float, int]] = []
     for i, s in enumerate(slots):
-        if pm.norm(s.get("description")) in names and names:
-            return i
+        d = pm.norm(s.get("description"))
+        if not d:
+            continue
+        if any(d == pref or d.startswith(pref) or "automation" in d for pref in _NON_INSTRUMENT_PREFIXES):
+            continue
+        rect = s.get("rect")
+        y = float(rect[1]) if isinstance(rect, (tuple, list)) and len(rect) >= 2 else float(i)
+        candidates.append((y, i))
+    if candidates:
+        candidates.sort()
+        return candidates[0][1]
     return None
 
 
@@ -367,22 +389,62 @@ def insert_instrument_plugin(track_name: str, instrument: str, confirm: bool = F
                     "error": "Instrument slot not identified on this channel strip (is it a software instrument track?)"})
         return res
     slot_el = slots[idx]["_el"]
-    # The slot's menu button is usually a child button; fall back to the slot group itself.
-    btn = next((c for c in b.children(slot_el) if b.role(c) in ("AXMenuButton", "AXPopUpButton", "AXButton")), slot_el)
+    # Prefer the slot's popup/menu button (not the open-plugin or bypass button); fall back to the last button or slot group.
+    slot_kids = b.children(slot_el)
+    btn = (
+        next((c for c in slot_kids if b.role(c) in ("AXMenuButton", "AXPopUpButton")), None)
+        or next((c for c in slot_kids if b.role(c) == "AXButton" and any(k in str(b.attr(c, "AXDescription") or "").lower() for k in ("menu", "list", "popup", "select"))), None)
+        or next((c for c in reversed(slot_kids) if b.role(c) == "AXButton"), None)
+        or slot_el
+    )
     before = slots[idx]["description"]
-    sel = pm.select_popup_path(b, btn, instrument)
+    try:
+        sel = pm.select_popup_path(b, btn, instrument)
+    except ValueError as exc:
+        if "submenu" not in str(exc).lower():
+            raise
+        import re as _re
+        m = _re.match(r"'([^']+)' is a submenu", str(exc))
+        base = m.group(1) if m else instrument
+        b.sleep(0.25)
+        try:
+            sel = pm.select_popup_path(b, btn, f"{base} > Stereo")
+        except Exception:
+            b.sleep(0.2)
+            sel = pm.select_popup_path(b, btn, f"{base} > Mono")
+    if isinstance(sel, dict) and not sel.get("verified") and ">" not in str(instrument):
+        # Recent Plug-ins entry at top level may require choosing its Stereo/Mono format child.
+        b.sleep(0.25)
+        for fmt in ("Stereo", "Mono"):
+            try:
+                sel2 = pm.select_popup_path(b, btn, f"{instrument} > {fmt}")
+                if isinstance(sel2, dict):
+                    sel = sel2
+                    break
+            except Exception:
+                continue
     res["menu"] = {k: v for k, v in sel.items() if not k.startswith("_")} if isinstance(sel, dict) else sel
-    b.sleep(0.6)
+    b.sleep(0.8)
     try:
         from .plugins import close_plugin_windows
         close_plugin_windows()
     except Exception:
         pass
-    _, _, after_slots = _strip_slots(track_name)
-    idx2 = find_instrument_slot(after_slots, [instrument.split(">")[-1].strip()])
-    after = after_slots[idx2]["description"] if idx2 is not None else None
+    after = None
+    after_slots = []
+    leaf_hint = instrument.split(">")[-1].strip()
+    deadline = time.monotonic() + 2.5
+    while time.monotonic() < deadline:
+        _, _, after_slots = _strip_slots(track_name)
+        idx2 = find_instrument_slot(after_slots, [leaf_hint])
+        after = after_slots[idx2]["description"] if idx2 is not None else None
+        if after and pm.norm(after) != pm.norm(before):
+            break
+        b.sleep(0.25)
     leaf = pm.norm(str(instrument).split(">")[-1])
     res.update({"before": before, "after": after, "slots_after": [s["description"] for s in after_slots]})
-    res["verified"] = bool(after) and (leaf in pm.norm(after) or pm.norm(after) in leaf)
+    after_c = pm.norm(after).replace(" ", "") if after else ""
+    leaf_c = leaf.replace(" ", "")
+    res["verified"] = bool(after_c) and (leaf_c in after_c or after_c in leaf_c)
     res["ok"] = res["verified"]
     return res

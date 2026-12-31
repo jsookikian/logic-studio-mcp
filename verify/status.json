@@ -207,9 +207,9 @@
     "create_midi_region": {
       "status": "fail",
       "live_verified": false,
-      "date": "2026-12-31T01:16:21-05:00",
+      "date": "2026-12-31T03:55:36-05:00",
       "logic_version": "11.2.2",
-      "reason": "VerifyFailure: MIDI region count 0 -> 0"
+      "reason": "VerifyFailure: create_midi_region changed other track regions: {'GM Device 1': (2, 3)}"
     },
     "create_session_player_track": {
       "status": "pass",
@@ -233,11 +233,11 @@
       "reason": ""
     },
     "create_template_from_project": {
-      "status": "fail",
-      "live_verified": false,
-      "date": "2026-12-31T01:16:21-05:00",
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T03:55:36-05:00",
       "logic_version": "11.2.2",
-      "reason": "VerifyFailure: template not created at /Users/zachstudio/Music/Audio Music Apps/Project Templates/LSMV Verify Template.logicx"
+      "reason": ""
     },
     "create_track_stack": {
       "status": "pass",
@@ -641,7 +641,7 @@
     "import_midi_file": {
       "status": "fail",
       "live_verified": false,
-      "date": "2026-12-31T01:16:21-05:00",
+      "date": "2026-12-31T03:55:36-05:00",
       "logic_version": "11.2.2",
       "reason": "VerifyFailure: no region appeared on 'LSMV Inst' after import_midi_file"
     },
@@ -653,11 +653,11 @@
       "reason": ""
     },
     "insert_instrument_plugin": {
-      "status": "fail",
-      "live_verified": false,
-      "date": "2026-12-31T01:16:21-05:00",
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T04:01:36-05:00",
       "logic_version": "11.2.2",
-      "reason": "VerifyFailure: Retro Synth not visible in instrument slot:    "
+      "reason": ""
     },
     "insert_plugin": {
       "status": "pass",
@@ -1662,5 +1662,5 @@
     }
   },
   "logic_version": "11.2.2",
-  "updated": "2026-12-31T03:52:49-05:00"
+  "updated": "2026-12-31T04:01:36-05:00"
 }
