@@ -1441,20 +1441,39 @@ def set_inspector_fader_db(track_name: str, db: float) -> dict[str, Any]:
             _ax_perform_guarded(fader, act)
             time.sleep(0.02)
         # Fine steps (+/-1 unit ~= +/-0.1 dB via AXValue toward direction)
-        for _ in range(30):
+        previous = None
+        crossed = 0
+        for _ in range(60):
             cur = read_db()
-            if cur is None or cur == float("-inf") or abs(cur - target) <= 0.12:
+            if cur is None or cur == float("-inf") or cur == target:
                 break
+            if previous is not None and (previous - target) * (cur - target) < 0:
+                crossed += 1
+                if crossed >= 2:
+                    # The display jumped across the requested value; do not keep oscillating.
+                    break
+            previous = cur
             raw = float(_attr(fader, "AXValue") or 0.0)
             nxt = raw + (1.0 if cur < target else -1.0)
             _set_attr(fader, "AXValue", nxt)
-            time.sleep(0.015)
+            # Wait for Logic to refresh the displayed level before deciding the next step.
+            deadline = time.monotonic() + 0.15
+            while time.monotonic() < deadline:
+                time.sleep(0.015)
+                if read_db() != cur:
+                    break
         time.sleep(0.05)
 
     got = read_db()
     from . import log as _log_d
     _log_d.decision("inspector.set_fader_db", f"fader {matched!r} -> {got} dB (want {target})", route="ax", chosen="ax_inspector", expected=target, observed=got)
-    return {"track": matched, "fader_db": got, "requested_db": float(db), "route": "ax_inspector", "verified": got is not None and abs(got - target) <= 0.3}
+    exact = bool((got is not None and got == target == float(db)) or
+                 (got == float("-inf") and float(db) <= -90.0))
+    result = {"track": matched, "fader_db": got, "requested_db": float(db), "route": "ax_inspector",
+              "ok": exact, "verified": exact}
+    if not exact:
+        result["error"] = f"Fader for {matched!r} reads {got} dB; requested {float(db)} dB"
+    return result
 
 
 def set_inspector_pan(track_name: str, pan: int) -> dict[str, Any]:

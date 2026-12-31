@@ -321,102 +321,399 @@ def _smooth_labels(labels: list[str], min_len: int = 3) -> list[str]:
     return labels
 
 
+def _runs(labels: list[Any]) -> list[list[Any]]:
+    out: list[list[Any]] = []
+    for i, label in enumerate(labels):
+        if out and out[-1][2] == label:
+            out[-1][1] = i + 1
+        else:
+            out.append([i, i + 1, label])
+    return out
+
+
+def _activity_contour(v: np.ndarray, floor: float) -> np.ndarray:
+    return np.maximum(np.asarray(v, dtype=float), floor)
+
+
+def _contour_similarity(x: np.ndarray, y: np.ndarray) -> float:
+    """Similarity of two aligned-from-start vocal energy contours, allowing a one-bar pickup."""
+    if len(x) < 3 or len(y) < 3:
+        return 0.0
+    best = 0.0
+    for lag in (-1, 0, 1):
+        a = x[lag:] if lag > 0 else x
+        b = y[-lag:] if lag < 0 else y
+        n = min(len(a), len(b))
+        if n < 3:
+            continue
+        a, b = a[:n], b[:n]
+        distance = float(np.mean(np.abs(a - b)))
+        level_score = math.exp(-distance / 5.0)
+        if np.std(a) > 0.1 and np.std(b) > 0.1:
+            corr = float(np.corrcoef(a, b)[0, 1])
+        else:
+            corr = 0.0 if abs(float(np.mean(a) - np.mean(b))) > 2 else 1.0
+        score = 0.7 * level_score + 0.3 * max(0.0, corr)
+        if lag:
+            score *= 0.96
+        # strongly different lengths are less likely to be the same section
+        score *= min(1.0, (min(len(x), len(y)) / max(len(x), len(y))) ** 0.35)
+        best = max(best, score)
+    return float(best)
+
+
+def _vocal_intensity_split(V: np.ndarray, vocal_on: np.ndarray) -> float | None:
+    """Find a separation between moderate and strong sung bars, if the song has both."""
+    x = np.asarray(V[vocal_on], dtype=float)
+    if len(x) < 12:
+        return None
+    c1, c2 = float(np.percentile(x, 30)), float(np.percentile(x, 85))
+    for _ in range(20):
+        cut = (c1 + c2) / 2.0
+        lo, hi = x[x < cut], x[x >= cut]
+        if not len(lo) or not len(hi):
+            return None
+        c1, c2 = float(lo.mean()), float(hi.mean())
+    if c2 - c1 < 4.5:
+        return None
+    return (c1 + c2) / 2.0
+
+
+def _split_vocal_run(a: int, b: int, V: np.ndarray, B: np.ndarray, Z: np.ndarray, floor: float,
+                     cut: float | None = None) -> list[tuple[int, int]]:
+    """Split adjoining moderate and strong vocal passages within one continuous sung run."""
+    if cut is None or b - a < 10:
+        # Fallback for passages whose two halves have clearly different sustained levels.
+        return [(a, b)]
+    state: list[str | None] = []
+    for i in range(a, b):
+        state.append(None if V[i] <= floor + 7.0 else ("high" if V[i] >= cut else "low"))
+    known = [i for i, v in enumerate(state) if v is not None]
+    if not known:
+        return [(a, b)]
+    # Breathing gaps inherit the surrounding phrase.
+    for i in range(len(state)):
+        if state[i] is None:
+            prev = next((state[j] for j in range(i - 1, -1, -1) if state[j] is not None), None)
+            nxt = next((state[j] for j in range(i + 1, len(state)) if state[j] is not None), None)
+            state[i] = prev if prev is not None else nxt
+    labels = _smooth_labels([str(v) for v in state], 3)
+    spans = [[a + x, a + y, label] for x, y, label in _runs(labels)]
+    # Merge fragments too short to be independent song sections into a neighbor.
+    while len(spans) > 1:
+        short = next((i for i, (x, y, _) in enumerate(spans) if y - x < 5), None)
+        if short is None:
+            break
+        if short == 0:
+            target = 1
+        elif short == len(spans) - 1:
+            target = short - 1
+        else:
+            target = short - 1 if spans[short - 1][1] - spans[short - 1][0] >= spans[short + 1][1] - spans[short + 1][0] else short + 1
+        lo, hi = sorted((short, target))
+        # Use the longer fragment's label for the combined span when it absorbs a short one.
+        keep_label = spans[target][2]
+        spans[lo:hi + 1] = [[spans[lo][0], spans[hi][1], keep_label]]
+        j = 0
+        while j < len(spans) - 1:
+            if spans[j][2] == spans[j + 1][2]:
+                spans[j][1] = spans[j + 1][1]
+                del spans[j + 1]
+            else:
+                j += 1
+
+    # Move a boundary to a nearby breath when the next high-intensity phrase
+    # started just before the sustained change was detected.
+    for j in range(len(spans) - 1):
+        k = spans[j][1]
+        if spans[j + 1][2] == "high":
+            for candidate in range(k - 1, max(spans[j][0] + 4, k - 4), -1):
+                if V[candidate - 1] <= floor + 7.0 and V[candidate - 2] <= floor + 7.0:
+                    # Only absorb the pickup if strong singing begins immediately there.
+                    if any(V[i] >= cut for i in range(candidate, min(b, candidate + 2))):
+                        spans[j][1] = spans[j + 1][0] = candidate
+                    break
+    return [(int(x), int(y)) for x, y, _ in spans]
+
+
+_DRUM_RE = re.compile(r"kick|snare|tom|overhead|oh\b|hat|hi.?hat|cymbal|ride|crash|drum|room|perc|sub.?kick", re.I)
+_RHYTHM_RE = re.compile(r"\bbass\b|\bdi bass", re.I)
+
+
+def _solo_leader(a: int, b: int, melodic: list[tuple[str, np.ndarray]], B: np.ndarray) -> tuple[str | None, float]:
+    """Return a melodic instrument only if it clearly rises above other melodic instruments and its own baseline."""
+    if not melodic:
+        return None, 0.0
+    levels = [float(np.median(x[a:b])) for _, x in melodic]
+    order = np.argsort(levels)[::-1]
+    i = int(order[0])
+    name, x = melodic[i]
+    prominence = levels[i] - float(np.median(B[a:b]))
+    baseline = float(np.percentile(x[x > -55], 50)) if np.any(x > -55) else levels[i]
+    rise = levels[i] - baseline
+    if len(melodic) > 1:
+        other = levels[int(order[1])]
+        gap = levels[i] - other
+        # Relative to the other melodic instruments throughout the song.
+        other_x = melodic[int(order[1])][1]
+        active = (x > -55) & (other_x > -55)
+        normal_gap = float(np.median(x[active] - other_x[active])) if np.any(active) else 0.0
+        clear = gap >= 6.0 and rise >= 3.0 and (gap - normal_gap >= 1.5 or len(melodic) == 1)
+    else:
+        clear = rise >= 5.0 and prominence >= -12.0
+        gap = 0.0
+    return (name, float(gap)) if clear else (None, float(gap))
+
+
 def section_map(stats: list[dict[str, Any]], sec_per_bar: float, vocal_names: list[str] | None = None) -> dict[str, Any]:
     live = [s for s in stats if not s["silent"]]
     if not live:
         return {"sections": [], "bars": 0}
-    sr = live[0]["sr"]
     voc = [s for s in live if (s["name"] in vocal_names if vocal_names else re.search(r"voc|vox|voice|sing", s["name"], re.I))]
-    full = None
-    for s in live:
-        p = 10 ** (bar_levels(s["_x"], s["sr"], sec_per_bar) / 10)
-        full = p if full is None else full[: len(p)] + p[: len(full)] if len(p) != len(full) else full + p
+    track_db: list[np.ndarray] = [bar_levels(s["_x"], s["sr"], sec_per_bar) for s in live]
+    M = min(len(x) for x in track_db)
+    track_db = [x[:M] for x in track_db]
+    full = np.sum([10 ** (x / 10) for x in track_db], axis=0)
     full_db = 10 * np.log10(full + 1e-12)
-    M = len(full_db)
-    if voc:
-        V = np.max([bar_levels(s["_x"], s["sr"], sec_per_bar, (250.0, 4000.0))[:M] for s in voc], axis=0)
+    voc_ids = {id(s) for s in voc}
+    vocal_levels = [bar_levels(s["_x"], s["sr"], sec_per_bar, (250.0, 4000.0))[:M] for s in voc]
+    band_ids = [i for i, s in enumerate(live) if id(s) not in voc_ids]
+    if band_ids:
+        B = 10 * np.log10(np.sum([10 ** (track_db[i] / 10) for i in band_ids], axis=0) + 1e-12)
     else:
-        V = np.full(M, -120.0)
-    # trim trailing silent bars
+        B = np.full(M, -120.0)
+
     active = np.nonzero(full_db > -50)[0]
-    last_bar = int(active[-1]) + 1 if len(active) else M
-    full_db, V = full_db[:last_bar], V[:last_bar]
-    M = last_bar
+    M = int(active[-1]) + 1 if len(active) else M
+    full_db, B = full_db[:M], B[:M]
+    track_db = [x[:M] for x in track_db]
+    vocal_levels = [x[:M] for x in vocal_levels]
     band_on = full_db > (np.percentile(full_db, 90) - 25)
-    first_band = int(np.argmax(band_on)) if band_on.any() else 0
+
+    # Each vocal microphone has its own bleed floor. A quiet backing mic must not
+    # turn loud-band bleed into a vocal section merely because its level rises.
+    vocal_on = np.zeros(M, dtype=bool)
     if voc:
-        hi = float(np.percentile(V, 95))
+        max_v = np.max(vocal_levels, axis=0)
+        hi = float(np.percentile(max_v, 95))
         thr = max(hi - 15.0, -45.0)
-        vocal_on = V > thr
+        strengths = [float(np.percentile(x, 95)) for x in vocal_levels]
+        lead_ids = [i for i, s in enumerate(voc) if re.search(r"lead|main", s["name"], re.I)]
+        if not lead_ids:
+            top_i = int(np.argmax(strengths))
+            if all(i == top_i or strengths[i] <= strengths[top_i] - 8.0 for i in range(len(voc))):
+                lead_ids = [top_i]
+        for i, x in enumerate(vocal_levels):
+            low, high = float(np.percentile(x, 50)), strengths[i]
+            own_thr = thr
+            if lead_ids and i not in lead_ids:
+                own_thr = max(own_thr, low + max(12.0, 0.65 * (high - low)))
+            rel = x - B
+            on = (x > own_thr) & ((rel >= -25.0) | (B < -45))
+            vocal_on |= on
+        V = np.max([vocal_levels[i] for i in lead_ids], axis=0) if lead_ids else max_v.copy()
+        if lead_ids:
+            missing = vocal_on & (V <= thr - 5)
+            V[missing] = max_v[missing]
     else:
         hi, thr = -120.0, -45.0
-        vocal_on = np.zeros(M, dtype=bool)
-    labels = []
-    for i in range(M):
-        if not band_on[i]:
-            labels.append("intro" if i < first_band else "break")
-        elif vocal_on[i]:
-            labels.append("vocal")
+        V = np.full(M, -120.0)
+
+    labels = ["vocal" if vocal_on[i] else "instrumental" for i in range(M)]
+    # Breaths between sung phrases do not end a section.
+    for a, b, l in _runs(labels):
+        if l == "instrumental" and a > 0 and b < M and b - a <= 2:
+            labels[a:b] = ["vocal"] * (b - a)
+    # Isolated short vocal phrases are pickups or shouts, not full vocal sections.
+    for a, b, l in _runs(labels):
+        if l == "vocal" and b - a < 3 and (a > 0 or b < M):
+            labels[a:b] = ["instrumental"] * (b - a)
+
+    band_active = band_on if band_on.any() else np.ones(M, dtype=bool)
+    Z = []
+    melodic: list[tuple[str, np.ndarray]] = []
+    for i in band_ids:
+        x = track_db[i]
+        ref = float(np.percentile(x[band_active], 75))
+        Z.append(np.clip(x - ref, -18.0, 10.0))
+        name = live[i]["name"]
+        if not _DRUM_RE.search(name) and not _RHYTHM_RE.search(name):
+            melodic.append((name, x))
+    Zm = np.asarray(Z, dtype=float).reshape(len(Z), M) if Z else np.zeros((0, M))
+    floor = max(thr - 8.0, hi - 23.0) if voc else -120.0
+    vc = _activity_contour(V, floor)
+
+    parts: list[dict[str, Any]] = []
+    intensity_cut = _vocal_intensity_split(V, vocal_on) if voc else None
+    for a, b, l in _runs(labels):
+        spans = _split_vocal_run(a, b, V, B, Zm, floor, intensity_cut) if l == "vocal" else [(a, b)]
+        for x, y in spans:
+            parts.append({"a": x, "b": y, "vocal": l == "vocal"})
+
+    vocal_ids = [i for i, p in enumerate(parts) if p["vocal"]]
+    nvoc = len(vocal_ids)
+    sim = np.zeros((nvoc, nvoc))
+    intensity = []
+    for j, i in enumerate(vocal_ids):
+        p = parts[i]
+        a, b = p["a"], p["b"]
+        active_mask = vocal_on[a:b]
+        vv = float(np.median(V[a:b][active_mask])) if active_mask.any() else float(np.median(V[a:b]))
+        bb = float(np.median(B[a:b]))
+        p.update(vocal_active=vv, band=bb, ratio=vv - bb, density=float(np.mean(active_mask)))
+        intensity.append((vv, bb, vv - bb))
+    for j in range(nvoc):
+        for k in range(nvoc):
+            p, q = parts[vocal_ids[j]], parts[vocal_ids[k]]
+            c = _contour_similarity(vc[p["a"]:p["b"]], vc[q["a"]:q["b"]])
+            difference = abs(p["vocal_active"] - q["vocal_active"]) + 0.5 * abs(p["band"] - q["band"])
+            sim[j, k] = 0.45 * c + 0.55 * math.exp(-difference / 6.0)
+
+    def set_part(p: dict[str, Any], kind: str, confidence: str, reason: str) -> None:
+        p.update(kind=kind, confidence=confidence, reason=reason)
+
+    if nvoc:
+        I = np.asarray(intensity)
+        # Choruses combine strong vocals with a strong band. Use absolute vocal
+        # level as well as vocal-vs-band so a quiet breakdown is not mistaken for a chorus.
+        score = I[:, 0] + 0.5 * (I[:, 1] - np.median(I[:, 1]))
+        if intensity_cut is not None:
+            # Strong singing is the main indicator; band energy and vocal prominence support it.
+            for j, i in enumerate(vocal_ids):
+                p = parts[i]
+                a0, b0 = p["a"], p["b"]
+                mask = vocal_on[a0:b0]
+                strong = float(np.mean(V[a0:b0][mask] >= intensity_cut)) if mask.any() else 0.0
+                score[j] = 10.0 * strong + 0.15 * (I[j, 0] - np.median(I[:, 0])) + 0.1 * (I[j, 2] - np.median(I[:, 2]))
+        spread = float(np.max(score) - np.min(score))
+        kinds = ["verse"] * nvoc
+        conf = ["low"] * nvoc
+        reasons = [""] * nvoc
+        if nvoc == 1:
+            reasons[0] = "only one vocal section; treated as a verse"
+        elif spread < 2.0:
+            for j in range(nvoc):
+                reasons[j] = "vocal sections have similar energy; verse/chorus distinction is uncertain"
         else:
-            labels.append("instrumental")
-    labels = _smooth_labels(labels, 3)
-    # chorus = louder vocal runs: run median within 6 dB of the loudest vocal run
-    runs = []
-    s = 0
-    for i in range(1, M + 1):
-        if i == M or labels[i] != labels[s]:
-            runs.append([s, i, labels[s]])
-            s = i
-    vruns = [(k, float(np.median(V[a:b]))) for k, (a, b, l) in enumerate(runs) if l == "vocal"]
-    top = max((v for _, v in vruns), default=-120.0)
-    last_vocal_run = max((k for k, _ in vruns), default=-1)
-    first_vocal_run = min((k for k, _ in vruns), default=10**9)
+            # Two-group separation of section intensity.
+            c1, c2 = float(np.min(score)), float(np.max(score))
+            for _ in range(12):
+                groups = [float(x) >= (c1 + c2) / 2 for x in score]
+                lo = [float(x) for x, g in zip(score, groups) if not g]
+                high = [float(x) for x, g in zip(score, groups) if g]
+                if not lo or not high:
+                    break
+                c1, c2 = float(np.mean(lo)), float(np.mean(high))
+            cut = (c1 + c2) / 2
+            for j in range(nvoc):
+                repeated = max((sim[j, k] for k in range(nvoc) if k != j and score[k] >= cut), default=0.0)
+                if float(score[j]) >= cut:
+                    kinds[j] = "chorus"
+                    conf[j] = "high" if repeated >= 0.7 and float(score[j]) - cut >= 1.0 else "medium"
+                    reasons[j] = "strong vocal and band energy" + ("; vocal contour repeats another chorus" if repeated >= 0.7 else "")
+                else:
+                    repeated = max((sim[j, k] for k in range(nvoc) if k != j and score[k] < cut), default=0.0)
+                    conf[j] = "high" if repeated >= 0.72 else "medium"
+                    reasons[j] = "lower vocal and band energy than the choruses" + ("; vocal contour repeats another verse" if repeated >= 0.72 else "")
+
+            # A distinct vocal section, usually later in the song, that matches neither
+            # the repeated verses nor the repeated choruses is a bridge.
+            verses = [j for j in range(nvoc) if kinds[j] == "verse"]
+            for j in range(nvoc):
+                if kinds[j] != "verse" or j < 2 or len(verses) < 3:
+                    continue
+                others = [k for k in range(nvoc) if k != j]
+                nearest = max(float(sim[j, k]) for k in others)
+                verse_nearest = max((float(sim[j, k]) for k in verses if k != j), default=0.0)
+                distinct_ratio = abs(float(I[j, 2] - np.median([I[k, 2] for k in verses if k != j])))
+                if j >= max(2, nvoc // 2) and any(kinds[k] == "chorus" for k in range(j)) and nearest < 0.65 and distinct_ratio >= 3.0:
+                    kinds[j] = "bridge"
+                    conf[j] = "medium" if nearest < 0.55 else "low"
+                    reasons[j] = "distinct later vocal section; energy and contour match neither repeated verses nor choruses"
+        for j, i in enumerate(vocal_ids):
+            parts[i]["vocal_chorus_similarity"] = None
+            set_part(parts[i], kinds[j], conf[j], reasons[j])
+            others = [(float(sim[j, k]), vocal_ids[k]) for k in range(nvoc) if k != j]
+            if others:
+                value, other = max(others)
+                parts[i]["similar_to_bar"] = int(parts[other]["a"] + 1)
+                parts[i]["similarity"] = round(value, 2)
+            parts[i].pop("vocal_chorus_similarity", None)
+
+    first_vocal = vocal_ids[0] if vocal_ids else None
+    last_vocal = vocal_ids[-1] if vocal_ids else None
+    for i, p in enumerate(parts):
+        if p["vocal"]:
+            continue
+        a, b = p["a"], p["b"]
+        length = b - a
+        duration = length * sec_per_bar
+        leader, gap = _solo_leader(a, b, melodic, B)
+        long_piece = length >= 32 or duration >= 64.0
+        if first_vocal is not None and i < first_vocal:
+            set_part(p, "intro", "high" if a == 0 else "medium", "instrumental opening before the first vocal")
+        elif last_vocal is not None and i > last_vocal:
+            set_part(p, "outro", "high", "instrumental ending after the last vocal")
+        elif long_piece:
+            set_part(p, "jam", "high" if not leader else "medium", "long instrumental passage" + (f"; {leader} is prominent" if leader else " played by the band"))
+        elif leader and length >= 4:
+            set_part(p, "solo", "medium", f"{leader} clearly leads without vocals")
+            p["lead_instrument"] = leader
+        elif first_vocal is None:
+            kind = "jam" if len(parts) == 1 or length >= 16 else "interlude"
+            set_part(p, kind, "low", "no vocal activity detected")
+        elif length <= 16:
+            set_part(p, "interlude", "high" if length <= 12 else "medium", "short instrumental link between vocal sections with no clearly leading instrument")
+        else:
+            set_part(p, "jam", "medium", "instrumental passage played by the whole band")
+
+    # Merge adjacent parts only when their resulting labels are the same kind.
+    merged: list[dict[str, Any]] = []
+    for p in parts:
+        if merged and merged[-1]["kind"] == p["kind"]:
+            merged[-1]["b"] = p["b"]
+            if p["confidence"] == "low" or merged[-1]["confidence"] == "low":
+                merged[-1]["confidence"] = "low"
+        else:
+            merged.append(dict(p))
+
+    totals: dict[str, int] = {}
+    for p in merged:
+        totals[p["kind"]] = totals.get(p["kind"], 0) + 1
     counters: dict[str, int] = {}
     sections = []
-    for k, (a, b, l) in enumerate(runs):
-        if l == "vocal":
-            med = float(np.median(V[a:b]))
-            kind = "chorus" if med >= top - 6.0 else "verse"
-            if k == last_vocal_run and kind == "chorus" and len(vruns) > 1:
-                kind = "chorus"
-        elif l == "instrumental":
-            if k < first_vocal_run and a <= first_band + 1:
-                kind = "intro"
-            elif k > last_vocal_run:
-                kind = "outro" if b >= M - 1 or all(r[2] != "vocal" for r in runs[k:]) else "instrumental"
-            else:
-                kind = "solo"
-        elif l == "intro":
-            kind = "intro"
-        else:
-            kind = "break"
+    for p in merged:
+        a, b, kind = p["a"], p["b"], p["kind"]
         counters[kind] = counters.get(kind, 0) + 1
-        sections.append({
-            "name": f"{kind.capitalize()} {counters[kind]}",
+        title = kind.capitalize()
+        numbered = kind in ("verse", "chorus") or (kind not in ("intro", "outro") and totals[kind] > 1)
+        item: dict[str, Any] = {
+            "name": f"{title} {counters[kind]}" if numbered else title,
             "kind": kind,
             "start_bar": a + 1,
             "end_bar": b + 1,  # exclusive, like bounce end_bar
             "vocal_db": round(float(np.median(V[a:b])), 1) if voc else None,
             "full_db": round(float(np.median(full_db[a:b])), 1),
-        })
-    # merge neighbours with the same kind
-    merged: list[dict[str, Any]] = []
-    for sct in sections:
-        if merged and merged[-1]["kind"] == sct["kind"]:
-            merged[-1]["end_bar"] = sct["end_bar"]
-        else:
-            merged.append(sct)
-    counters = {}
-    for sct in merged:
-        counters[sct["kind"]] = counters.get(sct["kind"], 0) + 1
-        sct["name"] = f"{sct['kind'].capitalize()} {counters[sct['kind']]}"
-    loud = sorted([s for s in voc], key=lambda s: s["name"])
+            "band_db": round(float(np.median(B[a:b])), 1),
+            "confidence": p["confidence"],
+            "low_confidence": p["confidence"] == "low",
+            "reason": p["reason"],
+        }
+        if p["vocal"]:
+            mask = vocal_on[a:b]
+            active_v = float(np.median(V[a:b][mask])) if mask.any() else float(np.median(V[a:b]))
+            item["vocal_to_band_db"] = round(active_v - float(np.median(B[a:b])), 1)
+        for key in ("similar_to_bar", "similarity", "lead_instrument"):
+            if key in p:
+                item[key] = p[key]
+        sections.append(item)
     loudest = sorted(range(M), key=lambda i: -V[i])[:8]
     return {
         "bars": M,
-        "vocal_tracks": [s["name"] for s in loud],
+        "vocal_tracks": sorted(s["name"] for s in voc),
         "vocal_threshold_db": round(thr, 1),
-        "sections": merged,
+        "sections": sections,
+        "low_confidence_sections": [s["name"] for s in sections if s["low_confidence"]],
         "loudest_vocal_bars": sorted(i + 1 for i in loudest),
         "per_bar_vocal_db": [round(float(v), 1) for v in V] if voc else None,
     }
@@ -591,40 +888,71 @@ def audit_session_audio(
             items = [{"bar": s["start_bar"], "name": s["name"]} for s in smap.get("sections", [])]
             res = create_markers_from_map(items, confirm=True)
             back = list(list_markers().get("markers") or [])
-            # rename is flaky: retry by bar for markers that kept their default name
             from .marker_edit import rename_marker
 
+            def at_bar(ms: list[dict[str, Any]]) -> dict[int, list[dict[str, Any]]]:
+                out: dict[int, list[dict[str, Any]]] = {}
+                for m in ms:
+                    out.setdefault(int(m["bar"]), []).append(m)
+                return out
+
             rename_retries = []
+            stop_retrying = False
+            for result in res.get("results") or []:
+                rename = result.get("rename") or {}
+                if rename.get("unexpected_changes"):
+                    stop_retrying = True
             for it in items:
-                cur = next((m for m in back if int(m["bar"]) == it["bar"]), None)
-                if cur is None or str(cur.get("name")) == it["name"]:
+                cur_matches = at_bar(back).get(int(it["bar"]), [])
+                if len(cur_matches) != 1 or str(cur_matches[0].get("name")) == it["name"] or stop_retrying:
                     continue
+                cur = cur_matches[0]
                 for _ in range(2):
                     try:
-                        rename_marker(int(cur["index"]), it["name"])
+                        rr = rename_marker(None, it["name"], bar=int(it["bar"]), beat=int(it.get("beat", 1)))
                     except Exception as exc:
+                        rr = {"ok": False, "note": str(exc)}
                         rename_retries.append({"bar": it["bar"], "error": str(exc)})
                     back = list(list_markers().get("markers") or [])
-                    cur = next((m for m in back if int(m["bar"]) == it["bar"]), cur)
+                    cur_matches = at_bar(back).get(int(it["bar"]), [])
+                    cur = cur_matches[0] if len(cur_matches) == 1 else {"bar": it["bar"], "name": None}
                     if str(cur.get("name")) == it["name"]:
                         break
+                    if rr.get("unexpected_changes"):
+                        stop_retrying = True
+                        break
                 rename_retries.append({"bar": it["bar"], "name": it["name"], "now": cur.get("name")})
+
             got = {(int(m["bar"]), str(m.get("name"))) for m in back}
-            missing = [it for it in items if (it["bar"], it["name"]) not in got]
+            by_bar = at_bar(back)
+            missing = [it for it in items if len(by_bar.get(int(it["bar"]), [])) != 1
+                       or str(by_bar[int(it["bar"])][0].get("name")) != it["name"]]
             lost = sorted(before_all - got)
-            wanted = {it["name"]: it["bar"] for it in items}
-            wrong_bar = [{"name": m.get("name"), "bar": int(m["bar"]), "expected_bar": wanted[str(m.get("name"))]}
-                         for m in back if str(m.get("name")) in wanted and int(m["bar"]) != wanted[str(m.get("name"))]]
+            wanted = {int(it["bar"]): it["name"] for it in items}
+            existing_bars = {bar for bar, _ in before_all}
+            wrong_bar = []
+            misnamed = []
+            for m in back:
+                bar = int(m["bar"])
+                if (bar, str(m.get("name"))) in before_all and bar not in wanted:
+                    continue
+                if bar in wanted:
+                    if str(m.get("name")) != wanted[bar]:
+                        misnamed.append({"bar": bar, "name": m.get("name"), "expected_name": wanted[bar]})
+                elif bar not in existing_bars:
+                    wrong_bar.append({"name": m.get("name"), "bar": bar,
+                                      "expected_bar": next((int(it["bar"]) for it in items if it["name"] == m.get("name")), None)})
+            duplicate_bars = sorted(bar for bar, ms in by_bar.items() if bar in wanted and len(ms) > 1)
             marker_write = {
-                "written": not missing and not lost and not wrong_bar,
+                "written": not missing and not lost and not wrong_bar and not duplicate_bars,
                 "names_on_wrong_bar": wrong_bar,
                 "requested": items,
                 "read_back": [{"name": m.get("name"), "bar": m.get("bar")} for m in back],
                 "missing": missing,
                 "preexisting_markers_lost": lost,
                 "rename_retries": rename_retries,
-                "misnamed": [{"bar": int(m["bar"]), "name": m.get("name")} for m in back
-                             if any(int(m["bar"]) == it["bar"] and str(m.get("name")) != it["name"] for it in items)],
+                "misnamed": misnamed,
+                "duplicate_bars": duplicate_bars,
                 "tool_results": res.get("results"),
             }
             markers = back
@@ -659,6 +987,9 @@ def audit_session_audio(
             + ("; recommend " + ", ".join(rtxt) if rtxt else "; aligned")
         )
     summary_lines.append(f"Sections ({section_source}): " + ", ".join(f"{s['name']} {s['start_bar']}-{s['end_bar'] - 1 if s.get('end_bar') else '?'}" for s in sections))
+    low_conf = smap.get("low_confidence_sections") or []
+    if low_conf:
+        summary_lines.append("Low-confidence audio section labels: " + ", ".join(low_conf))
     summary_lines.append(f"Last audio at {last_audio:.1f} s; recommended full-bounce end_bar {end_bar}.")
     if marker_write is not None:
         summary_lines.append("Markers: " + ("written and verified" if marker_write.get("written") else f"not written ({marker_write.get('reason') or 'read-back mismatch'})"))
@@ -682,6 +1013,7 @@ def audit_session_audio(
         "section_source": section_source,
         "sections": sections,
         "audio_sections": smap.get("sections"),
+        "low_confidence_sections": low_conf,
         "loudest_vocal_bars": smap.get("loudest_vocal_bars"),
         "markers": None if markers is None else [{"name": m.get("name"), "bar": m.get("bar"), "length": m.get("length")} for m in markers],
         "marker_write": marker_write,
@@ -711,7 +1043,7 @@ def register_mcp_tools(mcp: Any) -> None:
         write_markers: bool = False,
         check_plugins: bool = False,
     ) -> dict[str, Any]:
-        """Audit a session's audio files: empty/silent tracks, clipped sources (peak >= -0.1 dBFS, clipped runs), paired-mic polarity and offset (40-150 Hz cross-correlation, with recommended set_region_delay ticks and set_polarity), a section map (existing Logic markers when present, otherwise an audio guess), and the last audio with a recommended full-bounce end_bar. Read-only unless write_markers=True, which writes the audio section guess as named markers only when the project has none, then reads them back."""
+        """Audit a session's audio files: empty/silent tracks, clipped sources (peak >= -0.1 dBFS, clipped runs), paired-mic polarity and offset (40-150 Hz cross-correlation, with recommended set_region_delay ticks and set_polarity), a section map (existing Logic markers when present, otherwise an audio guess labeled Intro, Verse, Chorus, Bridge, Interlude, Jam, Solo or Outro, with confidence and a low_confidence flag for each guess), and the last audio with a recommended full-bounce end_bar. Read-only unless write_markers=True, which writes the audio section guess as named markers only when the project has none, then reads them back."""
         from . import audio_audit
 
         return audio_audit.audit_session_audio(

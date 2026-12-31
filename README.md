@@ -165,7 +165,7 @@ cat ~/lsm-verify-runs/latest/progress.json
 Alongside `list_markers`, `create_marker_at_playhead` and `jump_to_marker`:
 
 - `create_marker(bar, beat=1, name=None, length_bars=None)` moves the playhead with Go To Position, creates the marker, then renames or resizes it.
-- `rename_marker(index_or_name, new_name)`
+- `rename_marker(index_or_name, new_name, bar=None, beat=1)`
 - `edit_marker(index_or_name, new_bar=None, new_beat=None, new_length=None, new_name=None)` moves, resizes or renames a marker.
 - `delete_marker(index_or_name)`
 - `delete_markers(indices_or_names=None, start_bar=None, end_bar=None, confirm=False)` bulk-deletes; the dry run lists what would be deleted.

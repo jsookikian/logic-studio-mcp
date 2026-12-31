@@ -144,10 +144,10 @@ def set_fader_db(channel: int, db: float, track_name: str | None = None) -> dict
         res["route"] = "mcu"
         if fb and track_name:
             mcu_db = (res.get("strip") or {}).get("fader_db")
-            if mcu_db is None or abs(float(mcu_db) - float(db)) > 0.35:
+            if mcu_db is None or float(mcu_db) != float(db):
                 from .routing import read_inspector_strip_controls, set_inspector_fader_db
                 got = read_inspector_strip_controls(track_name).get("fader_db")
-                if got is None or abs(float(got) - float(db)) > 0.35:
+                if got is None or float(got) != float(db):
                     out = set_inspector_fader_db(track_name, db)
                     out["route"] = "inspector_ax"
                     return out
@@ -1174,11 +1174,12 @@ def create_marker(bar: int, beat: int = 1, name: str | None = None, length_bars:
 
 
 @mcp.tool()
-def rename_marker(index_or_name: int | str, new_name: str) -> dict[str, Any]:
-    """Rename a marker (1-based index or name) via the Marker List. Not yet live-verified."""
+def rename_marker(index_or_name: int | str | None, new_name: str, bar: int | None = None,
+                  beat: int = 1) -> dict[str, Any]:
+    """Rename a marker via the Marker List, by bar (and beat), or by 1-based index or name. Moves the playhead to that marker, edits only if the editor shows its current name, restores the playhead, and verifies by bar."""
     from .marker_edit import rename_marker as _f
 
-    return _f(index_or_name=index_or_name, new_name=new_name)
+    return _f(index_or_name=index_or_name, new_name=new_name, bar=bar, beat=beat)
 
 
 @mcp.tool()

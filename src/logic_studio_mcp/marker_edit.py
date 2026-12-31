@@ -250,11 +250,116 @@ def _find_at(markers: list[dict[str, Any]], bar: int, beat: int) -> dict[str, An
 # Tools
 # ---------------------------------------------------------------------------
 
-def rename_marker(index_or_name: int | str, new_name: str) -> dict[str, Any]:
-    """Rename a marker via Marker List AXSelectedRows + Edit + AXTextArea AXValue (zero mouse, zero keystrokes)."""
+def _pos(m: dict[str, Any]) -> tuple[int, int, int, int]:
+    return (int(m["bar"]), int(m.get("beat", 1)), int(m.get("div", 1)), int(m.get("tick", 1)))
+
+
+def marker_changes(before: list[dict[str, Any]], after: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Compare two marker snapshots by timeline position."""
+    a = {_pos(m): str(m.get("name", "")) for m in before}
+    b = {_pos(m): str(m.get("name", "")) for m in after}
+    changes = []
+    for p in sorted(set(a) | set(b)):
+        if p not in a or p not in b or a[p].strip() != b[p].strip():
+            changes.append({"bar": p[0], "beat": p[1], "before": a.get(p), "after": b.get(p)})
+    return changes
+
+
+def _row_position(row: Any) -> tuple[int, int, int, int] | None:
+    from .markers import POS_RE, _attr, _children
+
+    def walk(e: Any, depth: int) -> tuple[int, int, int, int] | None:
+        if _attr(e, "AXRole") == "AXGroup":
+            m = POS_RE.match(str(_attr(e, "AXDescription") or ""))
+            if m:
+                return tuple(int(m.group(i)) for i in range(1, 5))  # type: ignore[return-value]
+        if depth < 3:
+            for c in _children(e):
+                found = walk(c, depth + 1)
+                if found is not None:
+                    return found
+        return None
+
+    return walk(row, 0)
+
+
+def _select_position(win: Any, target: dict[str, Any]) -> Any:
+    """Select the Marker List row whose own position is the requested marker's position."""
     import ApplicationServices as AS
-    from .markers import _attr
+    from .markers import _find_table
+
+    want = _pos(target)
+    rows = [r for r in _rows(win) if _row_position(r) == want]
+    if len(rows) != 1:
+        raise RuntimeError(f"Expected one Marker List row at bar {want[0]} beat {want[1]}, found {len(rows)}")
+    row = rows[0]
+    tbl = _find_table(win)
+    if tbl is not None:
+        AS.AXUIElementSetAttributeValue(tbl, "AXSelectedRows", [row])
+    AS.AXUIElementSetAttributeValue(row, "AXSelected", True)
+    return row
+
+
+def _wait_for(check: Any, timeout: float = 1.5, interval: float = 0.05) -> Any:
+    deadline = time.monotonic() + timeout
+    while True:
+        value = check()
+        if value or time.monotonic() >= deadline:
+            return value
+        time.sleep(interval)
+
+
+def _editor_controls(win: Any) -> tuple[Any, Any]:
+    from .markers import _attr, _children
+
+    # Skip the table itself: editor controls sit beside it.
+    found: dict[str, Any] = {}
+
+    def walk(e: Any, depth: int) -> None:
+        role = _attr(e, "AXRole")
+        if role == "AXTable":
+            return
+        if role == "AXButton" and str(_attr(e, "AXTitle") or "").strip() == _L("Edit"):
+            found.setdefault("edit", e)
+        elif role == "AXTextArea":
+            found.setdefault("text", e)
+        if depth < 7:
+            for c in _children(e):
+                walk(c, depth + 1)
+
+    walk(win, 0)
+    if "edit" not in found or "text" not in found:
+        for n in _descendants(win, 7):
+            role = _attr(n, "AXRole")
+            if role == "AXButton" and str(_attr(n, "AXTitle") or "").strip() == _L("Edit"):
+                found.setdefault("edit", n)
+            elif role == "AXTextArea":
+                found.setdefault("text", n)
+    return found.get("edit"), found.get("text")
+
+
+def _editor_text_matches(text: Any, name: str) -> bool:
+    t = str(text or "").strip()
+    n = str(name).strip()
+    if t == n:
+        return True
+    # Logic exposes unnamed markers as a numbered placeholder in the text editor.
+    import re
+    return t == "Marker ##" and re.fullmatch(r"Marker \d+", n) is not None
+
+
+def rename_marker(index_or_name: int | str | None, new_name: str, bar: int | None = None,
+                  beat: int = 1) -> dict[str, Any]:
+    """Rename a marker. With bar, address the marker at that bar; otherwise use index or name.
+
+    Logic's Marker List text editor follows the playhead, not only the selected row.
+    Move the playhead to the marker, confirm the editor shows that marker's name,
+    write the new name, and verify the result by position.
+    """
+    import ApplicationServices as AS
+    from .markers import _attr, _find_table
     from .plugins import _get_logic_app
+    from .regions import get_playhead, set_playhead
 
     want = str(new_name).strip()
     if not want:
@@ -262,44 +367,119 @@ def rename_marker(index_or_name: int | str, new_name: str) -> dict[str, Any]:
     _, app_el = _get_logic_app(activate=True)
     win, was_open = _open_marker_list(app_el)
     wrote = False
+    editing = False
+    edit_btn = None
+    failure = None
+    original_playhead = None
+    target: dict[str, Any] | None = None
+    before: list[dict[str, Any]] = []
+    after: list[dict[str, Any]] = []
     try:
         before = _snapshot(win)
-        target = resolve_marker(before, index_or_name)
-        AS.AXUIElementPerformAction(win, "AXRaise")
-        AS.AXUIElementSetAttributeValue(win, "AXMain", True)
-        time.sleep(0.12)
-        _select_row(win, target["index"])
+        if bar is not None:
+            matches = [m for m in before if int(m["bar"]) == int(bar) and int(m["beat"]) == int(beat)]
+            if len(matches) != 1:
+                raise ValueError(f"Expected one marker at bar {bar} beat {beat}, found {len(matches)}")
+            target = matches[0]
+        else:
+            if index_or_name is None:
+                raise ValueError("Give a marker index, name, or bar")
+            target = resolve_marker(before, index_or_name)
+        position = _pos(target)
 
-        all_nodes = _descendants(win, 7)
-        edit_btn = next(
-            (n for n in all_nodes if _attr(n, "AXRole") == "AXButton" and str(_attr(n, "AXTitle") or "").strip() == "Edit"),
-            None,
-        )
-        if edit_btn is not None:
-            fe0 = _attr(app_el, "AXFocusedUIElement")
-            if fe0 is None or _attr(fe0, "AXRole") != "AXTextArea":
-                AS.AXUIElementPerformAction(edit_btn, "AXPress")
-                time.sleep(0.15)
-            ta = next((n for n in _descendants(win, 7) if _attr(n, "AXRole") == "AXTextArea"), None)
-            if ta is not None:
-                AS.AXUIElementSetAttributeValue(ta, "AXFocused", True)
-                err_v = AS.AXUIElementSetAttributeValue(ta, "AXValue", want)
-                time.sleep(0.12)
-                if err_v == 0:
-                    wrote = True
-                AS.AXUIElementPerformAction(edit_btn, "AXPress")
-                time.sleep(0.15)
-        after = _snapshot(win)
+        if str(target["name"]).strip() == want:
+            after = _snapshot(win)
+        else:
+            original_playhead = get_playhead()
+            current = original_playhead
+            at_target = (int(current["bar"]), int(current["beat"]), int(current.get("div", 1)),
+                         int(current.get("tick", 1))) == position
+            if not at_target:
+                moved = set_playhead(int(target["bar"]), int(target["beat"]))
+                if not moved.get("verified"):
+                    failure = f"Playhead did not move to bar {target['bar']} beat {target['beat']}; marker not renamed"
+            if int(target.get("div", 1)) != 1 or int(target.get("tick", 1)) != 1:
+                failure = "Marker is not on a beat boundary; cannot position the marker editor exactly"
+            win, _ = _open_marker_list(app_el)
+            AS.AXUIElementPerformAction(win, "AXRaise")
+            AS.AXUIElementSetAttributeValue(win, "AXMain", True)
+
+            if failure is None:
+                row = _select_position(win, target)
+                edit_btn, ta = _editor_controls(win)
+                if edit_btn is None or ta is None:
+                    failure = "Marker List text editor was not found; marker not renamed"
+                else:
+                    old_name = str(target["name"]).strip()
+
+                    def editor_ready() -> bool:
+                        _, area = _editor_controls(win)
+                        return area is not None and _editor_text_matches(_attr(area, "AXValue"), old_name)
+
+                    def selection_ok() -> bool:
+                        tbl = _find_table(win)
+                        selected = list(_attr(tbl, "AXSelectedRows") or []) if tbl is not None else []
+                        return len(selected) == 1 and _row_position(selected[0]) == position
+
+                    _wait_for(editor_ready, timeout=0.6)
+                    # The editor may refresh only when editing begins; open it and check again.
+                    AS.AXUIElementPerformAction(edit_btn, "AXPress")
+                    editing = True
+                    ready = _wait_for(lambda: editor_ready() and selection_ok(), timeout=1.2)
+                    _, ta = _editor_controls(win)
+                    if not ready:
+                        shown = None if ta is None else str(_attr(ta, "AXValue") or "")
+                        failure = (f"Marker editor does not match the marker at bar {target['bar']} "
+                                   f"(expected {old_name!r}, editor shows {shown!r}); marker not renamed")
+                    else:
+                        AS.AXUIElementSetAttributeValue(ta, "AXFocused", True)
+                        err_v = AS.AXUIElementSetAttributeValue(ta, "AXValue", want)
+                        if err_v == 0:
+                            wrote = True
+                        else:
+                            failure = f"Could not write the marker name (AX error {err_v})"
+                    AS.AXUIElementPerformAction(edit_btn, "AXPress")
+                    editing = False
+
+            def changed_or_wrong() -> bool:
+                snap = _snapshot(win)
+                cur = next((m for m in snap if _pos(m) == position), None)
+                other_changes = [c for c in marker_changes(before, snap)
+                                 if (c["bar"], c["beat"]) != (position[0], position[1])]
+                return bool(other_changes or (cur is not None and str(cur["name"]).strip() == want))
+
+            if wrote:
+                _wait_for(changed_or_wrong, timeout=1.5)
+            after = _snapshot(win)
     finally:
+        if editing and edit_btn is not None:
+            try:
+                AS.AXUIElementPerformAction(edit_btn, "AXPress")
+            except Exception:
+                pass
         _close_if_needed(win, was_open, app_el)
-    ok = any(m["index"] == target["index"] and str(m["name"]).strip() == want for m in after)
+        if original_playhead is not None and target is not None:
+            try:
+                op = original_playhead
+                if (int(op["bar"]), int(op["beat"])) != (int(target["bar"]), int(target["beat"])):
+                    set_playhead(int(op["bar"]), int(op["beat"]))
+            except Exception:
+                pass
+
+    assert target is not None
+    # Independent fresh read after closing/restoring focus catches edits lost on close.
+    after = _snapshot()
+    changes = marker_changes(before, after)
+    cur = next((m for m in after if _pos(m) == _pos(target)), None)
+    unexpected = [c for c in changes if (c["bar"], c["beat"]) != (int(target["bar"]), int(target["beat"]))]
+    ok = cur is not None and str(cur["name"]).strip() == want and not unexpected and failure is None
     from . import log as _log_d
     _log_d.decision(
         "marker.rename",
-        f"rename marker {target['index']} -> {want!r} ok={ok} via AXSelectedRows+AXTextArea",
+        f"rename marker at bar {target['bar']} -> {want!r} ok={ok} via playhead+AXTextArea",
         route="ax",
         expected=want,
-        observed=next((m["name"] for m in after if m["index"] == target["index"]), None),
+        observed=None if cur is None else cur["name"],
     )
     return {
         "ok": ok,
@@ -308,16 +488,16 @@ def rename_marker(index_or_name: int | str, new_name: str) -> dict[str, Any]:
         "ax_write_attempted_ok": wrote,
         "method": "marker_list_ax_textarea",
         "before": target,
+        "after": cur,
+        "changes": changes,
+        "unexpected_changes": unexpected,
         "markers": after,
-        "note": None if ok else "Marker name did not change after Marker List AXTextArea write.",
+        "note": None if ok else (failure or "Marker read-back by position did not confirm the requested rename."),
     }
 
 
 def create_marker(bar: int, beat: int = 1, name: str | None = None, length_bars: int | None = None) -> dict[str, Any]:
-    """Create a marker at an explicit bar/beat: move the playhead (Go To Position), Navigate > Create Marker, then rename/resize.
-
-    NOT YET LIVE-VERIFIED.
-    """
+    """Create a marker at an explicit bar/beat: move the playhead (Go To Position), Navigate > Create Marker, then rename/resize."""
     from .regions import set_playhead
 
     bar = int(bar)
@@ -332,23 +512,38 @@ def create_marker(bar: int, beat: int = 1, name: str | None = None, length_bars:
         if _find_at(before, bar, beat) is not None:
             return {"ok": False, "created": False, "reason": f"A marker already exists at {bar} {beat}", "markers": before}
         moved = set_playhead(bar, beat)
+        if not moved.get("verified"):
+            return {"ok": False, "created": False, "reason": "Playhead did not reach the requested position; no marker created",
+                    "playhead": moved, "markers": _snapshot()}
         created = markers_mod.create_marker_at_playhead()
-        mid = _snapshot(win)
-        new = _find_at(mid, bar, beat)
-        if new is None:
-            new_ones = [m for m in mid if m["index"] not in {b["index"] for b in before} or m not in before]
-            new = new_ones[0] if len(mid) == len(before) + 1 and new_ones else None
-        out: dict[str, Any] = {"live_verified": LIVE_VERIFIED, "playhead": moved, "create": created, "marker": new}
-        if new is not None and name:
-            out["rename"] = rename_marker(new["index"], name)
-        if new is not None and length_bars is not None:
-            out["resize"] = edit_marker(new["index"], new_length=length_bars)
-        after = _snapshot(win)
+        new = _wait_for(lambda: _find_at(_snapshot(), bar, beat), timeout=1.5)
+        out: dict[str, Any] = {"live_verified": LIVE_VERIFIED, "playhead": moved, "create": created, "marker": new or None}
+        if new and name:
+            out["rename"] = rename_marker(None, name, bar=bar, beat=beat)
+        if new and length_bars is not None:
+            mid = _snapshot()
+            current = _find_at(mid, bar, beat)
+            if current is not None:
+                out["resize"] = edit_marker(current["index"], new_length=length_bars)
+        after = _snapshot()
+        final = _find_at(after, bar, beat)
+        out["marker"] = final
         out["markers"] = after
-        out["ok"] = _find_at(after, bar, beat) is not None
+        out["created"] = final is not None
+        out["ok"] = final is not None and (not name or str(final["name"]).strip() == str(name).strip())
+        if length_bars is not None and not out.get("resize", {}).get("ok"):
+            out["ok"] = False
+        if final is not None and out.get("rename", {}).get("unexpected_changes"):
+            out["ok"] = False
         return out
     finally:
-        _close_if_needed(win, was_open, app_el)
+        try:
+            w2 = next((w for w in list(markers_mod._attr(app_el, "AXWindows") or [])
+                       if _L("marker") in str(markers_mod._attr(w, "AXTitle") or "").lower()), None)
+            if w2 is not None:
+                _close_if_needed(w2, was_open, app_el)
+        except Exception:
+            pass
 
 
 def edit_marker(
@@ -437,11 +632,13 @@ def edit_marker(
                 writes["length"] = ok_l
         finally:
             _close_if_needed(win, was_open)
+    final_bar = int(new_bar) if new_bar is not None else int(target["bar"])
+    final_beat = int(new_beat) if new_beat is not None else int(target["beat"])
     if new_name is not None:
-        writes["name"] = bool(rename_marker(target["index"], new_name).get("ok"))
-    after = _snapshot(_em_win)
+        writes["name"] = bool(rename_marker(None, new_name, bar=final_bar, beat=final_beat).get("ok"))
+    after = _snapshot()
     _close_if_needed(_em_win, _em_was, _em_app)
-    cur = next((m for m in after if m["index"] == target["index"]), None)
+    cur = _find_at(after, final_bar, final_beat)
     checks = []
     if new_bar is not None:
         checks.append(cur is not None and int(cur["bar"]) == int(new_bar))
@@ -483,7 +680,13 @@ def delete_marker(index_or_name: int | str) -> dict[str, Any]:
         _AS0.AXUIElementPerformAction(win, "AXRaise")
         _AS0.AXUIElementSetAttributeValue(win, "AXMain", True)
         time.sleep(0.08)
-        row = _select_row(win, target["index"])
+        row = _select_position(win, target)
+        time.sleep(0.15)
+        from .markers import _find_table
+        table = _find_table(win)
+        selected = list(markers_mod._attr(table, "AXSelectedRows") or []) if table is not None else []
+        if len(selected) != 1 or _row_position(selected[0]) != _pos(target):
+            raise RuntimeError(f"Could not select only the marker at bar {target['bar']}; nothing deleted")
         _rr = _rrect(row)
         if _rr is not None and _rr[2] > 10 and _rr[3] > 5:
             _qclick(_rr[0] + min(40.0, _rr[2] * 0.2), _rr[1] + _rr[3] * 0.5)
@@ -505,8 +708,18 @@ def delete_marker(index_or_name: int | str) -> dict[str, Any]:
             _close_if_needed(win, was_open, app_el)
         except Exception:
             pass
+    expected = {_pos(m): m["name"] for m in before if _pos(m) != _pos(target)}
+    actual = {_pos(m): m["name"] for m in after}
+    # Logic automatically renumbers remaining default names ("Marker 10" -> "Marker 9").
+    # Accept only that change; custom names and positions must remain identical.
+    import re
+    for pos, name in list(expected.items()):
+        other = actual.get(pos)
+        if other is not None and other != name and re.fullmatch(r"Marker \d+", str(name)) and re.fullmatch(r"Marker \d+", str(other)):
+            expected[pos] = other
     return {
-        "ok": len(after) == len(before) - 1,
+        "ok": expected == actual,
+        "verified": expected == actual,
         "live_verified": LIVE_VERIFIED,
         "deleted": target,
         "menu_used": used,
@@ -556,7 +769,13 @@ def create_markers_from_map(items: list[dict[str, Any]], confirm: bool = True) -
             continue
         try:
             r = create_marker(p["bar"], p.get("beat", 1), p.get("name"))
-            results.append({**p, "ok": r.get("ok")})
+            entry = {**p, "ok": r.get("ok")}
+            if r.get("rename"):
+                rr = r["rename"]
+                entry["rename"] = {k: rr.get(k) for k in ("ok", "note", "unexpected_changes")}
+            if r.get("reason"):
+                entry["reason"] = r["reason"]
+            results.append(entry)
         except Exception as exc:
             results.append({**p, "ok": False, "error": str(exc)})
     return {"dry_run": False, "live_verified": LIVE_VERIFIED, "results": results, "markers": _snapshot()}
