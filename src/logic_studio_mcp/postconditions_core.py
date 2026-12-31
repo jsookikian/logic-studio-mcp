@@ -314,6 +314,147 @@ def _verdict(name: str, expected: Any, actual: Any, source: Any, observed: bool,
     return _result(name, expected, actual, source, status, t0, **extra)
 
 
+def _generic_slot(slot: dict[str, Any]) -> bool:
+    return _plugin_key(slot.get("name")) in ("audio plug-in", "audio plugin", "")
+
+
+def _slot_names_match(want: Any, got: Any, *, inspector: bool = False) -> bool:
+    w, g = _plugin_key(want), _plugin_key(got)
+    if not w or not g or g in ("audio plug-in", "audio plugin"):
+        return False
+    if w == g:
+        return True
+    # Logic abbreviates long names in Inspector slots, for example to ten characters.
+    return bool(inspector and len(g) >= 9 and w.startswith(g.rstrip("….")))
+
+
+def _fresh_verification_slots(track: str) -> dict[str, Any]:
+    from . import plugins as P
+    try:
+        ins = P.read_inspector_slots_selecting(track)
+        if ins is not None:
+            return {"source": "inspector_ax_slots", "slots": ins}
+    except Exception:
+        pass
+    try:
+        _, app = P._get_logic_app(activate=False)
+        strip, matched = P._find_channel_strip(app, track, strict=True)
+        if _norm(matched) != _norm(track):
+            return {"source": None, "slots": None}
+        slots = [{"slot": s.get("slot"), "name": s.get("name"),
+                  "bypassed": None if _plugin_key(s.get("name")) in ("audio plug-in", "audio plugin", "") else s.get("bypassed")}
+                 for s in P._get_strip_plugins(strip)]
+        return {"source": "mixer_ax_slots", "slots": slots}
+    except Exception as exc:
+        return {"source": None, "slots": None, "error": f"{type(exc).__name__}: {exc}"}
+
+
+def _numeric_slot(value: Any) -> int | None:
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, str) and value.strip().isdigit():
+        return int(value.strip())
+    return None
+
+
+def _resolve_verification_slot(track: str, obs: dict[str, Any], entry: dict[str, Any]) -> dict[str, Any]:
+    from . import plugins as P
+    if obs.get("source") == "inspector_ax_slots" and not _generic_slot(entry):
+        return entry
+    if not _generic_slot(entry):
+        return entry
+    details = P.read_mixer_slot_details(track, int(entry["slot"]))
+    entry.update(name=details.get("name") or "", bypassed=details.get("bypassed"))
+    obs["source"] = "mixer_slot_plugin_details"
+    return entry
+
+
+def _check_insert_or_bypass(name: str, kw: dict[str, Any], result: dict[str, Any],
+                            before: dict[str, Any] | None, t0: float) -> dict[str, Any]:
+    track = kw.get("track_name") or kw.get("track")
+    last: dict[str, Any] | None = None
+    # Logic can update the slot list shortly after the write returns.
+    for attempt in range(3):
+        obs = _fresh_verification_slots(track) if track else {"source": None, "slots": None}
+        slots = obs.get("slots")
+        inspector = obs.get("source") == "inspector_ax_slots"
+
+        if name == "insert_plugin":
+            want = _plugin_key(kw.get("plugin_name"))
+            before_n = (before or {}).get("count")
+            observed = isinstance(slots, list) and before_n is not None
+            match = False
+            if observed and want:
+                added = len(slots) > before_n
+                if added:
+                    # Appended inserts normally occupy the last slot. Read only as needed.
+                    for entry in reversed(slots):
+                        if _generic_slot(entry):
+                            _resolve_verification_slot(track, obs, entry)
+                        if _slot_names_match(want, entry.get("name"), inspector=inspector):
+                            match = True
+                            break
+                previous = (before or {}).get("names") or []
+                if match and inspector and before and before.get("inspector_names") is not None:
+                    previous = before["inspector_names"]
+                    current = [_plugin_key(s.get("name")) for s in slots]
+                    old_count = sum(1 for n in previous if _slot_names_match(want, n, inspector=True))
+                    new_count = sum(1 for n in current if _slot_names_match(want, n, inspector=True))
+                    match = new_count > old_count
+                if not match and added and any(_generic_slot(s) for s in slots):
+                    observed = False
+            names = [_plugin_key(s.get("name")) for s in slots] if isinstance(slots, list) else None
+            expected = f"{want} present (slot count > {before_n})" if before_n is not None else f"{want} present"
+            last = _verdict(name, expected, names, obs.get("source"), bool(observed), bool(match), t0)
+        else:
+            want = kw.get("bypassed")
+            requested = kw.get("slot_or_name")
+            number = _numeric_slot(requested)
+            hit = None
+            got = None
+            if isinstance(slots, list):
+                if number is None and isinstance(requested, str) and requested.strip():
+                    candidates = []
+                    for entry in slots:
+                        if _generic_slot(entry):
+                            _resolve_verification_slot(track, obs, entry)
+                        if _slot_names_match(requested, entry.get("name"), inspector=inspector):
+                            candidates.append(entry)
+                    if len(candidates) == 1:
+                        hit = candidates[0]
+                if hit is None:
+                    number = number if number is not None else _numeric_slot(result.get("slot"))
+                    if number is not None:
+                        hit = next((s for s in slots if s.get("slot") == number), None)
+                if hit is not None:
+                    if _generic_slot(hit):
+                        _resolve_verification_slot(track, obs, hit)
+                    if hit.get("bypassed") is not None:
+                        got = bool(hit["bypassed"])
+            if want is None:
+                b0 = (before or {}).get("bypassed")
+                match = got is not None and b0 is not None and got is not bool(b0)
+                expected = f"toggled from {b0}"
+            else:
+                match = got is not None and got is bool(want)
+                expected = bool(want)
+            last = _verdict(name, expected, got, obs.get("source"), got is not None, bool(match), t0)
+        if last["status"] == "confirmed":
+            return last
+        # A failed write that did not insert anything should not repeatedly open windows.
+        if name == "insert_plugin" and isinstance(slots, list) and (before or {}).get("count") is not None:
+            if len(slots) > before["count"]:
+                return last
+        if name == "toggle_plugin_bypass" and obs.get("source") == "mixer_slot_plugin_details":
+            return last
+        if attempt < 2:
+            time.sleep(0.25)
+    assert last is not None
+    return last
+
+
 def check(name: str, kw: dict[str, Any], result: Any, before: dict[str, Any] | None = None) -> dict[str, Any] | None:
     if name not in CORE_MIXING_WRITES or not isinstance(result, dict):
         return None
@@ -335,7 +476,7 @@ def check(name: str, kw: dict[str, Any], result: Any, before: dict[str, Any] | N
             observed = got is not _MISSING and got is not None
             tgt = max(-96.0, min(6.0, float(want))) if want is not None else None
             g = _num(got) if observed else None
-            match = tgt is not None and g is not None and (abs(g - tgt) <= 0.35 or (tgt <= -90 and g <= -90))
+            match = tgt is not None and g is not None and (g == tgt or (tgt <= -96 and g == float("-inf")))
         elif key == "pan":
             observed = got is not _MISSING and got is not None
             match = observed and want is not None and abs(float(got) - float(want)) <= 1
@@ -385,7 +526,8 @@ def check(name: str, kw: dict[str, Any], result: Any, before: dict[str, Any] | N
         else:
             want = kw.get("value")
             got = p.get("control") if isinstance(p, dict) else None
-            match = want is not None and got is not None and abs(float(got) - float(want)) <= 0.01
+            from .exact_values import raw_equal
+            match = raw_equal(want, got, float32="osc" in str(src))
         return _verdict(name, want, got, src, got is not None, bool(match), t0)
 
     if name == "set_plugin_param":
@@ -405,6 +547,8 @@ def check(name: str, kw: dict[str, Any], result: Any, before: dict[str, Any] | N
                     hit = next((r for r in rows if _norm(r.get("name")) == _norm(kw.get("param_name"))), None)
                     if hit is not None:
                         got = hit.get("value_description") if want_disp is not None else hit.get("value")
+                        if want_disp is not None and got is None and hit.get("role") in ("AXPopUpButton", "AXCheckBox"):
+                            got = hit.get("value")
                         src = "plugin_window_controls_ax"
         except Exception as exc:
             src = f"ax_error: {exc}"
@@ -416,18 +560,21 @@ def check(name: str, kw: dict[str, Any], result: Any, before: dict[str, Any] | N
                 hit = next((x for x in rows if _norm(x.get("name")) == _norm(kw.get("param_name"))), None)
                 if hit is not None:
                     got = hit.get("value_description") if want_disp is not None else hit.get("value")
+                    if want_disp is not None and got is None and hit.get("role") in ("AXPopUpButton", "AXCheckBox"):
+                        got = hit.get("value")
                     src = f"{r.get('route', 'params')}_params_read"
             except Exception as exc:
                 src = f"params_error: {exc}"
+        from .exact_values import display_equal, raw_equal
         want = want_disp if want_disp is not None else kw.get("value")
         if want_disp is not None:
-            wn, gn = _num(want), _num(got)
-            match = (wn is not None and gn is not None and abs(wn - gn) <= max(0.11, abs(wn) * 0.02)) or (
-                got is not None and _norm(got) == _norm(want))
+            match = display_equal(want, got)
         else:
-            wn, gn = _num(want), _num(got)
-            match = wn is not None and gn is not None and abs(wn - gn) <= max(0.01, abs(wn) * 0.01)
+            match = raw_equal(want, got, float32=str(src).startswith("osc"))
         return _verdict(name, want, got, src, got is not None, bool(match), t0)
+
+    if name in ("insert_plugin", "toggle_plugin_bypass"):
+        return _check_insert_or_bypass(name, kw, result, before, t0)
 
     if name in ("insert_plugin", "remove_plugin", "toggle_plugin_bypass"):
         obs = read_plugins(track) if track else {"source": None}
@@ -804,6 +951,38 @@ def snapshot_before(name: str, kw: dict[str, Any]) -> dict[str, Any] | None:
             if not isinstance(slots, list):
                 return None
             snap: dict[str, Any] = {"count": len(slots), "names": [_plugin_key(s.get("name")) for s in slots]}
+            if name in ("insert_plugin", "toggle_plugin_bypass"):
+                needs_toggle_state = name == "toggle_plugin_bypass" and kw.get("bypassed") is None
+                if not needs_toggle_state:
+                    if name == "insert_plugin" and obs.get("source") == "inspector_ax_slots":
+                        snap["inspector_names"] = list(snap["names"])
+                    return snap
+                fresh = _fresh_verification_slots(track)
+                fs = fresh.get("slots")
+                if isinstance(fs, list):
+                    tgt = kw.get("slot_or_name")
+                    number = _numeric_slot(tgt)
+                    inspector = fresh.get("source") == "inspector_ax_slots"
+                    hits = []
+                    for entry in fs:
+                        if number is not None:
+                            if entry.get("slot") == number:
+                                hits.append(entry)
+                                break
+                        else:
+                            if _generic_slot(entry):
+                                _resolve_verification_slot(track, fresh, entry)
+                            if _slot_names_match(tgt, entry.get("name"), inspector=inspector):
+                                hits.append(entry)
+                    if len(hits) == 1:
+                        entry = hits[0]
+                        if _generic_slot(entry):
+                            _resolve_verification_slot(track, fresh, entry)
+                        snap["bypassed"] = entry.get("bypassed")
+                        snap["slots"] = [dict(entry)]
+                    else:
+                        snap["bypassed"] = None
+                    return snap
             if name == "toggle_plugin_bypass":
                 tgt = kw.get("slot_or_name")
                 hit = None

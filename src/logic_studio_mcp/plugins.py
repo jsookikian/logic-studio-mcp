@@ -165,6 +165,7 @@ def _solve_slider_raw_for_display(
     current_raw: float | None = None,
     max_iters: int = 18,
     tolerance: float | None = None,
+    exact: bool = False,
 ) -> dict[str, Any]:
     """Map a target displayed/engineering value (e.g. '3.5', '-18.2 dB', '8 kHz', 'Auto') to raw AXSlider value.
 
@@ -172,6 +173,13 @@ def _solve_slider_raw_for_display(
     """
     target_str = str(target_display).strip()
     target_num, target_unit = _parse_display_value(target_str)
+    from .exact_values import display_equal, parse as parse_exact
+    if exact:
+        tolerance = 0.0
+        max_iters = max(max_iters, 36)
+        parsed_num, parsed_unit = parse_exact(target_display if not isinstance(target_display, bool) else None)
+        if parsed_num is not None:
+            target_num, target_unit = parsed_num, parsed_unit
     lo = float(min_val)
     hi = float(max_val)
     if hi < lo:
@@ -199,7 +207,7 @@ def _solve_slider_raw_for_display(
             r_set, desc = probe(r)
             if desc:
                 dn = _norm_space(desc)
-                if dn == want_norm or want_norm in dn:
+                if dn == want_norm or (not exact and want_norm in dn):
                     return {"raw_set": r_set, "display_after": desc, "iterations": iterations, "converged": True}
             best_raw, best_desc = r_set, desc
         return {"raw_set": best_raw, "display_after": best_desc, "iterations": iterations, "converged": False}
@@ -225,7 +233,10 @@ def _solve_slider_raw_for_display(
         cur_num, cur_unit = _parse_display_value(cur_desc)
         if cur_num is not None and cur_num != float("-inf"):
             tol = tolerance if tolerance is not None else max(0.05, abs(target_num) * 0.015)
-            if abs(cur_num - target_num) <= tol:
+            if exact:
+                if display_equal(target_display, cur_desc):
+                    return {"raw_set": float(current_raw), "display_after": cur_desc, "iterations": 0, "converged": True}
+            elif abs(cur_num - target_num) <= tol:
                 return {"raw_set": float(current_raw), "display_after": cur_desc, "iterations": 0, "converged": True}
 
     # Probe endpoints to determine direction (ascending vs descending)
@@ -308,7 +319,7 @@ def _solve_slider_raw_for_display(
         "raw_set": best_raw,
         "display_after": best_desc,
         "iterations": iterations,
-        "converged": best_err <= max(tol * 1.5, 0.15),
+        "converged": display_equal(target_display, best_desc) if exact else best_err <= max(tol * 1.5, 0.15),
     }
 
 
@@ -596,6 +607,182 @@ def read_slot_bypass_window(track_name: str, slot: int) -> bool | None:
     if not had:
         close_plugin_windows()
     return None if bypassed is None else bool(bypassed)
+
+def _sorted_inspector_slots(track_name: str) -> list[dict] | None:
+    """Read Inspector slots in the same numerical order as the Mixer and OSC inserts."""
+    _, app = _get_logic_app(activate=False)
+    win = _get_main_window(app)
+    insp = next((c for c in _children(win) if _attr(c, "AXDescription") == _L("Inspector")), None)
+    if insp is None:
+        return None
+    from .routing import _scan_inspector_for_track
+    hit = _scan_inspector_for_track(insp, track_name)
+    if hit is None or str(hit[1]).strip().lower() != track_name.strip().lower():
+        return None
+    found = []
+    for ch in _children(hit[0]):
+        if _attr(ch, "AXRole") != "AXGroup":
+            continue
+        d = str(_attr(ch, "AXDescription") or "").strip()
+        if _L("automation") in d.lower() or d.lower().startswith(_L("bus")):
+            continue
+        sub = _children(ch)
+        opened = next((k for k in sub if _attr(k, "AXDescription") == _L("open")), None)
+        bypass = next((k for k in sub if _attr(k, "AXDescription") == _L("bypass")), None)
+        if opened is None:
+            continue
+        bv = _attr(bypass, "AXValue") if bypass is not None else None
+        found.append((_pos_y(ch), d, None if bv is None else bool(bv)))
+    found.sort(key=lambda x: x[0])
+    return [{"slot": i, "name": d, "bypassed": bv} for i, (_, d, bv) in enumerate(found, 1)]
+
+
+def read_inspector_slots_selecting(track_name: str) -> list[dict] | None:
+    """Fresh Inspector read; temporarily select an arrange track and restore the selection."""
+    current = _sorted_inspector_slots(track_name)
+    if current is not None:
+        return current
+    from . import architecture as A
+    from .appearance import selected_tracks, _track_headers
+    _, app = _get_logic_app(activate=False)
+    try:
+        headers = _track_headers(app)
+    except Exception:
+        return None
+    names = []
+    for h in headers:
+        d = str(_attr(h, "AXDescription") or "")
+        names.append((d.split("“", 1)[1].split("”", 1)[0] if "“" in d else d).strip())
+    q = track_name.strip().lower()
+    if [n.lower() for n in names].count(q) != 1:
+        return None
+    previous = selected_tracks()
+    # Do not change selection if the previous selection cannot be restored reliably.
+    if not previous or any([n.lower() for n in names].count(p.strip().lower()) != 1 for p in previous):
+        return None
+    try:
+        A._select_headers(app, [track_name])
+        deadline = time.monotonic() + 1.2
+        while True:
+            current = _sorted_inspector_slots(track_name)
+            if current is not None:
+                return current
+            if time.monotonic() >= deadline:
+                return None
+            time.sleep(0.08)
+    finally:
+        A._select_headers(app, previous)
+
+
+def _slot_window_name(win: Any, track_name: str) -> str | None:
+    title = str(_attr(win, "AXTitle") or "").strip()
+    if title.lower() != track_name.strip().lower():
+        return None
+    for ch in _children(win):
+        if _attr(ch, "AXRole") != "AXStaticText":
+            continue
+        value = str(_attr(ch, "AXValue") or "").strip()
+        low = value.lower()
+        if not value or low == title.lower() or _generic_plugin_label(value):
+            continue
+        if low in ("view", "view:", "side chain", "side chain:", "setting:", "settings:"):
+            continue
+        if low.startswith(("view:", "side chain")):
+            continue
+        return value
+    return None
+
+
+def read_mixer_slot_details(track_name: str, slot: int) -> dict[str, Any]:
+    """Fresh read of one auxiliary slot, using the window opened by that exact slot if needed."""
+    _, app = _get_logic_app(activate=False)
+    strip, matched = _find_channel_strip(app, track_name, strict=True)
+    if str(matched).strip().lower() != track_name.strip().lower():
+        raise ValueError(f"Mixer strip {matched!r} is not an exact match for {track_name!r}")
+    target = next((s for s in _get_strip_plugins(strip) if s.get("slot") == int(slot)), None)
+    unknown = {"slot": int(slot), "name": None, "bypassed": None}
+    if target is None:
+        return unknown
+    if not _generic_plugin_label(target.get("name")):
+        return {"slot": int(slot), "name": target.get("name"), "bypassed": target.get("bypassed")}
+
+    preexisting = list(_get_plugin_windows(app))
+
+    def contains(items, w):
+        for item in items:
+            if item is w:
+                return True
+            try:
+                if bool(item == w):
+                    return True
+            except Exception:
+                pass
+        return False
+
+    def close(w):
+        cb = _attr(w, "AXCloseButton")
+        if cb is not None:
+            _press(cb)
+            deadline = time.monotonic() + 1.0
+            while time.monotonic() < deadline:
+                if not contains(list(_get_plugin_windows(app)), w):
+                    break
+                time.sleep(0.04)
+
+    def same_windows():
+        return [w for w in _get_plugin_windows(app)
+                if str(_attr(w, "AXTitle") or "").strip().lower() == matched.lower()]
+
+    def open_and_read(button):
+        _press(button)
+        deadline = time.monotonic() + 2.5
+        while time.monotonic() < deadline:
+            for w in same_windows():
+                if not contains(preexisting, w):
+                    nm = _slot_window_name(w, matched)
+                    bp = _plugin_window_meta(w).get("bypassed")
+                    if nm and bp is not None:
+                        return {"slot": int(slot), "name": nm, "bypassed": bool(bp)}
+            time.sleep(0.08)
+        return dict(unknown)
+
+    # Logic links plugin windows on the same channel. If this channel already has
+    # a plugin window, preserve it by reopening the same plugin afterward.
+    existing = same_windows()
+    previous_name = _slot_window_name(existing[0], matched) if existing else None
+    previous_view = _plugin_window_meta(existing[0]).get("view") if existing else None
+    if existing:
+        if previous_name is None:
+            return unknown
+        close(existing[0])
+        preexisting = [w for w in preexisting if not contains(existing, w)]
+
+    try:
+        return open_and_read(target["_open_btn"])
+    finally:
+        restored = False
+        windows = [w for w in same_windows() if not contains(preexisting, w)]
+        if previous_name and windows and _slot_window_name(windows[0], matched) == previous_name:
+            restored = True
+        if not restored:
+            for w in windows:
+                close(w)
+            if previous_name:
+                strip2, _ = _find_channel_strip(app, matched, strict=True)
+                for candidate in _get_strip_plugins(strip2):
+                    if candidate.get("slot") == int(slot):
+                        continue
+                    info = open_and_read(candidate["_open_btn"])
+                    if info.get("name") == previous_name:
+                        break
+                    for w in same_windows():
+                        if not contains(preexisting, w):
+                            close(w)
+        if previous_name and previous_view == "Controls":
+            for w in same_windows():
+                if _plugin_window_meta(w).get("view") != "Controls":
+                    _switch_to_controls_view(w)
+
 
 def _strip_slots_for_lookup(strip: Any, track_name: str, slot_or_name: str | int) -> list[dict[str, Any]]:
     """Insert slots for matching. Numeric slots keep Mixer labels; names resolve generic 'audio plug-in' labels."""
@@ -1170,6 +1357,7 @@ def _set_plugin_param_ax(
                 max_val=mx,
                 target_display=value_display,
                 current_raw=cur_raw,
+                exact=True,
             )
             time.sleep(0.1)
         else:
@@ -1185,8 +1373,21 @@ def _set_plugin_param_ax(
             if menu is None:
                 raise RuntimeError(f"Could not open popup menu for parameter {target['name']!r}")
             try:
-                items = [m for m in _children(menu) if _attr(m, "AXRole") == "AXMenuItem"]
-                matched = _match_menu_item(items, want)
+                from .exact_values import display_equal, parse as parse_exact
+                deadline = time.monotonic() + 1.5
+                while True:
+                    own_menu = next((m for m in _children(ctrl) if _attr(m, "AXRole") == "AXMenu"), None)
+                    if own_menu is not None:
+                        menu = own_menu
+                    items = [m for m in _children(menu) if _attr(m, "AXRole") == "AXMenuItem"]
+                    matched = _match_menu_item(items, want)
+                    if matched is None:
+                        matched = next((m for m in items if _attr(m, "AXTitle")
+                                        and parse_exact(want)[0] is not None
+                                        and display_equal(want, str(_attr(m, "AXTitle")))), None)
+                    if matched is not None or time.monotonic() >= deadline:
+                        break
+                    time.sleep(0.1)
                 if matched is None:
                     avail = [str(_attr(m, "AXTitle") or "") for m in items if _attr(m, "AXTitle")]
                     _close_open_menus(app_el)
@@ -1212,24 +1413,16 @@ def _set_plugin_param_ax(
         else {"value": None, "value_description": None}
     )
 
+    from .exact_values import display_equal, raw_equal
     verified = False
     if role == "AXSlider" and after["value"] is not None:
         if value_display is not None:
-            t_num, _ = _parse_display_value(value_display)
-            a_num, _ = _parse_display_value(after["value_description"])
-            if t_num is not None and a_num is not None:
-                if t_num == float("-inf"):
-                    verified = a_num == float("-inf")
-                else:
-                    tol = max(0.15, abs(t_num) * 0.03)
-                    verified = abs(a_num - t_num) <= tol
-            elif after["value_description"] is not None:
-                verified = _norm_space(str(value_display)) in _norm_space(str(after["value_description"]))
+            verified = display_equal(value_display, after["value_description"])
         else:
-            verified = abs(float(after["value"]) - float(value)) <= max(1.0, abs(float(value)) * 0.02)
+            verified = raw_equal(value, after["value"])
     elif role == "AXPopUpButton" and after["value"] is not None:
         want_s = str(value_display if value_display is not None else value)
-        verified = _norm_space(want_s) in _norm_space(str(after["value"])) or _norm_space(str(after["value"])) == _norm_space(want_s)
+        verified = display_equal(want_s, after["value"])
     elif role == "AXCheckBox" and after["value"] is not None:
         raw_v = value_display if value_display is not None else value
         want_bool = raw_v if isinstance(raw_v, bool) else str(raw_v).strip().lower() in ("1", "true", "on", "yes")
@@ -2126,7 +2319,7 @@ def read_channel_eq_band_ax(track_name: str, band: str, parameter: str) -> dict[
         return {
             "route": "ax_controls",
             "row": row_name,
-            "display": hit.get("value_description"),
+            "display": hit.get("value") if hit.get("role") == "AXPopUpButton" else hit.get("value_description"),
             "raw": hit.get("value"),
             "min": hit.get("min"),
             "max": hit.get("max"),

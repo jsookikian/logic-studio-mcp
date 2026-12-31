@@ -947,15 +947,18 @@ class TouchOSCController:
         control_addr: str,
         value: float,
         display_addr: str | None = None,
+        *,
+        exact: bool = False,
     ) -> tuple[bool, float | None, str | None, str]:
         """Send a 0..1 float to control_addr and prove Logic echoed it back.
 
         Logic does not echo when a control is sent its current (quantized) value;
         if the cached value already matches target within tolerance, accept it.
         """
+        from .exact_values import raw_equal
         target = expected_landing(control_addr, value)
         cur = self._latest_num(control_addr)
-        if cur is not None and abs(cur - target) <= CONTROL_ECHO_TOLERANCE:
+        if cur is not None and (raw_equal(cur, target, float32=True) if exact else abs(cur - target) <= CONTROL_ECHO_TOLERANCE):
             disp = self._latest_text(display_addr) if display_addr else None
             if display_addr is None or disp is not None:
                 return True, cur, disp, "already_at_target"
@@ -967,11 +970,11 @@ class TouchOSCController:
         disp = self._latest_text(display_addr) if display_addr else None
         if echo is None or echo.number is None:
             cur_after = self._latest_num(control_addr)
-            if cur_after is not None and abs(cur_after - target) <= CONTROL_ECHO_TOLERANCE:
+            if cur_after is not None and (raw_equal(cur_after, target, float32=True) if exact else abs(cur_after - target) <= CONTROL_ECHO_TOLERANCE):
                 return True, cur_after, disp, "no_change_echo_matches"
             return False, None, disp, f"No echo received on {control_addr}"
         echoed = echo.number
-        if abs(echoed - target) > CONTROL_ECHO_TOLERANCE:
+        if ((not raw_equal(echoed, target, float32=True)) if exact else abs(echoed - target) > CONTROL_ECHO_TOLERANCE):
             return False, echoed, disp, f"Echo conflict on {control_addr}: sent {target:.4f}, echoed {echoed:.4f}"
         return True, echoed, disp, "echo_confirmed"
 
@@ -983,6 +986,7 @@ class TouchOSCController:
         *,
         tolerance_ratio: float = 0.02,
         max_iters: int = 12,
+        exact: bool = False,
     ) -> tuple[bool, float | None, str | None, str]:
         """Solve 0..1 on control_addr until display_addr matches target_display."""
         target_str = str(target_display).strip()
@@ -992,10 +996,24 @@ class TouchOSCController:
         if target_num is None:
             return False, None, self._latest_text(display_addr), f"Non-numeric display target {target_str!r}"
 
-        tol = max(0.15 if target_unit == "dB" else 0.05, abs(target_num) * tolerance_ratio)
+        from .exact_values import display_equal, parse as parse_exact
+
+        def number(d):
+            return parse_exact(d)[0] if exact else parse_display_number(d)[0]
+
+        def same(d):
+            if exact:
+                return display_equal(target_str, d)
+            n, _ = parse_display_number(d)
+            return n is not None and abs(n - target_num) <= tol
+
+        if exact:
+            target_num, target_unit = parse_exact(target_str)
+            max_iters = max(max_iters, 32)
+        tol = 0.0 if exact else max(0.15 if target_unit == "dB" else 0.05, abs(target_num) * tolerance_ratio)
         cur_disp = self._latest_text(display_addr)
-        cur_num_init, _ = parse_display_number(cur_disp)
-        if cur_num_init is not None and abs(cur_num_init - target_num) <= tol:
+        cur_num_init = number(cur_disp)
+        if same(cur_disp):
             return True, self._latest_num(control_addr), cur_disp, "already_at_display"
 
         lo, hi = 0.0, 1.0
@@ -1003,7 +1021,9 @@ class TouchOSCController:
         ok_hi, _, disp_hi, detail_hi = self._write_control_with_echo(control_addr, hi, display_addr)
         if not ok_hi:
             return False, None, disp_hi, detail_hi
-        num_hi, _ = parse_display_number(disp_hi)
+        num_hi = number(disp_hi)
+        if exact and same(disp_hi):
+            return True, self._latest_num(control_addr), disp_hi, "display_confirmed"
 
         ok_lo, _, disp_lo, detail_lo = self._write_control_with_echo(control_addr, lo, display_addr)
         if not ok_lo:
@@ -1011,7 +1031,9 @@ class TouchOSCController:
             ok_lo, _, disp_lo, detail_lo = self._write_control_with_echo(control_addr, lo, display_addr)
             if not ok_lo:
                 return False, None, disp_lo, detail_lo
-        num_lo, _ = parse_display_number(disp_lo)
+        num_lo = number(disp_lo)
+        if exact and same(disp_lo):
+            return True, self._latest_num(control_addr), disp_lo, "display_confirmed"
 
         if num_lo is None or num_hi is None:
             return False, None, disp_hi, "Could not parse echoed display numbers"
@@ -1031,7 +1053,7 @@ class TouchOSCController:
             ok, echoed, disp, detail = self._write_control_with_echo(control_addr, mid, display_addr)
             if not ok:
                 return False, echoed, disp, detail
-            cur_num, _ = parse_display_number(disp)
+            cur_num = number(disp)
             if cur_num is None:
                 return False, echoed, disp, f"Unparseable display {disp!r}"
             err = abs(cur_num - target_num)
@@ -1039,7 +1061,7 @@ class TouchOSCController:
                 best_err = err
                 best_val = echoed
                 best_disp = disp
-            if err <= tol:
+            if same(disp):
                 return True, echoed, disp, "display_confirmed"
             if (cur_num < target_num) == increasing:
                 lo = mid
@@ -1048,8 +1070,9 @@ class TouchOSCController:
                 hi = mid
                 num_hi = cur_num
 
-        return (best_err <= tol * 2.0), best_val, best_disp, (
-            "display_converged" if best_err <= tol * 2.0 else f"Did not converge to {target_str!r} (got {best_disp!r})"
+        final_ok = (display_equal(target_str, best_disp) if exact else best_err <= tol * 2.0)
+        return final_ok, best_val, best_disp, (
+            "display_converged" if final_ok else f"Did not converge to {target_str!r} (got {best_disp!r})"
         )
 
     def _solve_display_value_exact(
@@ -1451,7 +1474,7 @@ class TouchOSCController:
 
             if value_display is not None:
                 confirmed, echoed, disp, write_detail = self._solve_display_value(
-                    ctrl_addr, disp_addr, value_display
+                    ctrl_addr, disp_addr, value_display, exact=True
                 )
             else:
                 if isinstance(value, bool):
@@ -1474,7 +1497,7 @@ class TouchOSCController:
                         detail=f"OSC control value must be in 0..1 (got {num}); falling back to AX",
                     )
                 confirmed, echoed, disp, write_detail = self._write_control_with_echo(
-                    ctrl_addr, num, disp_addr
+                    ctrl_addr, num, disp_addr, exact=True
                 )
 
             return RouteResult(
