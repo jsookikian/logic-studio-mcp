@@ -1,0 +1,2 @@
+- [x] Snapshot per-lane region counts and relocate imported MIDI regions landed on an existing non-target track in midi_compose._import_midi_live
+- [x] Live-verify import_midi_file and create_midi_region on _lsm_verify_scratch.logicx

@@ -205,11 +205,11 @@
       "reason": ""
     },
     "create_midi_region": {
-      "status": "fail",
-      "live_verified": false,
-      "date": "2026-12-31T03:55:36-05:00",
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T04:10:17-05:00",
       "logic_version": "11.2.2",
-      "reason": "VerifyFailure: create_midi_region changed other track regions: {'GM Device 1': (2, 3)}"
+      "reason": ""
     },
     "create_session_player_track": {
       "status": "pass",
@@ -373,11 +373,11 @@
       "reason": ""
     },
     "export_run": {
-      "status": "fail",
-      "live_verified": false,
-      "date": "2026-12-31T01:16:21-05:00",
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T04:04:10-05:00",
       "logic_version": "11.2.2",
-      "reason": "VerifyFailure: export_run wrote no audio files in /Users/zachstudio/lsm-verify-runs/20261231-011621/throwaway/export_run"
+      "reason": ""
     },
     "export_selection_as_midi": {
       "status": "skip",
@@ -632,18 +632,18 @@
       "reason": ""
     },
     "import_audio_file": {
-      "status": "fail",
-      "live_verified": false,
-      "date": "2026-12-31T01:16:21-05:00",
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T04:04:10-05:00",
       "logic_version": "11.2.2",
-      "reason": "RuntimeError: Import open panel did not appear"
+      "reason": ""
     },
     "import_midi_file": {
-      "status": "fail",
-      "live_verified": false,
-      "date": "2026-12-31T03:55:36-05:00",
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T04:10:17-05:00",
       "logic_version": "11.2.2",
-      "reason": "VerifyFailure: no region appeared on 'LSMV Inst' after import_midi_file"
+      "reason": ""
     },
     "insert_chromaglow": {
       "status": "pass",
@@ -1662,5 +1662,5 @@
     }
   },
   "logic_version": "11.2.2",
-  "updated": "2026-12-31T04:01:36-05:00"
+  "updated": "2026-12-31T04:10:17-05:00"
 }

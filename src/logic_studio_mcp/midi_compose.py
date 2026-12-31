@@ -877,6 +877,8 @@ def _import_midi_live(p: Path, track_name: str | None, bar: int | None, beat: fl
     before_on_target = len(lane_regions(track_name)) if track_name else 0
     before = all_lane_counts()
     b, _ = fo._app()
+    from . import regions as _regs_pre
+    before_lane_counts = [len(_regs_pre._lane_regions(l[1])) for l in _regs_pre._track_lanes(b.app)]
     menu = fo.find_menu_bar_path(b, [["File", "Import", "MIDI File"], ["File", "Import", "MIDI File..."]])
     if menu is None:
         raise RuntimeError("File > Import > MIDI File... not found")
@@ -902,11 +904,22 @@ def _import_midi_live(p: Path, track_name: str | None, bar: int | None, beat: fl
             # never touch any pre-existing track.
             from . import region_ops as _ro, project_ui as _pui, appearance as _ap, regions as _regs
             src_track = created_tracks[-1]
-            def _sel_hdr(hdr_el: Any) -> None:
-                par = b.attr(hdr_el, "AXParent")
-                if par is not None:
-                    b.set_attr(par, "AXSelectedChildren", [hdr_el])
-                b.set_attr(hdr_el, "AXSelected", True)
+            def _sel_hdr(target_idx: int) -> None:
+                # Logic Pro's AXSelectedChildren toggles already-selected headers; send the XOR delta!
+                for _attempt in range(4):
+                    hdrs = _ap._track_headers(b.app)
+                    if not (0 <= target_idx < len(hdrs)):
+                        return
+                    par = b.attr(hdrs[0], "AXParent")
+                    if par is None:
+                        return
+                    sel_indices = [idx for idx, h in enumerate(hdrs) if b.attr(h, "AXSelected")]
+                    if sel_indices == [target_idx]:
+                        return
+                    delta = [hdrs[idx] for idx, h in enumerate(hdrs) if (idx == target_idx) != bool(b.attr(h, "AXSelected"))]
+                    if delta:
+                        b.set_attr(par, "AXSelectedChildren", delta)
+                    b.sleep(0.12)
             try:
                 # Find the exact index of the newly inserted track
                 new_idx = len(after_tracks) - 1
@@ -917,7 +930,7 @@ def _import_midi_live(p: Path, track_name: str | None, bar: int | None, beat: fl
                 # Select that exact track header by index, select its region(s), copy, delete that exact track, paste onto track_name
                 headers = _ap._track_headers(b.app)
                 if 0 <= new_idx < len(headers):
-                    _sel_hdr(headers[new_idx])
+                    _sel_hdr(new_idx)
                     b.sleep(0.15)
                 if len(after_tracks) != len(before_tracks) + 1:
                     raise RuntimeError(f"Expected 1 new track from MIDI import, got {len(after_tracks) - len(before_tracks)}")
@@ -939,8 +952,12 @@ def _import_midi_live(p: Path, track_name: str | None, bar: int | None, beat: fl
                 # Re-select the exact newly created track header before Track > Delete Track
                 headers = _ap._track_headers(b.app)
                 if 0 <= new_idx < len(headers):
-                    _sel_hdr(headers[new_idx])
-                    b.sleep(0.12)
+                    _sel_hdr(new_idx)
+                    b.sleep(0.18)
+                    # Safety guard: verify target track_name is NOT selected before deleting
+                    sel_descs = [str(b.attr(h, "AXDescription") or "") for h in headers if b.attr(h, "AXSelected")]
+                    if any(track_name.lower() in d.lower() for d in sel_descs):
+                        raise RuntimeError(f"Refusing Delete Track: target {track_name!r} is still selected ({sel_descs})")
                 _pui.press_menu(b, [["Track", "Delete Track"]])
                 b.sleep(0.3)
                 dismiss_follow_ups(b, ["Delete", "OK"], rounds=1)
@@ -948,6 +965,33 @@ def _import_midi_live(p: Path, track_name: str | None, bar: int | None, beat: fl
                 b.sleep(0.25)
                 result["moved_from_created_track"] = src_track
                 result["moved_from_index"] = new_idx
+            except Exception as e:
+                result["move_error"] = str(e)
+        elif len(cur_on_target) <= before_on_target and any(v > 0 for v in new_regions.values()):
+            # Logic placed the imported MIDI region onto an existing non-target track (e.g. GM Device 1).
+            from . import region_ops as _ro, project_ui as _pui, regions as _regs
+            try:
+                lanes = _regs._track_lanes(b.app)
+                src_lane_idx = None
+                for li, (_lname, lane_el) in enumerate(lanes):
+                    prev_n = before_lane_counts[li] if li < len(before_lane_counts) else 0
+                    cur_regs = _regs._lane_regions(lane_el)
+                    if len(cur_regs) > prev_n:
+                        src_lane_idx = li
+                        break
+                if src_lane_idx is None:
+                    raise RuntimeError("Could not locate lane with newly imported MIDI region")
+                src_name, src_lane_el = lanes[src_lane_idx]
+                src_regs = _regs._lane_regions(src_lane_el)
+                _regs._deselect_all_regions(b.app)
+                b.set_attr(src_regs[-1], "AXSelected", True)
+                b.sleep(0.15)
+                _pui.press_menu(b, [["Edit", "Cut"]])
+                b.sleep(0.25)
+                _ro.paste_regions(track=track_name, bar=int(bar or 1), beat=int(beat or 1))
+                b.sleep(0.25)
+                result["moved_from_existing_track"] = src_name
+                result["moved_from_lane_index"] = src_lane_idx
             except Exception as e:
                 result["move_error"] = str(e)
         try:
