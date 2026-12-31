@@ -145,6 +145,10 @@ This section is the single source of truth for tool and development rules in thi
 - In the Bounce dialog, PCM WAV is selected via `"Uncompressed"` / `WAVE`.
 - `ffmpeg` is not installed on the studio Mac.
 
+## Tracking tool decisions with OpenSpec
+
+Every non-trivial tool change MUST start with an OpenSpec change proposal before implementation. Create it with `openspec new change <name>` and record the decision, its reasons, and rejected alternatives in `proposal.md` and `design.md`, plus the behavior changes in the change's specs and the work in `tasks.md`. Run `openspec validate --all --strict` and archive the change with `openspec archive <name> -y` when the work is done, including the updated `openspec/specs/` in the same commit. AGENTS.md remains the single source of truth for tool and development rules; OpenSpec records decisions and expected tool behavior.
+
 ## Adding a new tool
 
 1. Put the implementation in the right feature module, or a new module, and keep pure logic (planning, validation, path handling) separate from UI code so it can be unit-tested.
