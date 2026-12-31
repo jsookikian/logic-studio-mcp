@@ -873,10 +873,17 @@ def set_send_destination(track_name: str, slot: int, bus: str | int, confirm: bo
 
 
 @mcp.tool()
-def import_audio_file(path: str, track_name: str | None = None, bar: int | None = None, beat: int = 1, confirm: bool = False) -> dict[str, Any]:
-    """Import an audio file onto a track (optionally selecting track_name and moving the playhead to bar/beat first) via File > Import > Audio File... and the open panel, zero keystrokes. Dry run unless confirm=True. Verifies a new region appeared. Not yet live-verified."""
+def import_audio_file(path: str, track_name: str | None = None, bar: int | None = None, beat: int = 1, confirm: bool = False, sample_rate_mismatch: str = "ask") -> dict[str, Any]:
+    """Import an audio file onto a track (optionally selecting track_name and moving the playhead to bar/beat first) via File > Import > Audio File... and the open panel. Dry run unless confirm=True. Never chooses 'Convert File' on sample rate mismatch unless sample_rate_mismatch='convert'."""
     from .file_ops import import_audio_file as _f
-    return _f(path=path, track_name=track_name, bar=bar, beat=beat, confirm=confirm)
+    return _f(path=path, track_name=track_name, bar=bar, beat=beat, confirm=confirm, sample_rate_mismatch=sample_rate_mismatch)
+
+
+@mcp.tool()
+def import_audio_files(paths: list[str], bar: int | None = None, beat: int = 1, track_name: str | None = None, confirm: bool = False, sample_rate_mismatch: str = "ask") -> dict[str, Any]:
+    """Import several audio files at one bar position in one step. Warns on split-stereo pairs and when 'Copy audio files into project' is off."""
+    from .file_ops import import_audio_files as _f
+    return _f(paths=paths, bar=bar, beat=beat, track_name=track_name, confirm=confirm, sample_rate_mismatch=sample_rate_mismatch)
 
 
 @mcp.tool()
