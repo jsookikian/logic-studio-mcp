@@ -511,7 +511,7 @@ def c_loudness(ctx: Ctx) -> None:
     ctx.note("loudness", res)
 
 
-@case("insert_chromaglow", order=78, requires=T, destructive=True)
+@case("insert_chromaglow", order=78, requires=T, destructive=True, timeout_s=120.0)
 def c_chroma(ctx: Ctx) -> None:
     from . import observe as obs
     before = obs.track_plugins(ctx.track_a)

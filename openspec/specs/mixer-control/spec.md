@@ -361,3 +361,10 @@ region_ops.move_region and region_ops.trim_region SHALL use Window > Open Event 
 #### Scenario: Moving and trimming a region in Logic Pro 11.2.2
 - **WHEN** move_region or trim_region is called with confirm=True on a selected region
 - **THEN** the region's Position and/or Length is updated via the Event List AXSliders, verified from the region's Tracks-area start_bar/end_bar, and the Event List window is closed
+
+### Requirement: Realistic Live-Verify Timeouts for Plugin Removal and Neural Plugin Insertion
+The verification harness SHALL allocate timeout_s >= 45s for remove_plugin (which includes setup insertion and removal) and timeout_s >= 120s for insert_chromaglow (which loads and removes Logic Pro's ChromaGlow plugin).
+
+#### Scenario: Running remove_plugin and insert_chromaglow live verification
+- **WHEN** remove_plugin and insert_chromaglow are executed via logic_studio_mcp.verify
+- **THEN** both cases complete insertion, verification, and cleanup within their configured timeouts

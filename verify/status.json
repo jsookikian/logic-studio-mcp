@@ -646,11 +646,11 @@
       "reason": "VerifyFailure: no region appeared on 'LSMV Inst' after import_midi_file"
     },
     "insert_chromaglow": {
-      "status": "fail",
-      "live_verified": false,
-      "date": "2026-12-31T03:33:40-05:00",
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T03:52:49-05:00",
       "logic_version": "11.2.2",
-      "reason": "timed out after 95.0s"
+      "reason": ""
     },
     "insert_instrument_plugin": {
       "status": "fail",
@@ -662,7 +662,7 @@
     "insert_plugin": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T03:37:19-05:00",
+      "date": "2026-12-31T03:52:49-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
@@ -1024,11 +1024,11 @@
       "reason": ""
     },
     "remove_plugin": {
-      "status": "fail",
-      "live_verified": false,
-      "date": "2026-12-31T03:37:19-05:00",
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T03:52:49-05:00",
       "logic_version": "11.2.2",
-      "reason": "timed out after 25.0s"
+      "reason": ""
     },
     "remove_track_send": {
       "status": "pass",
@@ -1662,5 +1662,5 @@
     }
   },
   "logic_version": "11.2.2",
-  "updated": "2026-12-31T03:51:30-05:00"
+  "updated": "2026-12-31T03:52:49-05:00"
 }

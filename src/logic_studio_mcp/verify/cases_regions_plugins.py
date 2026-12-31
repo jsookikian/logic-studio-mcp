@@ -217,7 +217,7 @@ def c_list_plugins(ctx: Ctx) -> None:
         _remove_named(ctx, a, PLUGIN)
 
 
-@case("remove_plugin", order=43, requires=("tracks",), depends_on=("insert_plugin",))
+@case("remove_plugin", order=43, requires=("tracks",), depends_on=("insert_plugin",), timeout_s=45.0)
 def c_remove(ctx: Ctx) -> None:
     a = ctx.track_a
     _ensure_plugin(ctx, a)

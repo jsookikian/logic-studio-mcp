@@ -1,0 +1,3 @@
+- [x] Set timeout_s=45.0 on remove_plugin in cases_regions_plugins.py
+- [x] Set timeout_s=120.0 on insert_chromaglow in cases_global_auto.py
+- [x] Live-verify remove_plugin and insert_chromaglow on _lsm_verify_scratch.logicx
