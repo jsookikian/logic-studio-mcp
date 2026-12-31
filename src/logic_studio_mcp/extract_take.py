@@ -846,7 +846,7 @@ def plan_extract_take(
     tpl = template or _default_template()
     guards = guard_paths(new_project_path, tpl, source_project_path)
     new = Path(guards["new_project_path"])
-    audio_dir = new / EXTRACT_SUBDIR
+    audio_dir = new.parent / f"{new.stem}_extracted_audio"
     p1 = plan_extract_audio(start_bar, end_bar, audio_dir, source_project_path, pre_roll_bars, post_roll_bars,
                             tracks, method, exported_dir, exported_start_bar, bpm)
     sources = list((p1.get("files") or {}).keys())
@@ -1034,12 +1034,25 @@ def extract_take_to_new_project(
             imports.append({"source": m["source"], "target": m["target"], "ok": False, "error": str(exc)})
     result["imports"] = imports
 
+    def _same_or_stereo_promoted(b_val: Any, a_val: Any) -> bool:
+        if b_val == a_val:
+            return True
+        if isinstance(b_val, list) and isinstance(a_val, list) and b_val and a_val:
+            import re as _re
+            mb = _re.fullmatch(r"Input\s+(\d+)", str(b_val[-1]).strip())
+            ma = _re.fullmatch(r"Input\s+(\d+)-(\d+)", str(a_val[-1]).strip())
+            if mb and ma:
+                n, lo, hi = int(mb.group(1)), int(ma.group(1)), int(ma.group(2))
+                if lo <= n <= hi:
+                    return True
+        return False
+
     inputs_ok = None
     if keep_inputs:
         after = _read_inputs(targets)
         restored = []
         for t in targets:
-            if before.get(t) != after.get(t) and isinstance(before.get(t), list):
+            if not _same_or_stereo_promoted(before.get(t), after.get(t)) and isinstance(before.get(t), list):
                 from .track_io import set_track_input
                 try:
                     rr = set_track_input(t, before[t], confirm=True)
@@ -1047,9 +1060,16 @@ def extract_take_to_new_project(
                 except Exception as exc:
                     restored.append({"track": t, "error": str(exc)})
         final = _read_inputs(targets) if restored else after
-        inputs_ok = all(before.get(t) == final.get(t) for t in targets)
+        inputs_ok = all(_same_or_stereo_promoted(before.get(t), final.get(t)) for t in targets)
         result["inputs"] = {"before": before, "after_import": after, "restored": restored, "final": final,
                             "unchanged": inputs_ok}
+
+    media_dir = new / "Media" / "Audio Files"
+    media_dir.mkdir(parents=True, exist_ok=True)
+    existing_stems = {p.stem.lower() for p in media_dir.iterdir() if p.is_file()}
+    for src_p in outputs.values():
+        if src_p.is_file() and not any(s.startswith(src_p.stem.lower()) for s in existing_stems):
+            shutil.copy2(src_p, media_dir / src_p.name)
 
     if save_new:
         sv = save_project()

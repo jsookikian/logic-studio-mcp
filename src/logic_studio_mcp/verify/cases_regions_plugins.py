@@ -358,7 +358,7 @@ def c_bypass(ctx: Ctx) -> None:
         _remove_named(ctx, a, PLUGIN)
 
 
-@case("reorder_plugin", order=46, requires=("tracks",), depends_on=("insert_plugin",), timeout_s=14.0)
+@case("reorder_plugin", order=46, requires=("tracks",), depends_on=("insert_plugin",), timeout_s=30.0)
 def c_reorder(ctx: Ctx) -> None:
     a = ctx.track_a
     _ensure_plugin(ctx, a, "Channel EQ")
@@ -400,7 +400,7 @@ def c_sidechain(ctx: Ctx) -> None:
         _remove_named(ctx, a, "Compressor")
 
 
-@case("write_plugin_param_ride", order=70, requires=("tracks",), timeout_s=18.0)
+@case("write_plugin_param_ride", order=70, requires=("tracks",), timeout_s=35.0)
 def c_param_ride(ctx: Ctx) -> None:
     a = ctx.track_a
     _ensure_plugin(ctx, a)

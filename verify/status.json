@@ -2,142 +2,142 @@
   "schema": 1,
   "tools": {
     "ab_reference": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T01:16:21-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "add_automation_points": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:51:16-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "add_tempo_change": {
-      "status": "not_run",
+      "status": "fail",
       "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "date": "2026-12-31T01:16:21-05:00",
+      "logic_version": "11.2.2",
+      "reason": "VerifyFailure: add_tempo_change: independent read-back shows the change landed but outcome.status=failed"
     },
     "add_track_send": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:40:45-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "analyze_mastering_assistant": {
-      "status": "not_run",
+      "status": "fail",
       "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "date": "2026-12-31T01:16:21-05:00",
+      "logic_version": "11.2.2",
+      "reason": "RuntimeError: Mastering Assistant analysis button is unavailable"
     },
     "analyze_mix": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T01:16:21-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "apply_session_cleanup": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T01:02:56-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "assign_tracks_to_group": {
-      "status": "pass",
-      "live_verified": true,
-      "date": "2026-12-31T00:56:39-05:00",
+      "status": "fail",
+      "live_verified": false,
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
-      "reason": ""
+      "reason": "VerifyFailure: assign_tracks_to_group: independent read-back shows the change landed but outcome.status=failed"
     },
     "audit_session": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T01:02:56-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "audit_session_audio": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T01:16:21-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "bank_channels": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:14:41-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "batch_bounce": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T01:16:21-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "bind_default_key_commands": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T01:07:58-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "bind_key_command": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T01:07:58-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "bounce_regions_in_place": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:56:39-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "bounce_section": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T01:16:21-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "check_logic_health": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:50:03-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "check_phase_alignment": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T01:16:21-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "close_midi_play_port": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T01:07:58-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "close_plugin_windows": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:14:41-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
@@ -156,576 +156,576 @@
       "reason": "not run yet"
     },
     "copy_channel_strip_setting": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T01:16:21-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "copy_regions": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:56:39-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "create_audio_track": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:14:41-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "create_aux_track": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T01:16:21-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "create_marker": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:14:41-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "create_marker_at_playhead": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:14:41-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "create_markers_from_map": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T01:16:21-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "create_midi_region": {
       "status": "fail",
       "live_verified": false,
-      "date": "2026-12-31T01:14:01-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
-      "reason": "RuntimeError: Logic Pro main window not found"
+      "reason": "VerifyFailure: MIDI region count 0 -> 0"
     },
     "create_session_player_track": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T01:07:58-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "create_software_instrument_track": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T01:07:58-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "create_stack": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:56:39-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "create_template_from_project": {
-      "status": "not_run",
+      "status": "fail",
       "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "date": "2026-12-31T01:16:21-05:00",
+      "logic_version": "11.2.2",
+      "reason": "VerifyFailure: template not created at /Users/zachstudio/Music/Audio Music Apps/Project Templates/LSMV Verify Template.logicx"
     },
     "create_track_stack": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T01:16:21-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "create_tracks": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:56:39-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "delete_all_track_automation": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T01:16:21-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "delete_automation_points": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:51:16-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "delete_global_event": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T01:16:21-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "delete_marker": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:14:41-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "delete_markers": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:33:11-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "delete_regions": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:56:39-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "delete_track": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T01:16:21-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "delete_tracks": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:56:39-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "detect_tunes": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T01:16:21-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "doctor": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T01:02:56-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "duplicate_regions": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:56:39-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "duplicate_track": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:56:39-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "edit_marker": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:14:41-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "explain_last_failure": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T01:16:21-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "export_all_tracks": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T01:16:21-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "export_plan": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T01:02:56-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "export_resume": {
-      "status": "pass",
-      "live_verified": true,
-      "date": "2026-12-31T01:02:56-05:00",
+      "status": "fail",
+      "live_verified": false,
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
-      "reason": ""
+      "reason": "VerifyFailure: export_resume produced no audio files"
     },
     "export_run": {
-      "status": "pass",
-      "live_verified": true,
-      "date": "2026-12-31T01:02:56-05:00",
+      "status": "fail",
+      "live_verified": false,
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
-      "reason": ""
+      "reason": "VerifyFailure: export_run wrote no audio files in /Users/zachstudio/lsm-verify-runs/20261231-011621/throwaway/export_run"
     },
     "export_selection_as_midi": {
       "status": "skip",
       "live_verified": false,
-      "date": "2026-12-31T01:07:58-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": "fixture 'midi_region' unavailable: RuntimeError: no MIDI region on 'LSMV Inst' after create_midi_region"
     },
     "extract_take_audio": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:56:39-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "extract_take_to_new_project": {
-      "status": "fail",
-      "live_verified": false,
-      "date": "2026-12-31T00:56:39-05:00",
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T02:08:45-05:00",
       "logic_version": "11.2.2",
-      "reason": "VerifyFailure: extract_take_to_new_project: independent read-back shows the change landed but outcome.status=failed"
+      "reason": ""
     },
     "flatten_stack": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:56:39-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "flatten_track_stack": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T01:16:21-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "get_apollo_monitor_state": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T01:16:21-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "get_apollo_status": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T01:16:21-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "get_automation_mode": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:21:15-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "get_channel_eq_band": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T01:07:58-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "get_cycle_recording": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:21:15-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "get_global_tracks": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:21:15-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "get_instrument_slot": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T01:07:58-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "get_key_signature": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:21:15-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "get_mastering_assistant": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:21:15-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "get_metronome_settings": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:21:15-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "get_mixer_state": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:14:41-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "get_monitoring_settings": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:21:15-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "get_open_project": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:14:41-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "get_playhead": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:14:41-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "get_plugin_params": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:33:11-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "get_project_settings": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T01:02:56-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "get_recent_logs": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T01:16:21-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "get_recording_settings": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:21:15-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "get_region_inspector": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:14:41-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "get_region_midi_params": {
       "status": "skip",
       "live_verified": false,
-      "date": "2026-12-31T01:07:58-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": "fixture 'midi_region' unavailable: RuntimeError: no MIDI region on 'LSMV Inst' after create_midi_region"
     },
     "get_routing_config": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T01:07:58-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "get_send_position": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:33:11-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "get_session_player_params": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T01:07:58-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "get_smart_tempo": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:21:15-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "get_tempo": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:21:15-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "get_time_signature": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:21:15-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "get_track_automation_mode": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:33:11-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "get_track_group": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:56:39-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "get_track_io": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:21:15-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "get_ui_state": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:14:41-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "get_undo_status": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:14:41-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "import_audio_file": {
-      "status": "pass",
-      "live_verified": true,
-      "date": "2026-12-31T00:21:15-05:00",
+      "status": "fail",
+      "live_verified": false,
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
-      "reason": ""
+      "reason": "RuntimeError: Import open panel did not appear"
     },
     "import_midi_file": {
       "status": "fail",
       "live_verified": false,
-      "date": "2026-12-31T01:14:01-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
-      "reason": "PopupMenuError: None of the buttons ['Import', 'Open', 'Choose'] found in the panel"
+      "reason": "VerifyFailure: no region appeared on 'LSMV Inst' after import_midi_file"
     },
     "insert_chromaglow": {
-      "status": "not_run",
+      "status": "fail",
       "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "date": "2026-12-31T01:16:21-05:00",
+      "logic_version": "11.2.2",
+      "reason": "RuntimeError: Logic Pro main window not found"
     },
     "insert_instrument_plugin": {
       "status": "fail",
       "live_verified": false,
-      "date": "2026-12-31T01:07:58-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": "VerifyFailure: Retro Synth not visible in instrument slot:    "
     },
     "insert_plugin": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:40:45-05:00",
+      "date": "2026-12-31T01:48:48-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "inspect_session": {
-      "status": "fail",
-      "live_verified": false,
-      "date": "2026-12-31T01:02:56-05:00",
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
-      "reason": "VerifyFailure: inspect_session tracks ['SoCal', 'LSMV A', 'Audio 5', 'Natural Strum', 'Tracking Vocal', 'Hi-Fi DI', 'Studio Grand', 'Small Plate/1.3s Nice Plate', 'Ambience/0.2s Long Ambience', 'Small Hall/1.6s Short Vocal Hall', 'Output', 'Master'] miss AX headers ['SoCal', 'LSMV A', 'LSMV B', 'Natural Strum', 'Tracking Vocal', 'Hi-Fi DI', 'Studio Grand']"
+      "reason": ""
     },
     "join_regions": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:56:39-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "jump_to_marker": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T01:16:21-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "list_channel_strip_settings": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T01:16:21-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "list_hidden_tracks": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:56:39-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "list_key_command_bindings": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T01:07:58-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "list_library_patches": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T01:07:58-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "list_markers": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:14:41-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "list_midi_ports": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T01:07:58-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
@@ -739,114 +739,114 @@
     "list_regions": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:56:39-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "list_session_player_styles": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T01:07:58-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "list_track_colors": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:14:41-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "list_track_icons": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:14:41-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "list_track_io_options": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:21:15-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "list_track_plugins": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:33:11-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "list_track_sends": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:14:41-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "list_tracks_and_regions": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:14:41-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "list_uad_dsp_usage": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T01:16:21-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "list_undo_history": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T01:16:21-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "load_channel_strip_setting": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T01:16:21-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "load_library_patch": {
       "status": "skip",
       "live_verified": false,
-      "date": "2026-12-31T01:07:58-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": "Library shows no patches to load"
     },
     "mix_to_template": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T01:16:21-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "mono_check": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T01:16:21-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "move_region": {
       "status": "fail",
       "live_verified": false,
-      "date": "2026-12-31T00:56:39-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": "RuntimeError: Region Inspector Position field not found. Logic Pro 11.2.2 may not expose Position in the Region Inspector (it was added in a later version); this route is not yet live-verified."
     },
     "move_track": {
-      "status": "fail",
-      "live_verified": false,
-      "date": "2026-12-31T01:14:01-05:00",
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
-      "reason": "VerifyFailure: 'LSMV A' is not directly after 'LSMV B': ['SoCal', 'Classic Electric Piano', 'LSMV A', 'LSMV B', 'Natural Strum', 'Tracking Vocal', 'Hi-Fi DI', 'Studio Grand']"
+      "reason": ""
     },
     "new_empty_project": {
       "status": "pass",
@@ -865,35 +865,35 @@
     "normalize_region_gain": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:56:39-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "offline_read_project": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T01:02:56-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "open_automation_event_list": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T01:07:58-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "open_midi_play_port": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T01:07:58-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "open_plugin": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:14:41-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
@@ -912,179 +912,179 @@
       "reason": "'LSMV Recent' did not appear in File > Open Recent: ['_lsm_verify_scratch.logicx', 'LSMV From Template.logicx', 'LSMV SaveAs', 'LSMV Extracted.logicx', 'F Minor Tune 12-30-26.logicx', '_lsm_auto_scratch.logicx', '_lsm_skip.logicx', '_lsm_round3.logicx', '_lsm_eq_dialog2.logicx', '_lsm_eq_dialog.logicx']"
     },
     "organize_session": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T01:16:21-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "osc_surface_status": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T01:07:58-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "paste_regions": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:56:39-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "plan_session_cleanup": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T01:02:56-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "play_midi_sequence": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T01:07:58-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "prepare_ui_state": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:14:41-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "quantize_region": {
       "status": "skip",
       "live_verified": false,
-      "date": "2026-12-31T01:14:01-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
-      "reason": "fixture 'midi_region' unavailable: PopupMenuError: None of the buttons ['Import', 'Open', 'Choose'] found in the panel"
+      "reason": "fixture 'midi_region' unavailable: RuntimeError: no MIDI region on 'LSMV Inst' after create_midi_region"
     },
     "read_automation_points": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:51:16-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "read_loudness_meter": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:21:15-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "read_midi_file": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T01:07:58-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "read_region_notes": {
       "status": "skip",
       "live_verified": false,
-      "date": "2026-12-31T01:14:01-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
-      "reason": "fixture 'midi_region' unavailable: PopupMenuError: None of the buttons ['Import', 'Open', 'Choose'] found in the panel"
+      "reason": "fixture 'midi_region' unavailable: RuntimeError: no MIDI region on 'LSMV Inst' after create_midi_region"
     },
     "read_track_appearance": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:14:41-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "recover_connections": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:14:41-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "recover_logic_hang": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:50:03-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "redo": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T01:16:21-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "reload_server": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:14:41-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "remove_plugin": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:14:41-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "remove_track_send": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:14:41-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "rename_marker": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:14:41-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "rename_track": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:14:41-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "reorder_plugin": {
-      "status": "not_run",
+      "status": "fail",
       "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "date": "2026-12-31T01:48:48-05:00",
+      "logic_version": "11.2.2",
+      "reason": "VerifyFailure: plugin order unchanged: ['Channel EQ', 'Compressor']"
     },
     "repair_control_surfaces": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:14:41-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "restore_ui_state": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:14:41-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "run_key_command": {
       "status": "fail",
       "live_verified": false,
-      "date": "2026-12-31T01:07:58-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": "RuntimeError: Command 'Cycle Mode' not found in Key Commands window"
     },
     "save_channel_strip_setting": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T01:16:21-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "save_copy_as": {
       "status": "pass",
@@ -1094,11 +1094,11 @@
       "reason": ""
     },
     "save_project": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T02:00:43-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "save_project_as": {
       "status": "fail",
@@ -1110,182 +1110,182 @@
     "select_regions": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:56:39-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "select_track": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T01:07:58-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "select_tracks": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:56:39-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "send_midi": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T01:07:58-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "set_automation_mode": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:21:15-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "set_autopunch": {
-      "status": "not_run",
+      "status": "fail",
       "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "date": "2026-12-31T01:16:21-05:00",
+      "logic_version": "11.2.2",
+      "reason": "RuntimeError: Customize Control Bar and Display window did not appear"
     },
     "set_channel_eq_band": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T01:07:58-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "set_channel_format": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:14:41-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "set_count_in": {
-      "status": "not_run",
+      "status": "fail",
       "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "date": "2026-12-31T01:16:21-05:00",
+      "logic_version": "11.2.2",
+      "reason": "VerifyFailure: set_count_in: count_in reads False, expected True"
     },
     "set_cycle_range": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:14:41-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "set_cycle_recording": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T01:16:21-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "set_fader_db": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:14:41-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "set_global_tracks": {
-      "status": "not_run",
+      "status": "fail",
       "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "date": "2026-12-31T01:16:21-05:00",
+      "logic_version": "11.2.2",
+      "reason": "VerifyFailure: global tracks visibility True, expected False"
     },
     "set_input_monitoring": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:56:39-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "set_key_signature": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T01:16:21-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "set_low_latency_mode": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T01:16:21-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "set_mastering_assistant": {
-      "status": "not_run",
+      "status": "fail",
       "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "date": "2026-12-31T01:16:21-05:00",
+      "logic_version": "11.2.2",
+      "reason": "PopupMenuError: Popup menu did not open (AXPress, AXShowMenu and click all failed)"
     },
     "set_mastering_assistant_enabled": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T01:16:21-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "set_metronome": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T01:16:21-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "set_monitoring_settings": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T01:16:21-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "set_mute": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:14:41-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "set_pan": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:14:41-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "set_playhead": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:14:41-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "set_plugin_param": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:40:45-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "set_plugin_sidechain": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T01:16:21-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "set_polarity": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:33:11-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
@@ -1299,315 +1299,315 @@
     "set_record_enable": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:56:39-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "set_region_delay": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:14:41-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "set_region_fades": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:14:41-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "set_region_gain": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:14:41-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "set_region_loop": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:56:39-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "set_region_midi_params": {
       "status": "skip",
       "live_verified": false,
-      "date": "2026-12-31T01:07:58-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": "fixture 'midi_region' unavailable: RuntimeError: no MIDI region on 'LSMV Inst' after create_midi_region"
     },
     "set_region_mute": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:56:39-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "set_region_velocity": {
       "status": "skip",
       "live_verified": false,
-      "date": "2026-12-31T01:07:58-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": "fixture 'midi_region' unavailable: RuntimeError: no MIDI region on 'LSMV Inst' after create_midi_region"
     },
     "set_send_destination": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:33:11-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "set_send_level": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:33:11-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "set_send_position": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:40:45-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "set_session_player_params": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T01:07:58-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "set_smart_tempo": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T01:56:29-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "set_solo": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:14:41-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "set_stack_collapsed": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:56:39-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "set_tempo": {
-      "status": "not_run",
+      "status": "fail",
       "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "date": "2026-12-31T01:16:21-05:00",
+      "logic_version": "11.2.2",
+      "reason": "VerifyFailure: Tempo List shows 97.0, expected 133"
     },
     "set_time_signature": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T01:16:21-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "set_track_automation_mode": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:33:11-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "set_track_color": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:14:41-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "set_track_freeze": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:14:41-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "set_track_group": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:14:41-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "set_track_hidden": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:56:39-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "set_track_icon": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:14:41-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "set_track_input": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:40:45-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "set_track_input_mcu": {
       "status": "fail",
       "live_verified": false,
-      "date": "2026-12-31T00:21:15-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
-      "reason": "timed out after 30.0s"
+      "reason": "timed out after 60.0s"
     },
     "set_track_output": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:40:45-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "set_track_output_mcu": {
       "status": "fail",
       "live_verified": false,
-      "date": "2026-12-31T00:21:15-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
-      "reason": "timed out after 30.0s"
+      "reason": "timed out after 60.0s"
     },
     "set_track_power": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:14:41-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "setup_osc_surface": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T01:07:58-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "show_automation_lane": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T01:16:21-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "split_at_playhead": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T01:16:21-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "split_region_at_bar": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:56:39-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "split_stems": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T01:16:21-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "strip_silence": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:56:39-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "suggest_native_swap": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T01:16:21-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "support_bundle": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T01:02:56-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "teardown_osc_surface": {
       "status": "fail",
       "live_verified": false,
-      "date": "2026-12-31T01:07:58-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": "RuntimeError: Could not stop the persistent TouchOSC surface: Unknown command: 'osc_stop'. The daemon and its Bonjour advertisement were left running."
     },
     "toggle_mono_out": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T01:16:21-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "toggle_plugin_bypass": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T01:16:21-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "toggle_region_mute": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:14:41-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "toggle_send_bypass": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:14:41-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "track_mapping": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T01:16:21-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "transport": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:14:41-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "transpose_region": {
       "status": "skip",
       "live_verified": false,
-      "date": "2026-12-31T01:14:01-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
-      "reason": "fixture 'midi_region' unavailable: PopupMenuError: None of the buttons ['Import', 'Open', 'Choose'] found in the panel"
+      "reason": "fixture 'midi_region' unavailable: RuntimeError: no MIDI region on 'LSMV Inst' after create_midi_region"
     },
     "trim_region": {
       "status": "fail",
       "live_verified": false,
-      "date": "2026-12-31T00:56:39-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": "RuntimeError: Region Inspector Length field not found (not yet live-verified)."
     },
@@ -1619,48 +1619,48 @@
       "reason": ""
     },
     "undo": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T01:16:21-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "undo_session_cleanup": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T01:02:56-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "write_fader_ride": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T00:51:16-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "write_midi_file": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T01:07:58-05:00",
+      "date": "2026-12-31T01:16:21-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "write_plugin_param_ride": {
-      "status": "not_run",
-      "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T01:58:57-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
     },
     "write_send_ride": {
-      "status": "not_run",
+      "status": "fail",
       "live_verified": false,
-      "date": null,
-      "logic_version": null,
-      "reason": "not run yet"
+      "date": "2026-12-31T01:16:21-05:00",
+      "logic_version": "11.2.2",
+      "reason": "VerifyFailure: send ride not verified: {'track': 'LSMV A', 'slot': 1, 'start_bar': 1.0, 'end_bar': 3.0, 'bpm': 96.0, 'points': [{'bar': 1.0, 'db': -20.0}, {'bar': 3.0, 'db': -8.0}], 'updates_sent': 135, 'send_level_before': '-\u221e', 'send_level_after': '-\u221e', 'touch_mode': 'Touch', 'restored_mode': 'Read', 'mcu_restore': {'flip_engaged': False, 'send_mode': False, 'lcd_row1': 'SoCal  NatStr LSMV A TrcVoc Pan/Surround parameter: Pan ', 'lcd_row2': '0      0      0      0      0      0      0      0      '}, 'undo_before': {'undo_title': 'Undo Change Send in Channel Strip', 'can_undo': True, 'redo_title': 'Can\u2019t Redo', 'can_redo': False}, 'undo_after': {'undo_title': 'Undo Automation Write \u201cSend 1 \u2192 Aux 4\u201d', 'can_undo': True, 'redo_title': 'Can\u2019t Redo', 'can_redo': False}, 'method': 'mcu_send_flip_fader_touch_during_playback', 'verified': None, 'postcondition': {'status': 'unverified', 'verified': None, 'name': 'write_send_ride', 'source': 'automation_points_not_read', 'expected': 'written automation points in lane', 'actual': None, 'elapsed_ms': 0, 'fresh_read': True, 'note': 'Marked unverified instead of relying on Edit > Undo title'}, 'postcondition_unverified': True, 'outcome': {'status': 'unverified', 'retry_safe': False, 'write_attempted': True, 'before': '-\u221e', 'after': '-\u221e', 'restored': {'restored_mode': 'Read', 'mcu_restore': {'flip_engaged': False, 'send_mode': False, 'lcd_row1': 'SoCal  NatStr LSMV A TrcVoc Pan/Surround parameter: Pan ', 'lcd_row2': '0      0      0      0      0      0      0      0      '}, 'proven': None}, 'warnings': ['The tool did not report an independent readback.'], 'tool': 'write_send_ride', 'target': None, 'refusal': None}}"
     }
   },
   "logic_version": "11.2.2",
-  "updated": "2026-12-31T01:14:01-05:00"
+  "updated": "2026-12-31T02:08:45-05:00"
 }

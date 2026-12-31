@@ -81,7 +81,7 @@ def c_extract_new(ctx: Ctx) -> None:
         wavs = _wavs(new)
         lanes = {n: len(cs.regions(n)) for n in (ctx.track_a, ctx.track_b)} if cs.front_is(new) else {}
         ctx.note("extract_new", {"front": st, "wavs": [w.name for w in wavs], "regions": lanes,
-                                 "imports": res.get("imports"), "error": res.get("error")})
+                                 "imports": res.get("imports"), "inputs": res.get("inputs"), "validation": (res.get("phase1") or {}).get("validation"), "error": res.get("error")})
         opened = cs.front_is(new)
         cs.expect_write(res, "extract_take_to_new_project", opened)
         check(new.exists(), "new project package was not created")

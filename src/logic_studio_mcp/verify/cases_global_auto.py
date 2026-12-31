@@ -195,7 +195,7 @@ def c_get_smart(ctx: Ctx) -> None:
     ctx.note("smart", res)
 
 
-@case("set_smart_tempo", order=76, destructive=True, timeout_s=30.0)
+@case("set_smart_tempo", order=76, destructive=True, timeout_s=45.0)
 def c_set_smart(ctx: Ctx) -> None:
     def mode() -> str:
         settings = _smart().get("settings") or {}

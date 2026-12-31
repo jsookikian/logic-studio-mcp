@@ -591,6 +591,8 @@ def save_project(
 
     menu_bar = _attr(app_el, "AXMenuBar")
     file_mbi = [m for m in _children(menu_bar) if _attr(m, "AXTitle") == _L("File")][0]
+    _press(file_mbi)
+    time.sleep(0.15)
     file_menu = _children(file_mbi)[0]
     save_mi = [m for m in _children(file_menu) if _attr(m, "AXTitle") == _L("Save")][0]
     enabled = bool(_attr(save_mi, "AXEnabled"))
@@ -607,6 +609,11 @@ def save_project(
                     saved_updated = True
                     break
             time.sleep(0.15)
+    else:
+        try:
+            AS.AXUIElementPerformAction(file_menu, "AXCancel")
+        except Exception:
+            pass
 
     res: dict[str, Any] = {
         "ok": bool(saved_updated or not enabled),

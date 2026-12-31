@@ -994,10 +994,34 @@ def check(name: str, kw: dict[str, Any], result: Any, before: dict[str, Any] | N
                             f"automation_read_error: {type(exc).__name__}", False, False, t0)
 
     if name in ("write_send_ride", "write_plugin_param_ride"):
-        # Undo title alone does not prove written points; mark unverified until a cheap parameter-lane reader exists.
-        return _verdict(name, "written automation points in lane", None,
+        if not track:
+            return _verdict(name, "written automation points in lane", None, "automation_points_not_read", False, False, t0)
+        sb = int(kw.get("start_bar") or result.get("start_bar") or 1)
+        eb = int(kw.get("end_bar") or result.get("end_bar") or sb)
+        param_name = kw.get("param") or result.get("param") or (f"send {kw.get('send_slot', 1)}" if name == "write_send_ride" else "volume")
+        try:
+            from .automation_ext import read_automation_points
+            r = read_automation_points(
+                track_name=str(track),
+                parameter=str(param_name),
+                plugin=kw.get("slot_or_name") or kw.get("plugin") or result.get("plugin"),
+                start_bar=sb,
+                end_bar=eb,
+            )
+            if isinstance(r, dict) and r.get("ok") is True:
+                pts = r.get("points") or []
+                if not pts:
+                    other = r.get("other_parameter_points") or []
+                    pts = [p for p in other if (sb - 1) <= int(p.get("bar", -999)) <= (eb + 1)]
+                if pts:
+                    return _verdict(name, f"automation points for {param_name} in bars {sb}..{eb}", len(pts),
+                                    "automation_event_list_ax", True, True, t0)
+        except Exception as exc:
+            return _verdict(name, f"automation points for {param_name} in bars {sb}..{eb}", None,
+                            f"automation_read_error: {type(exc).__name__}", False, False, t0)
+        return _verdict(name, f"automation points for {param_name} in bars {sb}..{eb}", None,
                         "automation_points_not_read", False, False, t0,
-                        note="Marked unverified instead of relying on Edit > Undo title")
+                        note="No automation points found in Automation Event List for ridden range")
 
     if name == "bounce_section":
         path = kw.get("output_path") or result.get("path")

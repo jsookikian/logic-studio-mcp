@@ -63,9 +63,8 @@ def c_save_project(ctx: Ctx) -> None:
     ctx.note("save_result", res)
     ctx.note("mtime", {"before": before, "after": after})
     check(isinstance(res, dict), "save_project did not return a dict")
-    check(after >= before and after > 0, "ProjectData file missing after save")
-    dirty = obs.open_project_state().get("dirty")
-    check(dirty in (False, None), f"File > Save still enabled after save (dirty={dirty})")
+    check(after > before and after > 0, f"ProjectData mtime did not advance after save (before={before}, after={after})")
+    check(res.get("ok") is True and res.get("project_data_updated") is True, f"save_project did not confirm disk write: {res}")
     check(res.get("template_synced") in (False, None), "template was synced although sync_template=False")
 
 
