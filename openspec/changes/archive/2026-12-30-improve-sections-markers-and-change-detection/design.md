@@ -26,15 +26,25 @@ Move the playhead to the requested marker, select the marker row at that positio
 
 ### 3. Repair existing markers explicitly
 
-After the rename fix is verified, compare existing section markers with the intended section map, correct only the incorrect ones, read them back, and save with confirmation. Record the markers before repairing so they can be restored.
+After the rename fix is verified, rename existing section markers that remain at the correct positions. Where the revised analysis creates different section boundaries, remove only obsolete markers from the original generated set and create markers at the new boundaries. Preserve all unrelated markers, record the markers beforehand, read back afterwards, and save only with confirmation.
 
-**Alternative rejected:** Deleting all markers and recreating them. That would lose any intentional marker and changes more of the project than necessary.
+**Alternative rejected:** Deleting all markers and recreating them. That would lose intentional markers.
 
 ### 4. Compare the residual between aligned previews
 
-Align the two preview files, subtract one from the other, and measure the residual energy relative to the signal, overall and across short time windows and narrower frequency bands. Calibrate the threshold against repeated renders with no change and against previews containing known audible changes. Reuse previews that were already rendered. The exact calibrated thresholds will be recorded here when calibration is complete.
+Align the two preview files within 100 ms, subtract them, and measure the difference energy relative to the average energy of both signals. Also report six broad-band deltas and the five largest 1/3-octave moves, keeping stereo channels separate. Reuse existing renders.
 
-**Alternative rejected:** Raising or lowering the existing 0.75 dB threshold on the six broad bands. A broad band still hides narrow, stereo, phase, or time-varying changes, and the threshold is not tied to the difference between identical renders.
+A level change of at least 0.5 dB overall, 0.75 dB in a broad band, or 1.0 dB in a relevant 1/3-octave band counts as a change. Otherwise, warn below -35 dB residual. Also warn for a residual below -10 dB when at least 65% of core bands have residual changes above -22 dB, median local envelope change is at least 0.2 dB, and broad bands move less than 0.5 dB. Warn in no other case.
+
+Calibration: an audible bass EQ change measured -23.1 dB and did not warn; the first drum-fattening pass measured -15.85 dB with distributed fluctuations and did warn; an unchanged re-bounce measured -39.4 dB and warned. The distributed-fluctuation rule is needed because that drum pass had a larger raw residual than the bass change.
+
+**Alternative rejected:** Using only a single residual threshold. No single threshold separates all of these calibration pairs. Changing only the old broad-band threshold would retain its blind spots.
+
+### 5. Require exact fader read-back
+
+Remove the Inspector's 0.12 dB stopping tolerance and require the displayed value to equal the target. Stop with a failure if the control oscillates across the target.
+
+**Alternative rejected:** Widening tolerances. The repository rules require exact values.
 
 ## Risks / Trade-offs
 
@@ -42,6 +52,3 @@ Align the two preview files, subtract one from the other, and measure the residu
 - Section classification remains an estimate. → Preserve existing user markers and allow manual correction.
 - Repairing markers changes the user's project. → Back up or record the previous markers, verify by read-back, and save only with confirmation.
 
-## Open Questions
-
-- What numerical thresholds result from calibrating the residual-signal check?
