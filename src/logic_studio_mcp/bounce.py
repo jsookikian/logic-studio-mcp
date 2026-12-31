@@ -383,18 +383,27 @@ def create_delivery_m4a(
 
 
 def find_soloed_tracks(app_el: Any) -> list[str]:
-    """Return names of any soloed channel strips visible in Logic's Mixer via AX."""
+    """Return names of any soloed channel strips in Logic's Mixer via AX."""
     soloed: list[str] = []
     try:
-        from .plugins import _get_mixer_strips
-        strips = _get_mixer_strips(app_el)
-        for name, strip in strips:
+        from .plugins import _get_mixer_layout_area
+        area = _get_mixer_layout_area(app_el)
+        for strip in _children(area):
+            strip_name = None
+            is_solo = False
             for ch in _children(strip):
-                if _attr(ch, "AXRole") == "AXCheckBox":
-                    desc = str(_attr(ch, "AXDescription") or _attr(ch, "AXTitle") or "").strip().lower()
-                    if desc == "solo" and bool(_attr(ch, "AXValue")):
-                        soloed.append(name)
-                        break
+                role = str(_attr(ch, "AXRole") or "")
+                desc = str(_attr(ch, "AXDescription") or _attr(ch, "AXTitle") or "").strip().lower()
+                if role == "AXTextField" and desc == "name":
+                    strip_name = str(_attr(ch, "AXValue") or "").strip()
+                elif role in ("AXButton", "AXCheckBox") and desc == "solo":
+                    val = _attr(ch, "AXValue")
+                    if isinstance(val, str):
+                        is_solo = val.strip().lower() in ("on", "true", "1", "yes")
+                    else:
+                        is_solo = bool(val)
+            if is_solo:
+                soloed.append(strip_name or str(_attr(strip, "AXDescription") or "Unknown"))
     except Exception:
         pass
     return soloed
