@@ -270,6 +270,23 @@ def c_import(ctx: Ctx) -> None:
           f"no region added on {b!r} after import ({n0} -> {n1}, regions={regs_after})")
 
 
+@case("import_audio_files", order=14, requires=("tone", "tracks"), destructive=True)
+def c_import_files(ctx: Ctx) -> None:
+    b = ctx.track_b
+    tone = ctx.fixtures["tone_b"]
+    n0 = obs.region_count(b)
+    dry = ctx.call("import_audio_files", paths=[tone], track_name=b, bar=1, confirm=False)
+    check(dry.get("dry_run") is True, "confirm=False was not a dry run")
+    check(obs.region_count(b) == n0, "dry run imported audio")
+    res = ctx.call("import_audio_files", paths=[tone], track_name=b, bar=13, confirm=True)
+    time.sleep(0.6)
+    regs_after = obs.lane_regions().get(b) or []
+    n1 = len(regs_after)
+    ctx.note("import_files", {"result": res, "before": n0, "after": n1, "regions": regs_after})
+    check(bool(res.get("ok")) and (n1 > n0 or res.get("imported_count", 0) >= 1),
+          f"import_audio_files did not import onto {b!r}: {res}")
+
+
 def _audio_files(d: Path) -> list[Path]:
     return sorted(p for p in d.rglob("*") if p.suffix.lower() in AUDIO_EXTS) if d.is_dir() else []
 
