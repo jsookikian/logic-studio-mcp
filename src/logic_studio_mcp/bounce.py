@@ -296,6 +296,34 @@ def _read_wav_meta(path: Path) -> dict[str, Any]:
         }
 
 
+DELIVERY_AUTO_THRESHOLD_BYTES = 100 * 1024 * 1024
+
+
+def create_delivery_m4a(
+    wav_path: str | Path,
+    output_path: str | Path | None = None,
+    bitrate: int = 320000,
+) -> dict[str, Any]:
+    """Convert a rendered audio file to a 320 kbps AAC .m4a delivery copy via macOS afconvert."""
+    import subprocess
+    src = Path(wav_path).expanduser()
+    if not src.is_file():
+        raise FileNotFoundError(f"Source audio file not found for delivery copy: {src}")
+    dst = Path(output_path).expanduser() if output_path else src.with_suffix(".m4a")
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    cmd = ["/usr/bin/afconvert", "-f", "m4af", "-d", "aac", "-b", str(int(bitrate)), str(src), str(dst)]
+    cp = subprocess.run(cmd, capture_output=True, text=True, check=False, timeout=180)
+    if cp.returncode != 0 or not dst.is_file() or dst.stat().st_size < 1024:
+        raise RuntimeError(f"afconvert failed (rc={cp.returncode}): {(cp.stderr or cp.stdout).strip()}")
+    return {
+        "path": str(dst),
+        "size_bytes": dst.stat().st_size,
+        "format": "m4a",
+        "codec": "aac",
+        "bitrate": int(bitrate),
+    }
+
+
 def bounce_section(
     start_bar: int,
     end_bar: int,
@@ -309,6 +337,7 @@ def bounce_section(
     bit_depth: str | None = None,
     sample_rate: str | None = None,
     timeout_s: float = 120.0,
+    delivery_copy: bool | str = False,
 ) -> dict[str, Any]:
     """Bounce a bar range from the open Logic Pro 11.2.2 project with zero keystrokes."""
     if end_bar < start_bar or (end_bar == start_bar and end_beat <= start_beat):
@@ -503,6 +532,15 @@ def bounce_section(
         }
         if fmt == "wav":
             result.update(_read_wav_meta(final_path))
+        exceeds_100mb = result["size_bytes"] > DELIVERY_AUTO_THRESHOLD_BYTES
+        result["exceeds_100mb"] = exceeds_100mb
+        want_delivery = (
+            delivery_copy is True
+            or (isinstance(delivery_copy, str) and delivery_copy.strip().lower() in ("always", "true", "1", "yes"))
+            or (isinstance(delivery_copy, str) and delivery_copy.strip().lower() == "auto" and exceeds_100mb)
+        )
+        if want_delivery and fmt in ("wav", "aiff", "caf"):
+            result["delivery_copy"] = create_delivery_m4a(final_path)
         return result
     except Exception:
         _cancel_any_modal(app_el)
