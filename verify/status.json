@@ -380,11 +380,11 @@
       "reason": ""
     },
     "export_selection_as_midi": {
-      "status": "skip",
-      "live_verified": false,
-      "date": "2026-12-31T01:16:21-05:00",
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T04:19:44-05:00",
       "logic_version": "11.2.2",
-      "reason": "fixture 'midi_region' unavailable: RuntimeError: no MIDI region on 'LSMV Inst' after create_midi_region"
+      "reason": ""
     },
     "extract_take_audio": {
       "status": "pass",
@@ -548,11 +548,11 @@
       "reason": ""
     },
     "get_region_midi_params": {
-      "status": "skip",
-      "live_verified": false,
-      "date": "2026-12-31T01:16:21-05:00",
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T04:19:44-05:00",
       "logic_version": "11.2.2",
-      "reason": "fixture 'midi_region' unavailable: RuntimeError: no MIDI region on 'LSMV Inst' after create_midi_region"
+      "reason": ""
     },
     "get_routing_config": {
       "status": "pass",
@@ -954,11 +954,11 @@
       "reason": ""
     },
     "quantize_region": {
-      "status": "skip",
-      "live_verified": false,
-      "date": "2026-12-31T01:16:21-05:00",
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T04:19:44-05:00",
       "logic_version": "11.2.2",
-      "reason": "fixture 'midi_region' unavailable: RuntimeError: no MIDI region on 'LSMV Inst' after create_midi_region"
+      "reason": ""
     },
     "read_automation_points": {
       "status": "pass",
@@ -982,11 +982,11 @@
       "reason": ""
     },
     "read_region_notes": {
-      "status": "skip",
-      "live_verified": false,
-      "date": "2026-12-31T01:16:21-05:00",
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T04:19:44-05:00",
       "logic_version": "11.2.2",
-      "reason": "fixture 'midi_region' unavailable: RuntimeError: no MIDI region on 'LSMV Inst' after create_midi_region"
+      "reason": ""
     },
     "read_track_appearance": {
       "status": "pass",
@@ -1332,11 +1332,11 @@
       "reason": ""
     },
     "set_region_midi_params": {
-      "status": "skip",
-      "live_verified": false,
-      "date": "2026-12-31T01:16:21-05:00",
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T04:19:44-05:00",
       "logic_version": "11.2.2",
-      "reason": "fixture 'midi_region' unavailable: RuntimeError: no MIDI region on 'LSMV Inst' after create_midi_region"
+      "reason": ""
     },
     "set_region_mute": {
       "status": "pass",
@@ -1346,11 +1346,11 @@
       "reason": ""
     },
     "set_region_velocity": {
-      "status": "skip",
-      "live_verified": false,
-      "date": "2026-12-31T01:16:21-05:00",
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T04:23:08-05:00",
       "logic_version": "11.2.2",
-      "reason": "fixture 'midi_region' unavailable: RuntimeError: no MIDI region on 'LSMV Inst' after create_midi_region"
+      "reason": ""
     },
     "set_send_destination": {
       "status": "pass",
@@ -1598,11 +1598,11 @@
       "reason": ""
     },
     "transpose_region": {
-      "status": "skip",
-      "live_verified": false,
-      "date": "2026-12-31T01:16:21-05:00",
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T04:19:44-05:00",
       "logic_version": "11.2.2",
-      "reason": "fixture 'midi_region' unavailable: RuntimeError: no MIDI region on 'LSMV Inst' after create_midi_region"
+      "reason": ""
     },
     "trim_region": {
       "status": "pass",
@@ -1662,5 +1662,5 @@
     }
   },
   "logic_version": "11.2.2",
-  "updated": "2026-12-31T04:17:57-05:00"
+  "updated": "2026-12-31T04:23:08-05:00"
 }

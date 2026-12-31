@@ -1194,7 +1194,7 @@ QUANTIZE_GRIDS: dict[str, list[str]] = {
 MIDI_REGION_PARAMS = {
     "quantize": "Quantize",
     "transpose": "Transpose",
-    "velocity": "Velocity",
+    "velocity": "Velocity Offset",
     "dynamics": "Dynamics",
     "gate_time": "Gate Time",
     "delay": "Delay",

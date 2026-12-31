@@ -1,0 +1,2 @@
+- [x] Match "Velocity Offset" in midi_compose.py Region Inspector lookup
+- [x] Live-verify set_region_velocity on _lsm_verify_scratch.logicx
