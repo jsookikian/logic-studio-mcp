@@ -312,29 +312,38 @@ def _wait_for(check: Any, timeout: float = 1.5, interval: float = 0.05) -> Any:
 def _editor_controls(win: Any) -> tuple[Any, Any]:
     from .markers import _attr, _children
 
-    # Skip the table itself: editor controls sit beside it.
+    # Skip the table itself: editor controls sit beside it (Logic 11 uses AXButton/AXTextArea;
+    # Logic 13 may use AXCheckBox for Edit or AXTextField / deeper AXScrollArea for the editor).
     found: dict[str, Any] = {}
 
+    def _is_edit_btn(e: Any, role: str) -> bool:
+        if role not in ("AXButton", "AXCheckBox"):
+            return False
+        t = str(_attr(e, "AXTitle") or _attr(e, "AXDescription") or "").strip()
+        return t in (_L("Edit"), "Edit", "Edit Marker Text")
+
     def walk(e: Any, depth: int) -> None:
-        role = _attr(e, "AXRole")
+        role = str(_attr(e, "AXRole") or "")
         if role == "AXTable":
             return
-        if role == "AXButton" and str(_attr(e, "AXTitle") or "").strip() == _L("Edit"):
+        if _is_edit_btn(e, role):
             found.setdefault("edit", e)
         elif role == "AXTextArea":
-            found.setdefault("text", e)
-        if depth < 7:
+            found["text"] = e
+        elif role == "AXTextField" and "text" not in found:
+            found["text"] = e
+        if depth < 9:
             for c in _children(e):
                 walk(c, depth + 1)
 
     walk(win, 0)
     if "edit" not in found or "text" not in found:
-        for n in _descendants(win, 7):
-            role = _attr(n, "AXRole")
-            if role == "AXButton" and str(_attr(n, "AXTitle") or "").strip() == _L("Edit"):
+        for n in _descendants(win, 9):
+            role = str(_attr(n, "AXRole") or "")
+            if _is_edit_btn(n, role):
                 found.setdefault("edit", n)
-            elif role == "AXTextArea":
-                found.setdefault("text", n)
+            elif role == "AXTextArea" and "text" not in found:
+                found["text"] = n
     return found.get("edit"), found.get("text")
 
 
@@ -407,8 +416,29 @@ def rename_marker(index_or_name: int | str | None, new_name: str, bar: int | Non
             if failure is None:
                 row = _select_position(win, target)
                 edit_btn, ta = _editor_controls(win)
+                if edit_btn is not None and ta is None:
+                    # On Logic 13 the text editor may appear only once Edit is toggled on.
+                    AS.AXUIElementPerformAction(edit_btn, "AXPress")
+                    time.sleep(0.25)
+                    _, ta = _editor_controls(win)
+                    if ta is not None:
+                        AS.AXUIElementPerformAction(edit_btn, "AXPress")
+                        time.sleep(0.15)
                 if edit_btn is None or ta is None:
-                    failure = "Marker List text editor was not found; marker not renamed"
+                    # Fallback: try an editable AXTextField directly inside the selected Marker List row.
+                    row_tf = next(
+                        (n for n in _descendants(row, 4) if _attr(n, "AXRole") == "AXTextField"),
+                        None,
+                    )
+                    if row_tf is not None:
+                        AS.AXUIElementSetAttributeValue(row_tf, "AXFocused", True)
+                        err_v = AS.AXUIElementSetAttributeValue(row_tf, "AXValue", want)
+                        if err_v == 0:
+                            wrote = True
+                        else:
+                            failure = f"Marker List text editor not found and in-row edit failed (AX error {err_v})"
+                    else:
+                        failure = "Marker List text editor was not found; marker not renamed"
                 else:
                     old_name = str(target["name"]).strip()
 

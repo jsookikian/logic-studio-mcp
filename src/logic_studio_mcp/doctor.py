@@ -39,35 +39,35 @@ def _macos_version() -> dict[str, Any]:
 
 
 def _logic_app() -> Path | None:
-    for p in (Path("/Applications/Logic Pro.app"), Path.home() / "Applications" / "Logic Pro.app"):
-        if p.is_dir():
-            return p
-    return None
+    from .logic_app import resolve_logic_app
+    return resolve_logic_app().app_path
 
 
 def _logic_version() -> dict[str, Any]:
-    app = _logic_app()
-    if app is None:
-        return _check("logic.installation", FAIL, "Logic Pro.app not found in /Applications.", "Install Logic Pro 11.")
-    try:
-        info = plistlib.loads((app / "Contents" / "Info.plist").read_bytes())
-        ver = str(info.get("CFBundleShortVersionString") or "")
-    except Exception as exc:
-        return _check("logic.installation", WARN, f"Could not read Logic version: {exc}")
-    if ver.startswith("11."):
-        return _check("logic.version", PASS, f"Logic Pro {ver}", version=ver)
-    return _check("logic.version", WARN, f"Logic Pro {ver}; developed and tested with 11.2.2.",
-                  "Expect UI differences on other major versions.", version=ver)
+    from .logic_app import resolve_logic_app
+    info = resolve_logic_app()
+    if info.app_path is None and not info.running:
+        return _check("logic.installation", FAIL, "Logic Pro not found in /Applications.", "Install Logic Pro 11 or 13.")
+    ver = info.version or ""
+    if not ver:
+        return _check("logic.installation", WARN, f"Could not read version for {info.edition} ({info.bundle_id})",
+                      edition=info.edition, bundle_id=info.bundle_id)
+    if ver.startswith(("11.", "13.")):
+        return _check("logic.version", PASS, f"{info.edition} {ver} ({info.bundle_id})",
+                      version=ver, edition=info.edition, bundle_id=info.bundle_id)
+    return _check("logic.version", WARN, f"{info.edition} {ver} ({info.bundle_id}); developed and tested with 11.2.2 and 13.x.",
+                  "Expect UI differences on other major versions.", version=ver, edition=info.edition, bundle_id=info.bundle_id)
 
 
 def _logic_running() -> dict[str, Any]:
     try:
-        import AppKit
-
-        apps = AppKit.NSRunningApplication.runningApplicationsWithBundleIdentifier_("com.apple.logic10")
-        if apps:
-            return _check("logic.running", PASS, "Logic Pro is running.")
-        return _check("logic.running", WARN, "Logic Pro is not running.", "Open Logic Pro and a project before using live tools.")
+        from .logic_app import resolve_logic_app
+        info = resolve_logic_app()
+        if info.running:
+            ver_s = f" {info.version}" if info.version else ""
+            return _check("logic.running", PASS, f"{info.edition}{ver_s} is running ({info.bundle_id}).",
+                          edition=info.edition, version=info.version, bundle_id=info.bundle_id)
+        return _check("logic.running", WARN, f"{info.edition} is not running.", "Open Logic Pro and a project before using live tools.")
     except Exception as exc:
         return _check("logic.running", SKIP, f"Could not query running apps: {exc}")
 
@@ -106,7 +106,8 @@ def _automation() -> dict[str, Any]:
         dispose = cs.AEDisposeDesc
         dispose.argtypes = [ctypes.POINTER(AEDesc)]
         target = AEDesc()
-        bundle_id = b"com.apple.logic10"
+        from .logic_app import resolve_logic_app
+        bundle_id = resolve_logic_app().bundle_id.encode("utf-8")
         err = create(0x62756E64, bundle_id, len(bundle_id), ctypes.byref(target))  # typeApplicationBundleID 'bund'
         if err != 0:
             return _check("permissions.automation_logic_pro", SKIP, f"Could not build target descriptor ({err}).")

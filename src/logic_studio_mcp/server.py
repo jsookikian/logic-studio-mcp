@@ -373,6 +373,7 @@ def bounce_section(
     sample_rate: str | None = None,
     timeout_s: float = 120.0,
     delivery_copy: bool | str = False,
+    allow_solo: bool = False,
 ) -> dict[str, Any]:
     """Bounce a bar section of the open Logic Pro 11.2.2 project with zero keystrokes. Set delivery_copy=True (or 'auto' for >100 MB WAVs) to also write a 320 kbps AAC .m4a via afconvert."""
     return _bounce_section(
@@ -389,6 +390,7 @@ def bounce_section(
         sample_rate=sample_rate,
         timeout_s=timeout_s,
         delivery_copy=delivery_copy,
+        allow_solo=allow_solo,
     )
 
 
@@ -485,6 +487,7 @@ def batch_bounce(
     normalize: str = "off",
     include_tail: bool = False,
     analyze: bool = True,
+    allow_solo: bool = False,
 ) -> dict[str, Any]:
     """Sequentially bounce multiple bar ranges and optionally run post-FX mix analysis + side-by-side mix comparison."""
     return _batch_bounce(
@@ -495,6 +498,7 @@ def batch_bounce(
         normalize=normalize,
         include_tail=include_tail,
         analyze=analyze,
+        allow_solo=allow_solo,
     )
 
 
@@ -873,10 +877,17 @@ def set_send_destination(track_name: str, slot: int, bus: str | int, confirm: bo
 
 
 @mcp.tool()
-def import_audio_file(path: str, track_name: str | None = None, bar: int | None = None, beat: int = 1, confirm: bool = False) -> dict[str, Any]:
-    """Import an audio file onto a track (optionally selecting track_name and moving the playhead to bar/beat first) via File > Import > Audio File... and the open panel, zero keystrokes. Dry run unless confirm=True. Verifies a new region appeared. Not yet live-verified."""
+def import_audio_file(path: str, track_name: str | None = None, bar: int | None = None, beat: int = 1, confirm: bool = False, sample_rate_mismatch: str = "ask") -> dict[str, Any]:
+    """Import an audio file onto a track (optionally selecting track_name and moving the playhead to bar/beat first) via File > Import > Audio File... and the open panel. Dry run unless confirm=True. Never chooses 'Convert File' on sample rate mismatch unless sample_rate_mismatch='convert'."""
     from .file_ops import import_audio_file as _f
-    return _f(path=path, track_name=track_name, bar=bar, beat=beat, confirm=confirm)
+    return _f(path=path, track_name=track_name, bar=bar, beat=beat, confirm=confirm, sample_rate_mismatch=sample_rate_mismatch)
+
+
+@mcp.tool()
+def import_audio_files(paths: list[str], bar: int | None = None, beat: int = 1, track_name: str | None = None, confirm: bool = False, sample_rate_mismatch: str = "ask") -> dict[str, Any]:
+    """Import several audio files at one bar position in one step. Warns on split-stereo pairs and when 'Copy audio files into project' is off."""
+    from .file_ops import import_audio_files as _f
+    return _f(paths=paths, bar=bar, beat=beat, track_name=track_name, confirm=confirm, sample_rate_mismatch=sample_rate_mismatch)
 
 
 @mcp.tool()

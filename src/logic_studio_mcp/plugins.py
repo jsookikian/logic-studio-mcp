@@ -324,7 +324,9 @@ def _solve_slider_raw_for_display(
 
 
 def _get_logic_app(activate: bool = True) -> tuple[Any, Any]:
-    apps = AppKit.NSRunningApplication.runningApplicationsWithBundleIdentifier_("com.apple.logic10")
+    from .logic_app import find_running_logic_app
+    _app = find_running_logic_app()
+    apps = [_app] if _app is not None else []
     if not apps:
         raise RuntimeError("Logic Pro is not running")
     app = apps[0]
@@ -976,17 +978,27 @@ def _plugin_window_meta(win: Any) -> dict[str, Any]:
     view_btn = None
     bypass_cb = None
     texts: list[str] = []
-    for ch in _children(win):
+    # Walk up to depth 3 so Logic 13 toolbar/header groups containing AXMenuButton are found.
+    stack: list[tuple[Any, int]] = [(ch, 0) for ch in reversed(_children(win))]
+    while stack:
+        ch, depth = stack.pop()
         r = _attr(ch, "AXRole")
-        d = _attr(ch, "AXDescription") or ""
-        if r == "AXMenuButton" and d == _L("view"):
+        d = str(_attr(ch, "AXDescription") or "")
+        t = str(_attr(ch, "AXTitle") or "")
+        if r == "AXMenuButton" and view_btn is None and (
+            d.lower() == _L("view").lower()
+            or t in (_L("Editor"), _L("Controls"), "Editor", "Controls")
+        ):
             view_btn = ch
-        elif r == "AXCheckBox" and d == _L("bypass"):
+        elif r == "AXCheckBox" and bypass_cb is None and d.lower() == _L("bypass").lower():
             bypass_cb = ch
-        elif r == "AXStaticText":
+        elif r == "AXStaticText" and depth <= 1:
             v = str(_attr(ch, "AXValue") or "").strip()
             if v:
                 texts.append(v)
+        elif depth < 3 and r in ("AXGroup", "AXToolbar"):
+            for sub in reversed(_children(ch)):
+                stack.append((sub, depth + 1))
     _CHROME_LABELS = {"side chain", "side chain:", "view", "view:", "compare", "settings", "editor", "controls", "link"}
     clean_texts = [
         t for t in texts
@@ -1013,17 +1025,28 @@ def _switch_to_controls_view(win: Any) -> str:
     vb = meta["_view_btn"]
     if vb is None:
         return meta["view"]
-    if meta["view"] == "Controls":
+    if meta["view"] == _L("Controls") or meta["view"] == "Controls":
         return "Controls"
-    _press(vb)
-    time.sleep(0.2)
-    menus = [c for c in _children(vb) if _attr(c, "AXRole") == "AXMenu"]
-    if menus:
-        for mi in _children(menus[0]):
-            if (_attr(mi, "AXTitle") or "") == _L("Controls"):
-                _press(mi)
-                time.sleep(0.45)
-                break
+    for action in ("AXPress", "AXShowMenu"):
+        if action == "AXPress":
+            _press(vb)
+        else:
+            AS.AXUIElementPerformAction(vb, action)
+        time.sleep(0.22)
+        menus = [c for c in _children(vb) if _attr(c, "AXRole") == "AXMenu"]
+        if not menus:
+            # Logic 13 may attach the AXMenuButton menu to the window or app rather than vb.
+            menus = [c for c in _children(win) if _attr(c, "AXRole") == "AXMenu"]
+        if menus:
+            for mi in _children(menus[0]):
+                mt = str(_attr(mi, "AXTitle") or "")
+                if mt in (_L("Controls"), "Controls"):
+                    _press(mi)
+                    time.sleep(0.45)
+                    break
+        cur_title = str(_attr(vb, "AXTitle") or "")
+        if cur_title in (_L("Controls"), "Controls") or _find_controls_table(win) is not None:
+            return cur_title or "Controls"
     return str(_attr(vb, "AXTitle") or "")
 
 
@@ -1348,7 +1371,7 @@ def open_plugin(track_name: str, slot_or_name: str | int, controls_view: bool = 
     }
 
 
-@with_preconditions(Preconditions(transport_stopped=True, focus_main_window=True, panes={'Mixer': True}, preserve_windows=True, settle_s=0.15, keep_plugin_windows=True))
+@with_preconditions(Preconditions(transport_stopped=True, restore_transport=False, focus_main_window=True, panes={'Mixer': True}, preserve_windows=True, settle_s=0.15, keep_plugin_windows=True))
 def get_plugin_params(track_name: str | None = None, slot_or_name: str | int | None = None) -> dict[str, Any]:
     """Read all exposed parameters of a plugin (uses TouchOSC silently when connected, else Controls view AX)."""
     from .routes import RouteResult, dispatch_route
@@ -1455,7 +1478,7 @@ def _open_popup_menu_for_control(app_el: Any, win: Any, ctrl: Any) -> Any | None
     return None
 
 
-def _match_menu_item(items: list[Any], want: str) -> Any | None:
+def _match_menu_item(items: list[Any], want: str, *, exact_only: bool = False) -> Any | None:
     q = want.strip().lower()
     qn = _norm_space(want)
     for m in items:
@@ -1466,6 +1489,8 @@ def _match_menu_item(items: list[Any], want: str) -> Any | None:
         t = str(_attr(m, "AXTitle") or "").strip()
         if t and _norm_space(t) == qn:
             return m
+    if exact_only:
+        return None
     for m in items:
         t = str(_attr(m, "AXTitle") or "").strip()
         if t and (q in t.lower() or (qn and qn in _norm_space(t))):
@@ -1481,7 +1506,7 @@ def _press_menu_item(item: Any) -> None:
             _quartz_click(r[0] + r[2] * 0.5, r[1] + r[3] * 0.5)
 
 
-@with_preconditions(Preconditions(transport_stopped=True, focus_main_window=True, panes={'Mixer': True}, preserve_windows=True, settle_s=0.15, keep_plugin_windows=True))
+@with_preconditions(Preconditions(transport_stopped=True, restore_transport=False, focus_main_window=True, panes={'Mixer': True}, preserve_windows=True, settle_s=0.15, keep_plugin_windows=True))
 def set_plugin_param(
     param_name: str,
     value: str | float | bool | None = None,
@@ -1530,7 +1555,20 @@ def set_plugin_param(
             data=data,
         )
 
-    return dispatch_route("plugin.set_param", {"osc": _via_osc, "ax_window": _via_ax}).data
+    stopped_playback = False
+    if value_display is not None:
+        from .preconditions import ensure_transport_stopped_or_raise
+        try:
+            _, _app_check = _get_logic_app(activate=False)
+            stopped_playback = ensure_transport_stopped_or_raise(_app_check)
+        except RuntimeError:
+            raise
+        except Exception:
+            pass
+    out = dispatch_route("plugin.set_param", {"osc": _via_osc, "ax_window": _via_ax}).data
+    if stopped_playback and isinstance(out, dict):
+        out["stopped_playback"] = True
+    return out
 
 
 def _set_plugin_param_ax(
@@ -1583,7 +1621,11 @@ def _set_plugin_param_ax(
                         return rp["value_description"]
                 return None
 
+            from .preconditions import assert_transport_not_playing, ensure_transport_stopped_or_raise
+            ensure_transport_stopped_or_raise(app_el)
+
             def _write_raw(r: float) -> None:
+                assert_transport_not_playing(app_el)
                 _set_attr(ctrl, "AXValue", float(r))
                 time.sleep(0.035)
 
@@ -1991,12 +2033,18 @@ def _expand_submenu(item: Any) -> Any | None:
     return None
 
 
-def _walk_and_pick_menu_path(root_menu: Any, segments: list[str], default_format: str = "Stereo") -> tuple[bool, list[str]]:
+def _walk_and_pick_menu_path(
+    root_menu: Any,
+    segments: list[str],
+    default_format: str = "Stereo",
+    *,
+    exact_only: bool = False,
+) -> tuple[bool, list[str]]:
     cur_menu = root_menu
     picked: list[str] = []
     for i, seg in enumerate(segments):
         items = [m for m in _children(cur_menu) if _attr(m, "AXRole") == "AXMenuItem"]
-        matched = _match_menu_item(items, seg)
+        matched = _match_menu_item(items, seg, exact_only=exact_only)
         if matched is None:
             return False, picked
         title = str(_attr(matched, "AXTitle") or seg)
@@ -2059,17 +2107,63 @@ def _build_plugin_menu_paths(plugin_name: str, channel_format: str) -> list[list
         segs = [s.strip() for s in raw.split(">") if s.strip()]
         return [segs]
     paths: list[list[str]] = []
-    paths.append([raw])
     if raw.lower().startswith("uad"):
+        paths.append([raw])
         paths.append(["Audio Units", "Universal Audio (UAD-2)", raw, channel_format])
         paths.append(["Audio Units", "Universal Audio", raw, channel_format])
         paths.append(["Audio Units", "Universal Audio (UAD-2)", raw])
         paths.append(["Audio Units", "Universal Audio", raw])
     else:
+        # Prefer exact stock plugin categories before top-level/recent or third-party partial matches.
         for cat in _STOCK_PLUGIN_CATEGORIES:
             paths.append([cat, raw, channel_format])
             paths.append([cat, raw])
+        paths.append([raw])
     return paths
+
+
+def _has_hidden_insert_names(slots: list[dict[str, Any]]) -> bool:
+    """Return True if any occupied insert slot is only described generically (e.g. 'audio plug-in')."""
+    return any(_generic_plugin_label(s.get("name")) for s in slots)
+
+
+def _make_mixer_taller(app_el: Any, delta_px: float = 220.0) -> bool:
+    """Try to make the bottom Mixer pane taller by moving its horizontal AXSplitter up."""
+    try:
+        main_win = _get_main_window(app_el)
+    except Exception:
+        return False
+    # Find horizontal AXSplitter in main_win's AXSplitGroup hierarchy
+    splitters: list[Any] = []
+    stack: list[tuple[Any, int]] = [(main_win, 0)]
+    while stack:
+        node, depth = stack.pop()
+        role = str(_attr(node, "AXRole") or "")
+        if role == "AXSplitter":
+            r = _rect(node)
+            # Horizontal divider separating Tracks (top) from Mixer (bottom) is wider than tall
+            if r is not None and r[2] > r[3] * 3:
+                splitters.append(node)
+        if depth < 6:
+            for ch in _children(node):
+                stack.append((ch, depth + 1))
+    if not splitters:
+        return False
+    # Pick the lowest horizontal splitter (most likely the Tracks/Mixer divider)
+    splitters.sort(key=lambda s: (_rect(s) or (0, 0, 0, 0))[1], reverse=True)
+    sp = splitters[0]
+    cur = _attr(sp, "AXValue")
+    mn = _attr(sp, "AXMinValue")
+    if cur is None:
+        return False
+    cur_f = float(cur)
+    target = max(float(mn) if mn is not None else 120.0, cur_f - abs(delta_px))
+    if abs(target - cur_f) < 10.0:
+        return False
+    err = _set_attr(sp, "AXValue", target)
+    time.sleep(0.25)
+    after = _attr(sp, "AXValue")
+    return err == 0 and after is not None and float(after) < cur_f - 5.0
 
 
 def _insert_plugin_via_ax(
@@ -2118,6 +2212,45 @@ def _insert_plugin_via_ax(
         matched = mx_name
 
     before_slots = _get_strip_plugins(primary_strip)
+    if before_slots and _has_hidden_insert_names(before_slots):
+        # Task 4.1: 'audio plug-in' means insert names are hidden (short Mixer pane), NOT empty.
+        # Try making the Mixer taller and re-reading before refusing.
+        if _make_mixer_taller(app_el):
+            try:
+                mx_retry, mx_name2 = _find_channel_strip(app_el, matched, strict=True)
+                if mx_retry is not None:
+                    primary_strip = mx_retry
+                    matched = mx_name2
+                    strip_sources = [("ax_mixer_menu", mx_retry)] + [s for s in strip_sources if s[0] != "ax_mixer_menu"]
+                    before_slots = _get_strip_plugins(primary_strip)
+            except Exception:
+                pass
+        if _has_hidden_insert_names(before_slots):
+            # Also check if TouchOSC can supply the real insert names cleanly
+            osc_names = None
+            try:
+                osc_names = _osc_insert_names(matched, len(before_slots))
+            except Exception:
+                osc_names = None
+            if osc_names and len(osc_names) == len(before_slots) and all(n and not _generic_plugin_label(n) for n in osc_names):
+                for s, nm in zip(before_slots, osc_names):
+                    s["name"] = nm
+            else:
+                return {
+                    "track": matched,
+                    "requested_plugin": plugin_name,
+                    "method": "refused_hidden_insert_names",
+                    "before_count": len(before_slots),
+                    "after_count": len(before_slots),
+                    "inserted": False,
+                    "verified": False,
+                    "hidden_insert_names": True,
+                    "error": (
+                        f"Refusing to insert {plugin_name!r} on {matched!r}: Mixer insert names read as "
+                        "'audio plug-in' (unknown, not empty) even after attempting to make the Mixer taller. "
+                        "Drag the Mixer pane taller so plugin names are visible and retry."
+                    ),
+                }
     before_count = len(before_slots)
     fmt = channel_format or _strip_channel_mode(primary_strip)
     candidate_paths = _build_plugin_menu_paths(plugin_name, fmt)
@@ -2148,10 +2281,17 @@ def _insert_plugin_via_ax(
                     continue
                 try:
                     ok = False
+                    # Pass 1: exact name matches first (ensures stock 'Limiter' beats partial third-party matches)
                     for path_segs in candidate_paths:
-                        ok, picked_path = _walk_and_pick_menu_path(menu, path_segs, default_format=fmt)
+                        ok, picked_path = _walk_and_pick_menu_path(menu, path_segs, default_format=fmt, exact_only=True)
                         if ok:
                             break
+                    # Pass 2: allow partial matches only if no exact match succeeded
+                    if not ok:
+                        for path_segs in candidate_paths:
+                            ok, picked_path = _walk_and_pick_menu_path(menu, path_segs, default_format=fmt, exact_only=False)
+                            if ok:
+                                break
                     if ok:
                         used_method = method_name
                         time.sleep(0.45)
@@ -2229,7 +2369,7 @@ def insert_plugin(
             channel_format=channel_format,
             close_window=False,
         )
-    if ax_res.get("verified") or ">" in plugin_name:
+    if ax_res.get("verified") or ax_res.get("hidden_insert_names") or ">" in plugin_name:
         return ax_res
 
     from .routing import _locate_mcu_channel
@@ -2247,8 +2387,30 @@ def insert_plugin(
         mcu.connect()
         time.sleep(0.4)
         ch, _ = _locate_mcu_channel(mcu, track_name)
+        if getattr(mcu, "_use_daemon", False):
+            mcu._pull_daemon_state()
+        cur_names = mcu.state.channel_names()
+        actual_ch_name = cur_names[ch - 1] if 0 <= (ch - 1) < len(cur_names) else ""
+        if not actual_ch_name or not _cell_matches(actual_ch_name, track_name):
+            raise RuntimeError(
+                f"Refusing MCU plugin insert: channel {ch} LCD reads {actual_ch_name!r}, "
+                f"does not match requested track {track_name!r}."
+            )
         mcu._send_button(0x18 + (ch - 1))
         time.sleep(0.25)
+        if getattr(mcu, "_use_daemon", False):
+            mcu._pull_daemon_state()
+        cur_names2 = mcu.state.channel_names()
+        actual_ch_name2 = cur_names2[ch - 1] if 0 <= (ch - 1) < len(cur_names2) else ""
+        if not actual_ch_name2 or not _cell_matches(actual_ch_name2, track_name):
+            raise RuntimeError(
+                f"Refusing MCU plugin insert: after selecting ch {ch}, LCD reads {actual_ch_name2!r}, "
+                f"expected {track_name!r}."
+            )
+        if mcu.state.leds and not mcu.state.leds.get(0x18 + (ch - 1), False):
+            raise RuntimeError(
+                f"Refusing MCU plugin insert: select LED for channel {ch} ({track_name!r}) did not confirm."
+            )
         slots = _enter_plugin_channel_view(mcu)
         if slot is None:
             empty = next((i for i, name in enumerate(slots) if name in ("--", "-", "")), None)
@@ -2398,8 +2560,30 @@ def remove_plugin(track_name: str, slot_or_name: str | int) -> dict:
         mcu.connect()
         time.sleep(0.3)
         ch, _ = _locate_mcu_channel(mcu, track_name)
+        if getattr(mcu, "_use_daemon", False):
+            mcu._pull_daemon_state()
+        cur_names = mcu.state.channel_names()
+        actual_ch_name = cur_names[ch - 1] if 0 <= (ch - 1) < len(cur_names) else ""
+        if not actual_ch_name or not _cell_matches(actual_ch_name, track_name):
+            raise RuntimeError(
+                f"Refusing MCU plugin removal: channel {ch} LCD reads {actual_ch_name!r}, "
+                f"does not match requested track {track_name!r}."
+            )
         mcu._send_button(0x18 + (ch - 1))
         time.sleep(0.25)
+        if getattr(mcu, "_use_daemon", False):
+            mcu._pull_daemon_state()
+        cur_names2 = mcu.state.channel_names()
+        actual_ch_name2 = cur_names2[ch - 1] if 0 <= (ch - 1) < len(cur_names2) else ""
+        if not actual_ch_name2 or not _cell_matches(actual_ch_name2, track_name):
+            raise RuntimeError(
+                f"Refusing MCU plugin removal: after selecting ch {ch}, LCD reads {actual_ch_name2!r}, "
+                f"expected {track_name!r}."
+            )
+        if mcu.state.leds and not mcu.state.leds.get(0x18 + (ch - 1), False):
+            raise RuntimeError(
+                f"Refusing MCU plugin removal: select LED for channel {ch} ({track_name!r}) did not confirm."
+            )
         slots = _enter_plugin_channel_view(mcu)
         if isinstance(slot_or_name, int) or str(slot_or_name).strip().isdigit():
             slot_idx = int(slot_or_name) - 1
@@ -2413,6 +2597,12 @@ def remove_plugin(track_name: str, slot_or_name: str | int) -> dict:
             cell = _scan_slot(mcu, slot_idx, lambda c: c.startswith("--") or c == "-", +1, limit=320)
         if not (cell.startswith("--") or cell == "-"):
             raise RuntimeError(f"Could not reach no-plugin on slot {slot_idx+1}; LCD {cell!r}")
+        if getattr(mcu, "_use_daemon", False):
+            mcu._pull_daemon_state()
+        if mcu.state.leds and not mcu.state.leds.get(0x18 + (ch - 1), False):
+            raise RuntimeError(
+                f"Refusing MCU plugin removal commit: channel {ch} ({track_name!r}) is no longer selected."
+            )
         mcu._send_button(0x20 + slot_idx)
         time.sleep(0.7)
     except Exception as exc:

@@ -678,46 +678,222 @@ def navigate_save_panel_dir(b: pm.AXBackend, dlg: Any, dest_dir: Path) -> dict[s
     }
 
 
-def choose_file_in_panel(b: pm.AXBackend, dlg: Any, path: Path, accept: Sequence[str]) -> dict[str, Any]:
-    """Select a file in an open panel without keystrokes.
+_SKIP_ACCEPT_ROLES = frozenset(_SKIP_BROWSER_ROLES) | {"AXOutline", "AXTable", "AXList", "AXBrowser", "AXScrollArea"}
 
-    Tries, in order: a filename text field (AXValue + AXConfirm), then selecting the
-    file's row in the browser. Then presses the accept button.
+
+def _find_accept_button_fresh(b: pm.AXBackend, accept: Sequence[str], fallback_dlg: Any = None) -> tuple[Any | None, Any | None, str | None]:
+    """Find the accept button in a fresh copy of the open panel without walking the file browser."""
+    dlgs = _dialogs(b)
+    panel = dlgs[0] if dlgs else fallback_dlg
+    if panel is None:
+        return None, None, None
+    want = [pm.norm(t) for t in accept]
+    # Walk only panel chrome (skip AXBrowser/AXOutline/AXTable/AXList/AXScrollArea)
+    nodes = _walk(b, panel, 6, skip_roles=_SKIP_ACCEPT_ROLES)
+    for w in want:
+        for n in nodes:
+            if b.role(n) == "AXButton" and pm.norm(b.title(n) or b.attr(n, "AXDescription") or "") == w:
+                return panel, n, str(b.title(n) or w)
+    # Fallback: panel's AXDefaultButton
+    def_btn = b.attr(panel, "AXDefaultButton")
+    if def_btn is not None and b.role(def_btn) == "AXButton":
+        dt = str(b.title(def_btn) or "")
+        if not want or pm.norm(dt) in want:
+            return panel, def_btn, dt
+    return panel, None, None
+
+
+def _go_to_folder_in_panel(b: pm.AXBackend, dlg: Any, target_path: Path) -> bool:
+    """Open macOS Go to Folder sheet (Cmd+Shift+G), set AXValue to target_path, and confirm."""
+    from .logic_app import is_logic_frontmost
+    if not is_logic_frontmost():
+        return False
+    import Quartz
+
+    resolved = str(target_path.expanduser().resolve())
+    flags = Quartz.kCGEventFlagMaskCommand | Quartz.kCGEventFlagMaskShift
+    # Keycode 5 = 'g' on US macOS keyboard
+    for down in (True, False):
+        ev = Quartz.CGEventCreateKeyboardEvent(None, 5, down)
+        Quartz.CGEventSetFlags(ev, flags)
+        Quartz.CGEventPost(Quartz.kCGHIDEventTap, ev)
+        b.sleep(0.04)
+    b.sleep(0.35)
+
+    # Find the Go to Folder sheet or text field in a fresh copy of the panel
+    dlgs = _dialogs(b)
+    search_roots = list(dlgs) if dlgs else [dlg]
+    sheet_field = None
+    for root in search_roots:
+        for ch in b.children(root):
+            if b.role(ch) == "AXSheet":
+                for n in _walk(b, ch, 6, skip_roles=_SKIP_ACCEPT_ROLES):
+                    if b.role(n) in ("AXTextField", "AXComboBox"):
+                        sheet_field = n
+                        break
+            if sheet_field is not None:
+                break
+        if sheet_field is not None:
+            break
+    if sheet_field is None:
+        # macOS 14+/27 Go to Folder popover/window
+        for root in search_roots:
+            for n in _walk(b, root, 6, skip_roles=_SKIP_ACCEPT_ROLES):
+                if b.role(n) in ("AXTextField", "AXComboBox") and str(b.attr(n, "AXIdentifier") or "") != "SearchField":
+                    sheet_field = n
+                    break
+            if sheet_field is not None:
+                break
+    if sheet_field is None:
+        return False
+
+    b.set_attr(sheet_field, "AXFocused", True)
+    b.set_attr(sheet_field, "AXValue", resolved)
+    b.sleep(0.15)
+    b.perform(sheet_field, "AXConfirm")
+    b.sleep(0.2)
+    # Also press Return (keycode 36) if the sheet stayed open
+    for down in (True, False):
+        ev = Quartz.CGEventCreateKeyboardEvent(None, 36, down)
+        Quartz.CGEventPost(Quartz.kCGHIDEventTap, ev)
+        b.sleep(0.03)
+    b.sleep(0.45)
+    return True
+
+
+def choose_file_in_panel(b: pm.AXBackend, dlg: Any, path: Path, accept: Sequence[str]) -> dict[str, Any]:
+    """Select a file in an open panel (filename field -> ColumnView -> Go to Folder Cmd+Shift+G),
+    then locate and press the enabled accept button in a fresh copy of the panel.
+
+    Bounded to 2 attempts; returns manual instructions on failure.
     """
-    method = None
-    nodes = _walk(b, dlg, 12, skip_roles=_SKIP_BROWSER_ROLES)
-    field = next((n for n in nodes if b.role(n) in ("AXTextField", "AXComboBox")
-                  and str(b.attr(n, "AXIdentifier") or "") in ("PathTextField",)), None)
-    if field is None:
-        field = next((n for n in nodes if b.role(n) == "AXTextField"
-                      and pm.norm(b.attr(n, "AXDescription") or "") in (_L("filename"), _L("name"), _L("path"))), None)
-    if field is not None:
-        b.set_attr(field, "AXValue", str(path))
-        b.perform(field, "AXConfirm")
-        b.sleep(0.4)
-        method = "filename_field"
-    else:
-        if _navigate_column_view(b, dlg, path):
+    resolved = path.expanduser().resolve()
+    last_err = "Could not select file in open panel"
+    for attempt in range(2):
+        method = None
+        nodes = _walk(b, dlg, 10, skip_roles=_SKIP_ACCEPT_ROLES)
+        field = next((n for n in nodes if b.role(n) in ("AXTextField", "AXComboBox")
+                      and str(b.attr(n, "AXIdentifier") or "") in ("PathTextField",)), None)
+        if field is None:
+            field = next((n for n in nodes if b.role(n) == "AXTextField"
+                          and pm.norm(b.attr(n, "AXDescription") or "") in (_L("filename"), _L("name"), _L("path"))), None)
+        if field is not None and attempt == 0:
+            b.set_attr(field, "AXValue", str(resolved))
+            b.perform(field, "AXConfirm")
+            b.sleep(0.4)
+            method = "filename_field"
+        elif attempt == 0 and _navigate_column_view(b, dlg, resolved):
             method = "column_view"
-    if method is None:
-        row = _find_named_row(b, dlg, path.name)
-        if row is not None:
-            target = row
-            if b.role(row) == "AXCell":
-                par = b.attr(row, "AXParent")
-                target = par if par is not None and b.role(par) == "AXRow" else row
-            b.set_attr(target, "AXSelected", True)
-            b.sleep(0.3)
-            method = "browser_row"
-    if method is None:
-        _cancel_dialog(b, dlg)
-        raise pm.PopupMenuError(
-            "Could not select the file in the open panel without keystrokes (no filename field, file row not visible)")
-    pressed = _press_button(b, dlg, accept)
-    if pressed is None:
-        _cancel_dialog(b, dlg)
-        raise pm.PopupMenuError(f"None of the buttons {list(accept)} found in the panel")
-    return {"selection_method": method, "accept_button": pressed}
+        else:
+            if _go_to_folder_in_panel(b, dlg, resolved):
+                method = "go_to_folder"
+            else:
+                row = _find_named_row(b, dlg, resolved.name)
+                if row is not None:
+                    target = row
+                    if b.role(row) == "AXCell":
+                        par = b.attr(row, "AXParent")
+                        target = par if par is not None and b.role(par) == "AXRow" else row
+                    b.set_attr(target, "AXSelected", True)
+                    b.sleep(0.3)
+                    method = "browser_row"
+        if method is None:
+            last_err = f"Attempt {attempt + 1}: could not select {resolved.name!r} in open panel"
+            continue
+
+        # Find the accept button in a fresh copy of the panel (never walks the file browser)
+        panel, btn, btn_title = _find_accept_button_fresh(b, accept, fallback_dlg=dlg)
+        if btn is None:
+            last_err = f"Attempt {attempt + 1}: none of buttons {list(accept)} found in fresh panel"
+            continue
+        # Confirm the accept button is enabled (Logic disables Open when 'No audio file selected')
+        enabled = bool(b.attr(btn, "AXEnabled"))
+        if not enabled:
+            deadline = time.monotonic() + 1.0
+            while time.monotonic() < deadline and not enabled:
+                b.sleep(0.1)
+                _, btn2, _ = _find_accept_button_fresh(b, accept, fallback_dlg=panel)
+                if btn2 is not None:
+                    btn = btn2
+                    enabled = bool(b.attr(btn, "AXEnabled"))
+        if not enabled:
+            last_err = f"Attempt {attempt + 1}: accept button {btn_title!r} stayed disabled (file not selected)"
+            continue
+        b.perform(btn, "AXPress")
+        b.sleep(0.35)
+        return {"selection_method": method, "accept_button": btn_title, "attempts": attempt + 1}
+
+    _cancel_dialog(b, dlg)
+    raise pm.PopupMenuError(
+        f"{last_err} after 2 attempts. Manual instructions: drag and drop '{resolved}' "
+        f"from Finder directly onto the target track in Logic Pro at the desired bar."
+    )
+
+
+def detect_split_stereo_files(paths: Sequence[str | Path]) -> dict[str, Any]:
+    """Detect split-stereo (.L/.R, _L/_R, -L/-R) naming patterns and potential duplicate stereo merges."""
+    import re as _re
+
+    pat = _re.compile(r"^(?P<base>.+?)(?P<sep>[._\- ])(?P<ch>[LR])$", _re.IGNORECASE)
+    by_base: dict[str, dict[str, list[str]]] = {}
+    for p in paths:
+        pp = Path(p)
+        m = pat.match(pp.stem)
+        if m:
+            key = f"{pp.parent}::{m.group('base').lower()}"
+            ch = m.group("ch").upper()
+            by_base.setdefault(key, {"L": [], "R": []})[ch].append(str(pp))
+    pairs: list[dict[str, Any]] = []
+    warnings: list[str] = []
+    for key, sides in by_base.items():
+        if sides["L"] and sides["R"]:
+            base = key.split("::", 1)[1]
+            pairs.append({"base": base, "left": sides["L"], "right": sides["R"]})
+            warnings.append(
+                f"Split-stereo pair detected for {base!r} ({Path(sides['L'][0]).name} + {Path(sides['R'][0]).name}): "
+                "Logic Pro can merge .L/.R into a stereo file on each track—check for duplicate stereo tracks and mute the duplicate."
+            )
+    return {"split_stereo_pairs": pairs, "warnings": warnings}
+
+
+def check_copy_audio_into_project() -> dict[str, Any]:
+    """Check whether the open Logic project has 'Copy audio files into project' enabled."""
+    try:
+        from .save import get_open_project
+        import plistlib
+        info = get_open_project(timeout_s=2.0)
+        proj = info.get("project_path") if isinstance(info, dict) else None
+        if not proj:
+            return {
+                "checked": False,
+                "copy_audio_files": None,
+                "warning": "Project path is unknown (unsaved project); verify File > Project Settings > Assets > 'Copy audio files into project' is checked.",
+            }
+        pp = Path(str(proj))
+        for cand in [pp / "Resources" / "ProjectInformation.plist", *sorted(pp.glob("Alternatives/*/MetaData.plist"))]:
+            if cand.is_file():
+                try:
+                    data = plistlib.loads(cand.read_bytes())
+                    for k in ("CopyAudioFiles", "CopyAudioFilesIntoProject", "AssetCopyAudioFiles"):
+                        if k in data:
+                            val = bool(data[k])
+                            return {
+                                "checked": True,
+                                "copy_audio_files": val,
+                                "warning": None if val else (
+                                    "Project setting 'Copy audio files into project' appears OFF; "
+                                    "imported files may stay external and break if moved. Enable it in File > Project Settings > Assets."
+                                ),
+                            }
+                except Exception:
+                    continue
+        return {
+            "checked": False,
+            "copy_audio_files": None,
+            "warning": "Could not confirm 'Copy audio files into project' from project metadata; verify it is enabled in File > Project Settings > Assets.",
+        }
+    except Exception:
+        return {"checked": False, "copy_audio_files": None, "warning": None}
 
 
 def _regions_on_track(track: str | None) -> list[str]:
@@ -742,16 +918,44 @@ def _regions_on_track(track: str | None) -> list[str]:
 # ---------------------------------------------------------------------------
 
 def import_audio_file(path: str, track_name: str | None = None, bar: int | None = None, beat: int = 1,
-                      confirm: bool = False) -> dict[str, Any]:
+                      confirm: bool = False, sample_rate_mismatch: str = "ask") -> dict[str, Any]:
     """Import an audio file onto a track at a bar position (File > Import > Audio File...).
 
-    Dry run unless confirm=True. Not yet live-verified.
+    Dry run unless confirm=True. Never presses 'Convert File' on a sample rate mismatch
+    unless sample_rate_mismatch='convert' is explicitly passed.
     """
     plan = plan_import(path, track_name, bar, beat)
+    file_p = Path(plan["file"])
+    sibling_paths = [file_p]
+    if file_p.parent.is_dir():
+        try:
+            sibling_paths = [p for p in file_p.parent.iterdir() if p.is_file() and p.suffix.lower() == file_p.suffix.lower()]
+        except Exception:
+            sibling_paths = [file_p]
+    split_info = detect_split_stereo_files(sibling_paths)
+    asset_info = check_copy_audio_into_project()
+    warnings: list[str] = list(split_info["warnings"])
+    if asset_info.get("warning"):
+        warnings.append(str(asset_info["warning"]))
     if not confirm:
-        return {"ok": True, "dry_run": True, "plan": plan, "live_verified": LIVE_VERIFIED}
+        return {
+            "ok": True,
+            "dry_run": True,
+            "plan": plan,
+            "warnings": warnings,
+            "split_stereo": split_info["split_stereo_pairs"],
+            "copy_audio_into_project": asset_info,
+            "live_verified": LIVE_VERIFIED,
+        }
     b, _app_el = _app()
-    result: dict[str, Any] = {"dry_run": False, "plan": plan, "live_verified": LIVE_VERIFIED}
+    result: dict[str, Any] = {
+        "dry_run": False,
+        "plan": plan,
+        "warnings": warnings,
+        "split_stereo": split_info["split_stereo_pairs"],
+        "copy_audio_into_project": asset_info,
+        "live_verified": LIVE_VERIFIED,
+    }
     try:
         from .server import get_mcu_state, transport as _mcu_transport
         st = get_mcu_state()
@@ -800,12 +1004,28 @@ def import_audio_file(path: str, track_name: str | None = None, bar: int | None 
             pass
     if not result["menu"].get("pressed"):
         raise RuntimeError(f"File > Import > Audio File... is disabled: {result['menu']}")
-    dlg = _wait_dialog(b)
+    dlg = _wait_dialog(b, timeout=3.5)
+    if dlg is None:
+        # Refocus Tracks area, re-read menu fresh, and retry File > Import > Audio File... once
+        try:
+            from .preconditions import set_pane_state
+            set_pane_state(b.app, "List Editors", False)
+            _focus_main_window(b.app, _get_main_window(b.app), focus_tracks_area=True)
+            b.sleep(0.3)
+            menu2 = find_menu_bar_path(b, [[_L("File"), _L("Import"), _L("Audio File")], [_L("File"), _L("Import"), _L("Audio File...")]])
+            if menu2 is not None:
+                press_menu_bar_path(b, menu2)
+            dlg = _wait_dialog(b, timeout=4.5)
+        except Exception:
+            dlg = None
     if dlg is None:
         raise RuntimeError("Import open panel did not appear")
     result["panel"] = choose_file_in_panel(b, dlg, Path(plan["file"]), [_L("Open"), _L("Import"), _L("Add"), _L("Choose")])
-    # Handle follow-up dialogs (e.g. "Change Project Sample Rate?" -> "Convert File", tempo import -> "Don't Import")
+    # Handle follow-up dialogs safely: NEVER press 'Convert File' on a sample rate mismatch without asking.
     b.sleep(0.5)
+    from . import dialogs as _dialogs
+    from .logic_app import resolve_logic_app
+    _linfo = resolve_logic_app()
     for _ in range(4):
         follow = None
         for w in (b.attr(b.app, "AXWindows") or []):
@@ -814,11 +1034,40 @@ def import_audio_file(path: str, track_name: str | None = None, bar: int | None 
                 break
         if follow is None:
             break
-        pressed_follow = _press_button(
-            b,
-            follow,
-            ["Convert File", "Convert", "Don't Import", "Don’t Import", "Keep Project", "No", "OK"],
-        )
+        dinfo = _dialogs.inspect_dialog_element(follow, _linfo.process_name, _linfo.bundle_id, "dialog")
+        if dinfo.get("security_downgrade"):
+            _dialogs.cancel_security_dialog(dinfo)
+            result["ok"] = False
+            result["verified"] = False
+            result["error"] = f"Cancelled security-lowering dialog during import: {_dialogs.format_blocking_dialog(dinfo)}"
+            return result
+        combined_low = " ".join([dinfo.get("title", ""), *dinfo.get("text", []), *dinfo.get("buttons", [])]).lower()
+        is_sr_mismatch = ("sample rate" in combined_low) or any("convert file" in bt.lower() for bt in dinfo.get("buttons", []))
+        if is_sr_mismatch:
+            sr_mode = str(sample_rate_mismatch or "ask").strip().lower()
+            if sr_mode == "convert":
+                pressed_follow = _press_button(b, follow, ["Convert File", "Convert"])
+            elif sr_mode == "change_project":
+                pressed_follow = _press_button(b, follow, ["Change Project", "Use File's Sample Rate", "Change"])
+            else:
+                _press_button(b, follow, ["Cancel", "Close"])
+                result["ok"] = False
+                result["verified"] = False
+                result["needs_confirmation"] = True
+                result["reason"] = "sample_rate_mismatch"
+                result["dialog"] = _dialogs.public_dialog_info(dinfo)
+                result["message"] = (
+                    "Sample rate mismatch dialog appeared; cancelled instead of choosing 'Convert File' without asking. "
+                    "Re-run with sample_rate_mismatch='convert' or sample_rate_mismatch='change_project' after confirming."
+                )
+                return result
+        else:
+            # e.g. "Import tempo information?" - decline so project tempo stays untouched.
+            pressed_follow = _press_button(
+                b,
+                follow,
+                ["Don't Import", "Don’t Import", "Keep Project", "No", "Cancel"],
+            )
         if pressed_follow is None:
             break
         result.setdefault("followup_dialogs", []).append(pressed_follow)
@@ -835,6 +1084,86 @@ def import_audio_file(path: str, track_name: str | None = None, bar: int | None 
     result["verified"] = len(after) > len(before) or any(stem in pm.norm(n) for n in after)
     result["ok"] = result["verified"]
     return result
+
+
+def import_audio_files(
+    paths: Sequence[str],
+    bar: int | None = None,
+    beat: int = 1,
+    track_name: str | None = None,
+    confirm: bool = False,
+    sample_rate_mismatch: str = "ask",
+) -> dict[str, Any]:
+    """Import several audio files at one bar position in one step, checking split-stereo pairs and project asset settings."""
+    file_list = [str(Path(p).expanduser().resolve()) for p in paths]
+    if not file_list:
+        raise ValueError("paths must contain at least one audio file")
+    missing = [p for p in file_list if not Path(p).is_file()]
+    if missing:
+        raise FileNotFoundError(f"Audio files not found: {missing}")
+
+    split_info = detect_split_stereo_files(file_list)
+    asset_info = check_copy_audio_into_project()
+    warnings: list[str] = list(split_info["warnings"])
+    if asset_info.get("warning"):
+        warnings.append(str(asset_info["warning"]))
+
+    if not confirm:
+        return {
+            "ok": True,
+            "dry_run": True,
+            "files": file_list,
+            "count": len(file_list),
+            "bar": bar,
+            "beat": beat,
+            "track_name": track_name,
+            "warnings": warnings,
+            "split_stereo": split_info["split_stereo_pairs"],
+            "copy_audio_into_project": asset_info,
+            "live_verified": LIVE_VERIFIED,
+        }
+
+    results: list[dict[str, Any]] = []
+    imported_count = 0
+    for idx, fp in enumerate(file_list):
+        # Position playhead once on the first file (and re-assert bar on each subsequent file so all align)
+        r = import_audio_file(
+            path=fp,
+            track_name=track_name,
+            bar=bar,
+            beat=beat,
+            confirm=True,
+            sample_rate_mismatch=sample_rate_mismatch,
+        )
+        results.append({"file": fp, "ok": bool(r.get("ok")), "verified": bool(r.get("verified")), "result": r})
+        if r.get("ok"):
+            imported_count += 1
+        if r.get("needs_confirmation"):
+            return {
+                "ok": False,
+                "dry_run": False,
+                "needs_confirmation": True,
+                "reason": r.get("reason"),
+                "imported_count": imported_count,
+                "total": len(file_list),
+                "results": results,
+                "warnings": warnings,
+                "split_stereo": split_info["split_stereo_pairs"],
+                "copy_audio_into_project": asset_info,
+            }
+    return {
+        "ok": imported_count == len(file_list),
+        "dry_run": False,
+        "imported_count": imported_count,
+        "total": len(file_list),
+        "bar": bar,
+        "beat": beat,
+        "results": results,
+        "warnings": warnings,
+        "split_stereo": split_info["split_stereo_pairs"],
+        "copy_audio_into_project": asset_info,
+        "live_verified": LIVE_VERIFIED,
+    }
 
 
 def export_all_tracks(output_dir: str, start_bar: int | None = None, end_bar: int | None = None,

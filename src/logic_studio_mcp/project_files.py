@@ -426,11 +426,12 @@ def _save_panel_to(b: Any, dlg: Any, dest: Path, overwrite: bool) -> dict[str, A
     """Fill a macOS save panel: name field, destination folder through the path field, Save."""
     from . import file_ops as fo
     out: dict[str, Any] = {}
-    nodes = fo._walk(b, dlg, 12)
+    # Skip the file browser: walking its thousands of rows can take 25+ s and the name field is panel chrome.
+    nodes = fo._walk(b, dlg, 12, skip_roles=fo._SKIP_ACCEPT_ROLES)
     dest.parent.mkdir(parents=True, exist_ok=True)
     nav = fo.navigate_save_panel_dir(b, dlg, dest.parent)
     out.update(nav)
-    nodes = fo._walk(b, dlg, 12)
+    nodes = fo._walk(b, dlg, 12, skip_roles=fo._SKIP_ACCEPT_ROLES)
     name_field = next((n for n in nodes if b.role(n) == "AXTextField"
                        and str(b.attr(n, "AXIdentifier") or "") == "saveAsNameTextField"), None)
     if name_field is None:

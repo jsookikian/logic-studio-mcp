@@ -380,10 +380,8 @@ def _probe_accessibility() -> bool | None:
 
 def _probe_logic_running() -> bool | None:
     try:
-        import AppKit
-
-        apps = AppKit.NSRunningApplication.runningApplicationsWithBundleIdentifier_("com.apple.logic10")
-        return bool(apps)
+        from .logic_app import is_logic_running
+        return is_logic_running()
     except Exception:
         return None
 
@@ -397,33 +395,13 @@ def _probe_open_project() -> dict[str, Any] | None:
         return None
 
 
-def _probe_blocking_dialog() -> str | None:
-    """Return a description of a modal dialog/sheet blocking Logic, if any."""
+def _probe_blocking_dialog() -> dict[str, Any] | str | None:
+    """Return structured details of a modal dialog/sheet blocking Logic, if any."""
     try:
-        import AppKit
-        import ApplicationServices as AS
+        from .dialogs import find_blocking_dialogs
 
-        apps = AppKit.NSRunningApplication.runningApplicationsWithBundleIdentifier_("com.apple.logic10")
-        if not apps:
-            return None
-        app = AS.AXUIElementCreateApplication(apps[0].processIdentifier())
-        AS.AXUIElementSetMessagingTimeout(app, 2.0)
-        err, wins = AS.AXUIElementCopyAttributeValue(app, "AXWindows", None)
-        if err != 0 or not wins:
-            return None
-        for w in wins:
-            _, sub = AS.AXUIElementCopyAttributeValue(w, "AXSubrole", None)
-            _, modal = AS.AXUIElementCopyAttributeValue(w, "AXModal", None)
-            _, title = AS.AXUIElementCopyAttributeValue(w, "AXTitle", None)
-            if sub in ("AXDialog", "AXSystemDialog") and modal:
-                return f"dialog '{title or ''}'"
-            _, kids = AS.AXUIElementCopyAttributeValue(w, "AXChildren", None)
-            for k in kids or []:
-                _, krole = AS.AXUIElementCopyAttributeValue(k, "AXRole", None)
-                if krole == "AXSheet":
-                    _, ktitle = AS.AXUIElementCopyAttributeValue(k, "AXTitle", None)
-                    return f"sheet '{ktitle or ''}' on '{title or ''}'"
-        return None
+        dialogs = find_blocking_dialogs()
+        return dialogs[0] if dialogs else None
     except Exception:
         return None
 
@@ -461,6 +439,18 @@ def check_preconditions(name: str) -> list[str]:
                 raise Refusal("no_project_open", "No Logic Pro project is open.")
     dialog = _run_probe("blocking_dialog", _probe_blocking_dialog)
     if dialog:
+        if isinstance(dialog, dict):
+            from .dialogs import cancel_security_dialog, format_blocking_dialog
+
+            desc = format_blocking_dialog(dialog)
+            if dialog.get("security_downgrade"):
+                cancelled_btn = cancel_security_dialog(dialog)
+                note = f"Cancelled via {cancelled_btn!r}" if cancelled_btn else "Refused (no Cancel button found)"
+                raise Refusal(
+                    "blocking_dialog",
+                    f"{note}: security-lowering prompt will never be accepted ({desc}).",
+                )
+            raise Refusal("blocking_dialog", f"A modal {desc} is blocking Logic Pro; close it first.")
         raise Refusal("blocking_dialog", f"A modal {dialog} is open in Logic Pro; close it first.")
     return warnings
 

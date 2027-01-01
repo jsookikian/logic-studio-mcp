@@ -671,10 +671,11 @@ def _send_open_ael_keystroke() -> None:
     import Quartz as _Q
     ws = AppKit.NSWorkspace.sharedWorkspace()
     front = ws.frontmostApplication()
-    already_front = front is not None and front.bundleIdentifier() == "com.apple.logic10"
+    from .logic_app import is_logic_bundle_id
+    already_front = front is not None and is_logic_bundle_id(front.bundleIdentifier())
     if not already_front:
         for app in ws.runningApplications():
-            if app.bundleIdentifier() == "com.apple.logic10":
+            if is_logic_bundle_id(app.bundleIdentifier()):
                 app.activateWithOptions_(AppKit.NSApplicationActivateIgnoringOtherApps)
                 break
         time.sleep(0.08)

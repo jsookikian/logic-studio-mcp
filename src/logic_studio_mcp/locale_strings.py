@@ -61,6 +61,7 @@ STRINGS: dict[str, dict[str, str]] = {
     "Configure Track Header…": {},
     "Control Bar": {},
     "Controls": {},
+    "Editor": {},
     "Copy Channel Strip Setting": {},
     "create": {},
     "Create Marker": {},
@@ -330,7 +331,9 @@ def _raw(el: Any, name: str) -> Any:
 def _detect_from_menu_bar() -> str | None:
     import AppKit
     import ApplicationServices as AS
-    apps = AppKit.NSRunningApplication.runningApplicationsWithBundleIdentifier_("com.apple.logic10")
+    from .logic_app import find_running_logic_app
+    _a = find_running_logic_app()
+    apps = [_a] if _a is not None else []
     if not apps:
         return None
     app = AS.AXUIElementCreateApplication(apps[0].processIdentifier())
@@ -362,7 +365,8 @@ def _detect_from_menu_bar() -> str | None:
 
 def _preferred_languages() -> list[str]:
     import Foundation
-    app_prefs = Foundation.CFPreferencesCopyAppValue("AppleLanguages", "com.apple.logic10")
+    from .logic_app import resolve_logic_app
+    app_prefs = Foundation.CFPreferencesCopyAppValue("AppleLanguages", resolve_logic_app().bundle_id)
     # CFPreferencesCopyAppValue falls back to global preferences when the app has no override.
     prefs = [str(x) for x in list(app_prefs or [])]
     if not prefs:

@@ -53,12 +53,18 @@ def _control_bar_controls(app: Any) -> dict[str, Any]:
         cb, _ = _get_control_bar_and_lcd(app)
     except Exception:
         return out
-    for c in _children(cb) or []:
+    # Walk up to depth 2 so Logic 13 AXToolbar nested groups still expose Play/Stop/Mixer controls.
+    stack: list[tuple[Any, int]] = [(c, 0) for c in reversed(_children(cb) or [])]
+    while stack:
+        c, depth = stack.pop()
         role = _attr(c, "AXRole")
         if role in ("AXCheckBox", "AXButton"):
             title = str(_attr(c, "AXTitle") or "")
             if title and title not in out:
                 out[title] = c
+        elif depth < 2 and role in ("AXGroup", "AXToolbar", "AXSegmentedControl"):
+            for sub in reversed(_children(c) or []):
+                stack.append((sub, depth + 1))
     return out
 
 
@@ -153,6 +159,30 @@ def set_transport_playing(app: Any, playing: bool, timeout: float = 1.0) -> bool
         except Exception:
             pass
     return is_transport_playing(app) == playing
+
+
+def ensure_transport_stopped_or_raise(app: Any, timeout: float = 1.2) -> bool:
+    """Stop playback if Logic is playing; return True if stopped, False if already stopped.
+
+    Raises RuntimeError if playback is running and cannot be stopped.
+    """
+    cur = is_transport_playing(app)
+    if cur is not True:
+        return False
+    if set_transport_playing(app, False, timeout=timeout):
+        if is_transport_playing(app) is not True:
+            return True
+    raise RuntimeError(
+        "Logic Pro is playing and could not be stopped; refusing to sweep plugin parameters during playback."
+    )
+
+
+def assert_transport_not_playing(app: Any) -> None:
+    """Refuse to continue a parameter sweep if playback restarted."""
+    if is_transport_playing(app) is True:
+        raise RuntimeError(
+            "Playback restarted during plugin parameter sweep; aborting sweep to protect meters/speakers."
+        )
 
 
 def get_pane_states(app: Any, names: Sequence[str] | None = None) -> dict[str, bool]:
@@ -262,11 +292,23 @@ def _dismiss_blocking_ui(app: Any, main_win: Any) -> dict[str, int]:
                 if role == "AXSheet" or sub in ("AXSheet", "AXSystemDialog"):
                     stack = [(ch, 0)]
                     pressed = False
+                    from . import dialogs as _dialogs
+                    from .logic_app import resolve_logic_app
+                    from .outcome import Refusal
+
+                    linfo = resolve_logic_app()
+                    dinfo = _dialogs.inspect_dialog_element(ch, linfo.process_name, linfo.bundle_id, "sheet")
+                    if dinfo.get("security_downgrade"):
+                        _dialogs.cancel_security_dialog(dinfo)
+                        raise Refusal(
+                            "blocking_dialog",
+                            f"Cancelled security-lowering dialog (never lowering security settings): {_dialogs.format_blocking_dialog(dinfo)}",
+                        )
                     while stack and not pressed:
                         el, d = stack.pop()
                         if _attr(el, "AXRole") == "AXButton":
                             t = str(_attr(el, "AXTitle") or "").strip().lower()
-                            if t in ("cancel", "close", "ok", "don't save"):
+                            if t in ("cancel", "close", "don't save") and not _dialogs.is_security_lowering_button(t, dinfo):
                                 try:
                                     _press(el)
                                     dismissed["sheets"] += 1

@@ -10,13 +10,13 @@ from typing import Any
 
 import AppKit
 import ApplicationServices as AS
+from .dialogs import find_blocking_dialogs, public_dialog_info
 
 
 def _logic_running_apps() -> list[Any]:
-    return list(
-        AppKit.NSRunningApplication.runningApplicationsWithBundleIdentifier_("com.apple.logic10")
-        or []
-    )
+    from .logic_app import find_running_logic_app
+    app = find_running_logic_app()
+    return [app] if app is not None else []
 
 
 def _probe_ax_sync(pid: int, timeout_s: float) -> dict[str, Any]:
@@ -54,7 +54,7 @@ def _probe_ax_sync(pid: int, timeout_s: float) -> dict[str, Any]:
         "ax_error": 0,
         "ax_elapsed_ms": elapsed_ms,
         "window_count": len(win_list),
-        "blocking_dialogs": dialogs,
+        "blocking_dialogs": [public_dialog_info(d) for d in find_blocking_dialogs()],
         "open_project": project_title,
     }
 
@@ -164,7 +164,8 @@ def recover_logic_hang(confirm: bool = False, timeout_s: float = 3.0, relaunch: 
     relaunched = False
     after = check_logic_health(timeout_s=timeout_s)
     if relaunch and after["status"] == "not_running":
-        subprocess.run(["open", "-a", "Logic Pro"], check=False, timeout=10)
+        from .logic_app import open_logic_command
+        subprocess.run(open_logic_command(), check=False, timeout=10)
         deadline = time.monotonic() + 20.0
         while time.monotonic() < deadline:
             after = check_logic_health(timeout_s=timeout_s)

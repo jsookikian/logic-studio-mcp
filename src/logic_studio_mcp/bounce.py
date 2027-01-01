@@ -51,7 +51,9 @@ def _find_descendant(el: Any, predicate: Any, max_depth: int = 6, _depth: int = 
 
 
 def _get_logic_app() -> tuple[Any, Any]:
-    apps = AppKit.NSRunningApplication.runningApplicationsWithBundleIdentifier_("com.apple.logic10")
+    from .logic_app import find_running_logic_app
+    _a = find_running_logic_app()
+    apps = [_a] if _a is not None else []
     if not apps:
         raise RuntimeError("Logic Pro is not running")
     app = apps[0]
@@ -282,7 +284,8 @@ def _logic_dialog_windows() -> list[str] | None:
         return None
     names = []
     for w in info:
-        if w.get("kCGWindowOwnerName") == "Logic Pro" and int(w.get("kCGWindowLayer") or 0) != 0:
+        from .logic_app import is_logic_process_name
+        if is_logic_process_name(w.get("kCGWindowOwnerName")) and int(w.get("kCGWindowLayer") or 0) != 0:
             names.append(str(w.get("kCGWindowName") or ""))
     return names
 
@@ -379,6 +382,73 @@ def create_delivery_m4a(
     }
 
 
+def find_soloed_tracks(app_el: Any) -> list[str]:
+    """Return names of any soloed channel strips in Logic's Mixer via AX."""
+    soloed: list[str] = []
+    try:
+        from .plugins import _get_mixer_layout_area
+        area = _get_mixer_layout_area(app_el)
+        for strip in _children(area):
+            strip_name = None
+            is_solo = False
+            for ch in _children(strip):
+                role = str(_attr(ch, "AXRole") or "")
+                desc = str(_attr(ch, "AXDescription") or _attr(ch, "AXTitle") or "").strip().lower()
+                if role == "AXTextField" and desc == "name":
+                    strip_name = str(_attr(ch, "AXValue") or "").strip()
+                elif role in ("AXButton", "AXCheckBox") and desc == "solo":
+                    val = _attr(ch, "AXValue")
+                    if isinstance(val, str):
+                        is_solo = val.strip().lower() in ("on", "true", "1", "yes")
+                    else:
+                        is_solo = bool(val)
+            if is_solo:
+                soloed.append(strip_name or str(_attr(strip, "AXDescription") or "Unknown"))
+    except Exception:
+        pass
+    return soloed
+
+
+def _read_save_panel_folder(save_panel: Any, extra_dirs: list[Path] | None = None) -> tuple[str | None, Path | None]:
+    """Read back the current folder shown in Logic's NSSavePanel (PathTextField or where popup)."""
+    pf = _find_descendant(
+        save_panel,
+        lambda e: _attr(e, "AXRole") in ("AXTextField", "AXComboBox")
+        and (_attr(e, "AXIdentifier") or "") == "PathTextField",
+        max_depth=6,
+    )
+    if pf is not None:
+        v = str(_attr(pf, "AXValue") or "").strip()
+        if v:
+            p = Path(v).expanduser()
+            return v, (p if p.is_dir() else None)
+    wp = _find_descendant(
+        save_panel,
+        lambda e: _attr(e, "AXRole") == "AXPopUpButton"
+        and (_attr(e, "AXIdentifier") or "") in ("where popup", "WherePopup"),
+        max_depth=6,
+    )
+    if wp is not None:
+        label = str(_attr(wp, "AXValue") or _attr(wp, "AXTitle") or "").strip()
+        if label:
+            home = Path.home()
+            candidates: list[Path] = [
+                *(extra_dirs or []),
+                home / "Music" / "Logic" / "Bounces",
+                home / "Music" / "Logic",
+                home / "Desktop",
+                home / "Documents",
+                home / "Downloads",
+                home / "Music",
+                home,
+            ]
+            for c in candidates:
+                if c.is_dir() and c.name.lower() == label.lower():
+                    return label, c
+            return label, None
+    return None, None
+
+
 def bounce_section(
     start_bar: int,
     end_bar: int,
@@ -393,8 +463,9 @@ def bounce_section(
     sample_rate: str | None = None,
     timeout_s: float = 120.0,
     delivery_copy: bool | str = False,
+    allow_solo: bool = False,
 ) -> dict[str, Any]:
-    """Bounce a bar range from the open Logic Pro 11.2.2 project with zero keystrokes."""
+    """Bounce a bar range from the open Logic Pro project. Refuses if tracks are soloed unless allow_solo=True."""
     if end_bar < start_bar or (end_bar == start_bar and end_beat <= start_beat):
         raise ValueError("end_bar/end_beat must be after start_bar/start_beat")
 
@@ -417,6 +488,14 @@ def bounce_section(
 
     t_start = time.time()
     _, app_el = _get_logic_app()
+
+    # Task 5.2: check for stray soloed tracks before bouncing
+    soloed = find_soloed_tracks(app_el)
+    if soloed and not allow_solo:
+        raise ValueError(
+            f"Refusing to bounce: soloed track(s) detected: {soloed}. "
+            "Unsolo them first or pass allow_solo=True."
+        )
 
     # Open File > Bounce > Project or Section… via AXPress
     menu_bar = _attr(app_el, "AXMenuBar")
@@ -531,8 +610,48 @@ def bounce_section(
         if save_panel is None:
             raise RuntimeError("Logic Pro Save panel did not open after clicking OK")
 
-        # Snapshot default bounce directories before clicking Bounce
-        watch_dirs = list(DEFAULT_BOUNCE_DIRS)
+        # Task 5.1: navigate Save panel to requested folder, read back the panel's folder, and watch all candidate dirs
+        save_folder_nav: dict[str, Any] = {}
+        extra_dirs: list[Path] = []
+        if dest_path is not None:
+            dest_path.parent.mkdir(parents=True, exist_ok=True)
+            extra_dirs.append(dest_path.parent)
+            try:
+                from . import file_ops as _file_ops
+                from . import popup_menu as _pm
+                _b = _pm.LiveAXBackend(app_el)
+                save_folder_nav = _file_ops.navigate_save_panel_dir(_b, save_panel, dest_path.parent)
+            except Exception as _nav_exc:
+                save_folder_nav = {"navigated": False, "error": str(_nav_exc)}
+        try:
+            from .save import get_open_project
+            _pinfo = get_open_project(timeout_s=1.5)
+            if isinstance(_pinfo, dict) and _pinfo.get("project_path"):
+                _proj_b = Path(str(_pinfo["project_path"])) / "Bounces"
+                if _proj_b.is_dir():
+                    extra_dirs.append(_proj_b)
+        except Exception:
+            pass
+        panel_label, panel_dir = _read_save_panel_folder(save_panel, extra_dirs=extra_dirs)
+        if panel_dir is not None:
+            extra_dirs.append(panel_dir)
+        # Deduplicate watch_dirs: requested folder + read-back panel folder + project Bounces + defaults + common folders
+        watch_dirs: list[Path] = []
+        _seen_dirs: set[Path] = set()
+        for _d in [
+            *extra_dirs,
+            *DEFAULT_BOUNCE_DIRS,
+            Path.home() / "Desktop",
+            Path.home() / "Documents",
+            Path.home() / "Downloads",
+        ]:
+            try:
+                _rd = _d.expanduser().resolve()
+            except Exception:
+                continue
+            if _rd.is_dir() and _rd not in _seen_dirs:
+                _seen_dirs.add(_rd)
+                watch_dirs.append(_rd)
         before_snap = _snapshot_files(watch_dirs)
 
         # Set filename in saveAsNameTextField via AXValue (zero keystrokes)
@@ -582,6 +701,7 @@ def bounce_section(
                     break
                 time.sleep(0.2)
 
+        saved_by_logic_path = str(bounced_file)
         final_path = bounced_file
         if dest_path is not None and dest_path.resolve() != bounced_file.resolve():
             dest_path.parent.mkdir(parents=True, exist_ok=True)
@@ -591,6 +711,10 @@ def bounce_section(
         bounce_time_s = round(time.time() - t_start, 2)
         result: dict[str, Any] = {
             "path": str(final_path),
+            "saved_by_logic_path": saved_by_logic_path,
+            "save_panel_folder": panel_label,
+            "save_folder_nav": save_folder_nav,
+            "soloed_tracks": soloed,
             "size_bytes": final_path.stat().st_size,
             "format": fmt,
             "mode": mode,

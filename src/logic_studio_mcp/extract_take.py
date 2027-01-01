@@ -1022,6 +1022,21 @@ def extract_take_to_new_project(
     targets = [m["target"] for m in mapping if m.get("target")]
     before = _read_inputs(targets) if keep_inputs else None
 
+    # The new project is a fresh copy of the template. If its sample rate differs from the
+    # extracted audio, set the project to the audio's rate instead of letting Logic offer to
+    # convert the files (import never presses 'Convert File' without asking).
+    try:
+        file_rates = {int(read_wav_info(p)["sample_rate"]) for p in outputs.values() if Path(p).is_file()}
+        proj_rate = int(read_project_timing(new).get("sample_rate") or 0)
+        if len(file_rates) == 1 and proj_rate and proj_rate not in file_rates:
+            from .project_files import set_project_sample_rate
+            want = next(iter(file_rates))
+            sr = set_project_sample_rate(want, confirm=True)
+            result["sample_rate"] = {"project_before": proj_rate, "audio": want,
+                                     "ok": bool(sr.get("ok")), "after": sr.get("sample_rate")}
+    except Exception as exc:
+        result["sample_rate"] = {"error": str(exc)}
+
     imports = []
     for m in mapping:
         src = outputs.get(m["source"])

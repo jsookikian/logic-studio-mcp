@@ -11,14 +11,14 @@
     "add_automation_points": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T01:16:21-05:00",
+      "date": "2026-12-31T19:28:33-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "add_tempo_change": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T02:51:16-05:00",
+      "date": "2026-12-31T20:04:31-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
@@ -32,7 +32,7 @@
     "analyze_mastering_assistant": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T04:16:33-05:00",
+      "date": "2026-12-31T19:31:28-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
@@ -207,7 +207,7 @@
     "create_midi_region": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T04:10:17-05:00",
+      "date": "2026-12-31T19:24:30-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
@@ -235,7 +235,7 @@
     "create_template_from_project": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T03:55:36-05:00",
+      "date": "2026-12-31T19:31:28-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
@@ -256,14 +256,14 @@
     "delete_all_track_automation": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T01:16:21-05:00",
+      "date": "2026-12-31T19:28:33-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "delete_automation_points": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T01:16:21-05:00",
+      "date": "2026-12-31T19:28:33-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
@@ -368,21 +368,21 @@
     "export_resume": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T02:51:16-05:00",
+      "date": "2026-12-31T19:31:28-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "export_run": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T04:04:10-05:00",
+      "date": "2026-12-31T19:31:28-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "export_selection_as_midi": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T04:19:44-05:00",
+      "date": "2026-12-31T19:24:30-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
@@ -403,7 +403,7 @@
     "flatten_stack": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T01:16:21-05:00",
+      "date": "2026-12-31T19:28:33-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
@@ -515,7 +515,7 @@
     "get_plugin_params": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T01:16:21-05:00",
+      "date": "2026-12-31T19:24:30-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
@@ -550,7 +550,7 @@
     "get_region_midi_params": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T04:19:44-05:00",
+      "date": "2026-12-31T19:24:30-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
@@ -571,7 +571,7 @@
     "get_session_player_params": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T01:16:21-05:00",
+      "date": "2026-12-31T19:28:33-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
@@ -634,21 +634,28 @@
     "import_audio_file": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T04:04:10-05:00",
+      "date": "2026-12-31T19:24:30-05:00",
+      "logic_version": "11.2.2",
+      "reason": ""
+    },
+    "import_audio_files": {
+      "status": "pass",
+      "live_verified": true,
+      "date": "2026-12-31T19:24:30-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "import_midi_file": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T04:10:17-05:00",
+      "date": "2026-12-31T19:24:30-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "insert_chromaglow": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T03:52:49-05:00",
+      "date": "2026-12-31T19:28:33-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
@@ -662,7 +669,7 @@
     "insert_plugin": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T04:17:57-05:00",
+      "date": "2026-12-31T19:24:30-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
@@ -809,7 +816,7 @@
     "load_channel_strip_setting": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T01:16:21-05:00",
+      "date": "2026-12-31T19:24:30-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
@@ -837,7 +844,7 @@
     "move_region": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T03:51:30-05:00",
+      "date": "2026-12-31T19:31:28-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
@@ -909,7 +916,7 @@
       "live_verified": false,
       "date": "2026-12-31T02:58:00-05:00",
       "logic_version": "11.2.2",
-      "reason": "'LSMV Recent' did not appear in File > Open Recent: ['_lsm_verify_scratch.logicx \u2014  Logic', 'LSMV From Template.logicx', 'LSMV SaveAs', '_lsm_verify_scratch.logicx \u2014  20261231-023524-LSMV Verify Template', 'LSMV Extracted.logicx \u2014  20261231-020845', 'LSMV Extracted.logicx \u2014  20261231-020656', 'LSMV Extracted.logicx \u2014  20261231-020459', 'LSMV Extracted.logicx \u2014  20261231-020248', 'LSMV Extracted.logicx \u2014  20261231-020043', 'LSMV Extracted.logicx \u2014  20261231-014848']"
+      "reason": "'LSMV Recent' did not appear in File > Open Recent: ['_lsm_verify_scratch.logicx —  Logic', 'LSMV From Template.logicx', 'LSMV SaveAs', '_lsm_verify_scratch.logicx —  20261231-023524-LSMV Verify Template', 'LSMV Extracted.logicx —  20261231-020845', 'LSMV Extracted.logicx —  20261231-020656', 'LSMV Extracted.logicx —  20261231-020459', 'LSMV Extracted.logicx —  20261231-020248', 'LSMV Extracted.logicx —  20261231-020043', 'LSMV Extracted.logicx —  20261231-014848']"
     },
     "organize_session": {
       "status": "pass",
@@ -956,14 +963,14 @@
     "quantize_region": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T04:19:44-05:00",
+      "date": "2026-12-31T19:24:30-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "read_automation_points": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T01:16:21-05:00",
+      "date": "2026-12-31T19:28:33-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
@@ -984,7 +991,7 @@
     "read_region_notes": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T04:19:44-05:00",
+      "date": "2026-12-31T19:24:30-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
@@ -1194,7 +1201,7 @@
     "set_global_tracks": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T02:25:48-05:00",
+      "date": "2026-12-31T19:28:33-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
@@ -1229,7 +1236,7 @@
     "set_mastering_assistant_enabled": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T01:16:21-05:00",
+      "date": "2026-12-31T19:31:28-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
@@ -1278,14 +1285,14 @@
     "set_plugin_sidechain": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T01:16:21-05:00",
+      "date": "2026-12-31T19:24:30-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "set_polarity": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T01:16:21-05:00",
+      "date": "2026-12-31T19:24:30-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
@@ -1334,7 +1341,7 @@
     "set_region_midi_params": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T04:19:44-05:00",
+      "date": "2026-12-31T19:24:30-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
@@ -1348,7 +1355,7 @@
     "set_region_velocity": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T04:23:08-05:00",
+      "date": "2026-12-31T19:28:33-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
@@ -1397,7 +1404,7 @@
     "set_stack_collapsed": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T01:16:21-05:00",
+      "date": "2026-12-31T19:28:33-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
@@ -1446,7 +1453,7 @@
     "set_track_hidden": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T01:16:21-05:00",
+      "date": "2026-12-31T19:24:30-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
@@ -1558,7 +1565,7 @@
     "toggle_mono_out": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T01:16:21-05:00",
+      "date": "2026-12-31T19:28:33-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
@@ -1600,7 +1607,7 @@
     "transpose_region": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T04:19:44-05:00",
+      "date": "2026-12-31T19:28:33-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
@@ -1628,14 +1635,14 @@
     "undo_session_cleanup": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T01:16:21-05:00",
+      "date": "2026-12-31T19:31:28-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "write_fader_ride": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T01:16:21-05:00",
+      "date": "2026-12-31T19:28:33-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
@@ -1649,18 +1656,18 @@
     "write_plugin_param_ride": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T01:58:57-05:00",
+      "date": "2026-12-31T19:28:33-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     },
     "write_send_ride": {
       "status": "pass",
       "live_verified": true,
-      "date": "2026-12-31T02:17:03-05:00",
+      "date": "2026-12-31T19:28:33-05:00",
       "logic_version": "11.2.2",
       "reason": ""
     }
   },
   "logic_version": "11.2.2",
-  "updated": "2026-12-31T04:23:08-05:00"
+  "updated": "2026-12-31T19:31:28-05:00"
 }

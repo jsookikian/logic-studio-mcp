@@ -43,7 +43,9 @@ def resolve_active_project_path(project_path: str | None = None) -> Path:
         raise FileNotFoundError(f"No .logicx projects found in {logic_dir}")
 
     try:
-        apps = AppKit.NSRunningApplication.runningApplicationsWithBundleIdentifier_("com.apple.logic10")
+        from .logic_app import find_running_logic_app
+        _a = find_running_logic_app()
+        apps = [_a] if _a is not None else []
         if apps:
             app_el = AS.AXUIElementCreateApplication(apps[0].processIdentifier())
             try:
@@ -380,6 +382,37 @@ def _normalize_opt(val: str) -> str:
     return val
 
 
+def _batch_bounce_state_check(expected_project: str | None, *, allow_solo: bool = False) -> dict[str, Any]:
+    """Verify Logic state before each range in a batch bounce (open project, dialogs, solos, transport)."""
+    from .bounce import find_soloed_tracks
+    from .plugins import _get_logic_app
+    from .dialogs import find_blocking_dialogs, format_blocking_dialog
+    from .preconditions import ensure_transport_stopped_or_raise
+    from .save import get_open_project
+
+    pinfo = get_open_project(timeout_s=2.0)
+    if not isinstance(pinfo, dict) or pinfo.get("running") is False:
+        raise RuntimeError("Batch bounce aborted: Logic Pro is not running.")
+    if pinfo.get("open") is False:
+        raise RuntimeError("Batch bounce aborted: no Logic Pro project is open.")
+    cur_proj = pinfo.get("project_path") or pinfo.get("title")
+    if expected_project and cur_proj and str(cur_proj) != str(expected_project):
+        raise RuntimeError(
+            f"Batch bounce aborted: open project changed from {expected_project!r} to {cur_proj!r}."
+        )
+    dlgs = find_blocking_dialogs()
+    if dlgs:
+        raise RuntimeError(f"Batch bounce aborted: blocking dialog open ({format_blocking_dialog(dlgs[0])}).")
+    _, app_el = _get_logic_app(activate=False)
+    stopped = ensure_transport_stopped_or_raise(app_el)
+    soloed = find_soloed_tracks(app_el)
+    if soloed and not allow_solo:
+        raise ValueError(
+            f"Batch bounce aborted: soloed track(s) detected: {soloed}. Unsolo them or pass allow_solo=True."
+        )
+    return {"project": cur_proj, "soloed_tracks": soloed, "stopped_playback": stopped}
+
+
 def batch_bounce(
     tunes: list[dict[str, Any]],
     output_dir: str,
@@ -388,8 +421,9 @@ def batch_bounce(
     normalize: str = "off",
     include_tail: bool = False,
     analyze: bool = True,
+    allow_solo: bool = False,
 ) -> dict[str, Any]:
-    """Sequentially bounce multiple bar sections and return per-tune results + musical live-band mix comparison."""
+    """Sequentially bounce multiple named bar sections with a state check before each one."""
     if not tunes:
         raise ValueError("tunes list cannot be empty")
 
@@ -398,6 +432,15 @@ def batch_bounce(
     fmt = format.lower().lstrip(".")
     norm = _normalize_opt(normalize)
 
+    initial_proj: str | None = None
+    try:
+        from .save import get_open_project
+        _p0 = get_open_project(timeout_s=2.0)
+        if isinstance(_p0, dict):
+            initial_proj = _p0.get("project_path") or _p0.get("title")
+    except Exception:
+        initial_proj = None
+
     results: list[dict[str, Any]] = []
     for idx, t in enumerate(tunes, 1):
         name = str(t["name"])
@@ -405,6 +448,10 @@ def batch_bounce(
         end_bar = int(t["end_bar"])
         start_beat = int(t.get("start_beat", 1))
         end_beat = int(t.get("end_beat", 1))
+
+        state_chk = _batch_bounce_state_check(initial_proj, allow_solo=allow_solo)
+        if initial_proj is None and state_chk.get("project"):
+            initial_proj = str(state_chk["project"])
 
         stem = f"{idx:02d}_{_sanitize_name(name)}"
         out_file = out_dir / f"{stem}.{fmt}"
@@ -419,6 +466,7 @@ def batch_bounce(
             include_audio_tail=include_tail,
             start_beat=start_beat,
             end_beat=end_beat,
+            allow_solo=allow_solo,
         )
 
         mp3_path = None
@@ -445,6 +493,7 @@ def batch_bounce(
             {
                 "index": idx,
                 "name": name,
+                "state_check": state_chk,
                 "bounce": b_res,
                 "mp3_path": mp3_path,
                 "analysis": analysis,

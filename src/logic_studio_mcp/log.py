@@ -933,7 +933,9 @@ def _collect_logic_state() -> dict[str, Any]:
             state["frontmost_app"] = str(front.localizedName())
     except Exception:
         pass
-    apps = AppKit.NSRunningApplication.runningApplicationsWithBundleIdentifier_("com.apple.logic10")
+    from .logic_app import find_running_logic_app
+    _a = find_running_logic_app()
+    apps = [_a] if _a is not None else []
     if not apps:
         state["logic_running"] = False
         return state

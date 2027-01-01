@@ -102,7 +102,9 @@ def _resolve_path_from_title(title: str | None, logic_dir: Path | None = None) -
 
 
 def _query_open_project_ax(timeout_s: float) -> dict[str, Any]:
-    apps = AppKit.NSRunningApplication.runningApplicationsWithBundleIdentifier_("com.apple.logic10")
+    from .logic_app import find_running_logic_app
+    _running = find_running_logic_app()
+    apps = [_running] if _running is not None else []
     if not apps:
         return {
             "running": False,
@@ -269,7 +271,9 @@ def close_project_without_saving(timeout_s: float = 10.0) -> dict[str, Any]:
     if not before.get("open"):
         return {"ok": True, "already_closed": True, "before": before, "after": before}
 
-    apps = AppKit.NSRunningApplication.runningApplicationsWithBundleIdentifier_("com.apple.logic10")
+    from .logic_app import find_running_logic_app
+    _running = find_running_logic_app()
+    apps = [_running] if _running is not None else []
     if not apps:
         raise RuntimeError("Logic Pro is not running")
     app = apps[0]
@@ -467,14 +471,17 @@ def open_project(
                     "error": "Failed to close current project before opening target",
                 }
 
-    _log.subprocess_run(["open", "-a", "Logic Pro", str(target)], check=True, timeout=10)
+    from .logic_app import open_logic_command
+    _log.subprocess_run(open_logic_command(target), check=True, timeout=10)
 
     deadline = time.monotonic() + float(timeout_s)
     last = None
     dialogs_seen: list[dict[str, Any]] = []
     last_dialog_sig: tuple[Any, ...] | None = None
     repeat_count = 0
-    apps = AppKit.NSRunningApplication.runningApplicationsWithBundleIdentifier_("com.apple.logic10")
+    from .logic_app import find_running_logic_app
+    _running = find_running_logic_app()
+    apps = [_running] if _running is not None else []
     app_el = AS.AXUIElementCreateApplication(apps[0].processIdentifier()) if apps else None
     target_norm = target.stem.replace("/", ":").lower()
     while time.monotonic() < deadline:
@@ -581,7 +588,9 @@ def save_project(
     pdata = proj / "Alternatives" / "000" / "ProjectData"
     before_mtime = pdata.stat().st_mtime if pdata.is_file() else 0.0
 
-    apps = AppKit.NSRunningApplication.runningApplicationsWithBundleIdentifier_("com.apple.logic10")
+    from .logic_app import find_running_logic_app
+    _running = find_running_logic_app()
+    apps = [_running] if _running is not None else []
     if not apps:
         raise RuntimeError("Logic Pro is not running")
     app = apps[0]

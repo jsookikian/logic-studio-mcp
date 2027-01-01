@@ -63,7 +63,7 @@ def screenshot(path: Path) -> str | None:
             _cands = [
                 (w.get("kCGWindowBounds", {}).get("Width", 0) * w.get("kCGWindowBounds", {}).get("Height", 0), int(w["kCGWindowNumber"]))
                 for w in (_Q.CGWindowListCopyWindowInfo(_Q.kCGWindowListOptionOnScreenOnly, _Q.kCGNullWindowID) or [])
-                if w.get("kCGWindowOwnerName") == "Logic Pro" and w.get("kCGWindowLayer", 0) == 0 and w.get("kCGWindowNumber")
+                if __import__("logic_studio_mcp.logic_app", fromlist=["is_logic_process_name"]).is_logic_process_name(w.get("kCGWindowOwnerName")) and w.get("kCGWindowLayer", 0) == 0 and w.get("kCGWindowNumber")
             ]
             if _cands:
                 _wid = max(_cands)[1]
@@ -179,7 +179,9 @@ def _recover_after_timeout() -> list[str]:
     try:
         import AppKit
         import ApplicationServices as AS
-        apps = AppKit.NSRunningApplication.runningApplicationsWithBundleIdentifier_("com.apple.logic10")
+        from ..logic_app import find_running_logic_app
+        _a = find_running_logic_app()
+        apps = [_a] if _a is not None else []
         if not apps:
             return ["Logic not running"]
         app_el = AS.AXUIElementCreateApplication(apps[0].processIdentifier())
@@ -879,7 +881,8 @@ def _per_case_hygiene() -> None:
         import AppKit, ApplicationServices as AS
         from .safety import only_scratch_open, handle_scratch_dialogs
         ws = AppKit.NSWorkspace.sharedWorkspace()
-        ls = [a for a in ws.runningApplications() if a.localizedName() == "Logic Pro"]
+        from ..logic_app import is_logic_bundle_id, is_logic_process_name
+        ls = [a for a in ws.runningApplications() if is_logic_bundle_id(a.bundleIdentifier()) or is_logic_process_name(a.localizedName())]
         if not ls:
             return
         logic = ls[0]
@@ -887,7 +890,7 @@ def _per_case_hygiene() -> None:
         # Hard safety gate: NEVER touch windows or dialogs unless ONLY _lsm_verify_scratch is open
         if not only_scratch_open(app):
             return
-        if ws.frontmostApplication() is None or ws.frontmostApplication().localizedName() != "Logic Pro":
+        if ws.frontmostApplication() is None or not (is_logic_bundle_id(ws.frontmostApplication().bundleIdentifier()) or is_logic_process_name(ws.frontmostApplication().localizedName())):
             logic.activateWithOptions_(AppKit.NSApplicationActivateIgnoringOtherApps)
         # Close any lingering popup menus first (zero keystrokes)
         try:
@@ -963,7 +966,8 @@ def _ui_preflight_check() -> dict[str, Any]:
     """Start-cautiously UI preflight: activate Logic, raise main Tracks window, verify menus enabled (no stuck modal)."""
     import AppKit, ApplicationServices as AS
     ws = AppKit.NSWorkspace.sharedWorkspace()
-    logics = [a for a in ws.runningApplications() if a.localizedName() == "Logic Pro"]
+    from ..logic_app import is_logic_bundle_id, is_logic_process_name
+    logics = [a for a in ws.runningApplications() if is_logic_bundle_id(a.bundleIdentifier()) or is_logic_process_name(a.localizedName())]
     if not logics:
         return {"ok": False, "error": "Logic Pro is not running"}
     logic = logics[0]
@@ -1222,14 +1226,14 @@ def run(options: Any) -> tuple[int, dict[str, Any]]:
                 fixtures.update(r.pop("fixtures", {}) or {})
                 fixture_status.update(r.pop("fixture_status", {}) or {})
                 if len(logic_sel) > 5 and fixture_status.get("region", {}).get("ok") is False:
-                    report["cases"].append(r)
+                    results_by_tool[tool] = r
                     live_log.case_end(r)
                     report["aborted"] = f"region fixture failed (aborting early to avoid cascade): {fixture_status['region'].get('reason')}"
                     break
             else:
                 r = run_case_inproc(tool, case, tools, run_dir, scratch, fixtures, fixture_status, timeout, on_step=live_log.step)
                 if len(logic_sel) > 5 and fixture_status.get("region", {}).get("ok") is False:
-                    report["cases"].append(r)
+                    results_by_tool[tool] = r
                     live_log.case_end(r)
                     report["aborted"] = f"region fixture failed (aborting early to avoid cascade): {fixture_status['region'].get('reason')}"
                     break

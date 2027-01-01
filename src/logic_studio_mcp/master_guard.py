@@ -245,13 +245,13 @@ def assert_time_group(grp: Any, context: str = "_set_time_group", *, attr_fn: Ca
     parts = [p for p in val.strip().split("	") if p.strip().lstrip("-") .isdigit()]
     kids = list(get_attr(grp, "AXChildren") or [])
     segs = [k for k in kids if str(get_attr(k, "AXRole") or "") == "AXSlider"]
-    if len(parts) < 4 or len(segs) != 4 or len(kids) != 4:
+    if len(parts) < 4 or len(segs) not in (4, 5) or len(kids) != len(segs):
         raise MasterWriteRefusedError(
-            f"Refused {context}: expected 4 segment sliders in a time group, found {len(kids)} children"
+            f"Refused {context}: expected 4 or 5 segment sliders in a time group, found {len(kids)} children ({len(segs)} sliders)"
         )
     for s in segs:
         d = _norm(get_attr(s, "AXDescription"))
         if d == "master volume":
             raise MasterWriteRefusedError(f"Refused {context}: segment is the Master Volume slider")
         assert_not_master_ax(s, context, attr_fn=get_attr)
-    return segs
+    return segs[:4]

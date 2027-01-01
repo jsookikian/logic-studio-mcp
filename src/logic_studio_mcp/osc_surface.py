@@ -1016,6 +1016,19 @@ class TouchOSCController:
         if same(cur_disp):
             return True, self._latest_num(control_addr), cur_disp, "already_at_display"
 
+        def _check_transport_stopped(stop_if_playing: bool = False) -> None:
+            try:
+                from .plugins import _get_logic_app
+                from .preconditions import assert_transport_not_playing, ensure_transport_stopped_or_raise
+                _, _app = _get_logic_app(activate=False)
+            except Exception:
+                return
+            if stop_if_playing:
+                ensure_transport_stopped_or_raise(_app)
+            else:
+                assert_transport_not_playing(_app)
+
+        _check_transport_stopped(stop_if_playing=True)
         lo, hi = 0.0, 1.0
         # Probe hi=1.0 first: Logic's TouchOSC surface drops 0.0 as the first write on an untouched EQ gain control.
         ok_hi, _, disp_hi, detail_hi = self._write_control_with_echo(control_addr, hi, display_addr)
@@ -1044,6 +1057,7 @@ class TouchOSCController:
         best_err = float("inf")
 
         for it in range(max_iters):
+            _check_transport_stopped(stop_if_playing=False)
             if it % 2 == 0 and num_hi != num_lo:
                 frac = (target_num - num_lo) / (num_hi - num_lo)
                 frac = max(0.05, min(0.95, frac))
@@ -1104,7 +1118,27 @@ class TouchOSCController:
             raw = int(round(ctrl * steps)) if ctrl is not None else None
             return num, disp, raw
 
+        def _check_exact_transport() -> None:
+            try:
+                from .plugins import _get_logic_app
+                from .preconditions import assert_transport_not_playing
+                _, _app = _get_logic_app(activate=False)
+            except Exception:
+                return
+            assert_transport_not_playing(_app)
+
+        try:
+            from .plugins import _get_logic_app
+            from .preconditions import ensure_transport_stopped_or_raise
+            _, _app0 = _get_logic_app(activate=False)
+            ensure_transport_stopped_or_raise(_app0)
+        except RuntimeError:
+            raise
+        except Exception:
+            pass
+
         def send_step(raw: int) -> tuple[float | None, str | None, int | None]:
+            _check_exact_transport()
             raw = max(0, min(steps, int(raw)))
             seq = self.link.sequence()
             self.link.send(control_addr, [raw / float(steps)])
