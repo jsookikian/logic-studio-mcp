@@ -13,6 +13,9 @@ from .. import log as _log
 
 import concurrent.futures
 import json
+import os
+import re
+import shutil
 import multiprocessing as mp
 import signal
 import subprocess
@@ -1032,6 +1035,25 @@ def _failure_cause_bucket(result: dict[str, Any]) -> str | None:
     return None
 
 
+KEEP_RUNS = int(os.environ.get("LSM_VERIFY_KEEP_RUNS", "25"))
+_RUN_DIR_RE = re.compile(r"^\d{8}-\d{6}(-matrix)?$")
+
+
+def prune_old_runs(runs_dir: Path, keep: int = KEEP_RUNS, current: Path | None = None) -> list[str]:
+    """Delete timestamped run folders beyond the newest `keep`. Leaves the ledger, _pristine and other files alone."""
+    if keep <= 0:
+        return []
+    runs = sorted((d for d in runs_dir.iterdir() if d.is_dir() and not d.is_symlink() and _RUN_DIR_RE.match(d.name)),
+                  key=lambda d: d.name, reverse=True)
+    removed: list[str] = []
+    for d in runs[keep:]:
+        if current is not None and d.resolve() == current.resolve():
+            continue
+        shutil.rmtree(d, ignore_errors=True)
+        removed.append(d.name)
+    return removed
+
+
 @_log.verify_run
 def run(options: Any) -> tuple[int, dict[str, Any]]:
     t_run0 = time.monotonic()
@@ -1043,6 +1065,7 @@ def run(options: Any) -> tuple[int, dict[str, Any]]:
     runs_dir = Path(options.runs_dir).expanduser() if options.runs_dir else RUNS_DIR
     run_dir = runs_dir / ts
     run_dir.mkdir(parents=True, exist_ok=True)
+    prune_old_runs(runs_dir, keep=KEEP_RUNS, current=run_dir)
     scratch = scratch_path(options.scratch)
     report: dict[str, Any] = {
         "date": _now(),
