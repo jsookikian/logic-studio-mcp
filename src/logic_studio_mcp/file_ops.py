@@ -1006,12 +1006,16 @@ def import_audio_file(path: str, track_name: str | None = None, bar: int | None 
         raise RuntimeError(f"File > Import > Audio File... is disabled: {result['menu']}")
     dlg = _wait_dialog(b, timeout=3.5)
     if dlg is None:
-        # Refocus Tracks area and retry File > Import > Audio File... once
+        # Refocus Tracks area, re-read menu fresh, and retry File > Import > Audio File... once
         try:
+            from .preconditions import set_pane_state
+            set_pane_state(b.app, "List Editors", False)
             _focus_main_window(b.app, _get_main_window(b.app), focus_tracks_area=True)
-            b.sleep(0.25)
-            press_menu_bar_path(b, menu)
-            dlg = _wait_dialog(b, timeout=4.0)
+            b.sleep(0.3)
+            menu2 = find_menu_bar_path(b, [[_L("File"), _L("Import"), _L("Audio File")], [_L("File"), _L("Import"), _L("Audio File...")]])
+            if menu2 is not None:
+                press_menu_bar_path(b, menu2)
+            dlg = _wait_dialog(b, timeout=4.5)
         except Exception:
             dlg = None
     if dlg is None:

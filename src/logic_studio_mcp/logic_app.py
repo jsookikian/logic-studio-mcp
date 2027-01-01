@@ -260,9 +260,12 @@ def is_logic_frontmost() -> bool:
 
 
 def open_logic_command(target: str | Path | None = None) -> list[str]:
-    """Return an `open -b <bundle_id>` argv list for launching Logic or opening a project."""
+    """Return an open argv list for launching Logic or opening a project."""
     info = resolve_logic_app()
-    cmd = ["open", "-b", info.bundle_id]
+    if info.app_path is not None and info.app_path.is_dir():
+        cmd = ["open", "-a", str(info.app_path)]
+    else:
+        cmd = ["open", "-b", info.bundle_id]
     if target is not None:
         cmd.append(str(target))
     return cmd

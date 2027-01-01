@@ -208,18 +208,30 @@ def find_blocking_dialogs() -> list[dict[str, Any]]:
     except Exception:
         pass
 
-    # Check known macOS security / AU agent processes
-    for bid in _SECURITY_AGENT_BUNDLES:
-        try:
-            apps = AppKit.NSRunningApplication.runningApplicationsWithBundleIdentifier_(bid)
-            for a in apps or []:
-                apid = int(a.processIdentifier())
-                if apid in seen_pids:
-                    continue
-                seen_pids.add(apid)
-                dialogs.extend(_scan_app_for_dialogs(a, require_logic_or_security=True))
-        except Exception:
-            continue
+    # Fast-path: only query AX on security/AU agent processes that actually have an on-screen window.
+    onscreen_pids: set[int] = set()
+    try:
+        import Quartz
+        wl = Quartz.CGWindowListCopyWindowInfo(Quartz.kCGWindowListOptionOnScreenOnly, Quartz.kCGNullWindowID) or []
+        for w in wl:
+            p = w.get("kCGWindowOwnerPID")
+            if p is not None:
+                onscreen_pids.add(int(p))
+    except Exception:
+        onscreen_pids = set()
+
+    if onscreen_pids:
+        for bid in _SECURITY_AGENT_BUNDLES:
+            try:
+                apps = AppKit.NSRunningApplication.runningApplicationsWithBundleIdentifier_(bid)
+                for a in apps or []:
+                    apid = int(a.processIdentifier())
+                    if apid in seen_pids or apid not in onscreen_pids:
+                        continue
+                    seen_pids.add(apid)
+                    dialogs.extend(_scan_app_for_dialogs(a, require_logic_or_security=True))
+            except Exception:
+                continue
 
     return dialogs
 
