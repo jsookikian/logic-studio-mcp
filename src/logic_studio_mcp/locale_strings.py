@@ -61,6 +61,7 @@ STRINGS: dict[str, dict[str, str]] = {
     "Configure Track Header…": {},
     "Control Bar": {},
     "Controls": {},
+    "Editor": {},
     "Copy Channel Strip Setting": {},
     "create": {},
     "Create Marker": {},

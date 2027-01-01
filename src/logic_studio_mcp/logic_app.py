@@ -143,7 +143,10 @@ def find_running_logic_app() -> Any | None:
             apps = AppKit.NSRunningApplication.runningApplicationsWithBundleIdentifier_(bid)
             if apps:
                 return apps[0]
-        except Exception:
+        except Exception as exc:
+            # Never swallow the offline-test guard: callers must see the blocked access.
+            if type(exc).__name__ == "OfflineAccessError":
+                raise
             continue
     return None
 
